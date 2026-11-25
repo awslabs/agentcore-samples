@@ -32,8 +32,8 @@ the diagram).
 
 1. AWS CLI configured with appropriate permissions
 2. Python 3.10+ with virtual environment
-3. Docker running (for AgentCore Runtime deployments)
-4. `bedrock-agentcore-starter-toolkit` installed
+3. [`uv`](https://docs.astral.sh/uv/getting-started/installation/) on your PATH. The Runtime deployments (Steps 4 and 7) use
+   direct code deployment: `uv` downloads arm64 wheels, which are zipped with the code and uploaded to S3. Docker is not needed.
 
 ### AWS Region Configuration
 
@@ -59,11 +59,10 @@ aws configure get region
 
 ```bash
 # Setup virtual environment
-cd 02-use-cases/lakehouse-agent
+cd 02-use-cases/01-conversational-agents/lakehouse-agent
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-pip install bedrock-agentcore-starter-toolkit
 ```
 
 ## Deployment Sequence
@@ -247,16 +246,35 @@ The admin role has Lake Formation permissions granted in Step 3d.
 
 ### Step 4: Deploy MCP Server
 
-Deploys the MCP Athena server to AgentCore Runtime.
+Deploys the MCP Athena server to AgentCore Runtime with boto3 (direct code deployment, no Docker).
 
 ```bash
 cd ../4-mcp-lakehouse-server
 python deploy_runtime.py --yes
 ```
 
+The script creates, and records in a local `deployment_receipt.json`:
+
+- IAM role `AgentCoreRuntimeRole-lakehouse-mcp`
+- a private S3 bucket (`lakehouse-mcp-code-<region>-<random>`) holding the code package
+- the runtime `lakehouse_mcp_server` (MCP protocol, Cognito JWT authorizer)
+
+It stops without changing anything if the role or the runtime already exists, or if SSM still points to a runtime that exists
+(see [Existing deployments](#existing-deployments-created-with-the-starter-toolkit)). It does not reuse or overwrite
+resources it did not create. Omit `--yes` to be asked for confirmation first.
+
+`deployment_receipt.json` contains your account ID and role ARN. It is git-ignored; do not commit or share it, and keep it
+until you have run the cleanup script.
+
 SSM Parameters created:
 
 - `/app/lakehouse-agent/mcp-server-runtime-arn`
+- `/app/lakehouse-agent/mcp-server-runtime-id`
+
+> **Observability change.** The Starter Toolkit image started the server through `opentelemetry-instrument`
+> (`aws-opentelemetry-distro`). The code package deployed here does not include it, so the runtimes no longer emit
+> OpenTelemetry traces by default. To restore them, add `aws-opentelemetry-distro` to the step's `requirements.txt`, start
+> the entry point as `["opentelemetry-instrument", "<entry>.py"]` and extend the role's X-Ray permissions to match.
 
 ---
 
@@ -323,16 +341,22 @@ SSM Parameters created:
 
 ### Step 7: Deploy Lakehouse Agent
 
-Deploys the conversational AI agent to AgentCore Runtime.
+Deploys the conversational AI agent to AgentCore Runtime the same way as Step 4.
 
 ```bash
 cd ../6-lakehouse-agent
 python deploy_lakehouse_agent.py --yes
 ```
 
+Creates the IAM role `AgentCoreRuntimeRole-lakehouse-agent`, a private S3 bucket (`lakehouse-agent-code-<region>-<random>`)
+and the runtime `lakehouse_agent`, recorded in its own git-ignored `deployment_receipt.json`. The runtime uses the Cognito JWT
+authorizer when the Cognito parameters are in SSM, otherwise IAM authentication.
+
 SSM Parameters created:
 
 - `/app/lakehouse-agent/agent-runtime-arn`
+- `/app/lakehouse-agent/agent-runtime-id`
+- `/app/lakehouse-agent/agent-name`
 
 ---
 
@@ -406,7 +430,7 @@ deployment/
 │   ├── verify_setup.py
 │   └── cleanup_s3tables.py
 ├── 4-mcp-lakehouse-server/               # Step 4
-│   ├── deploy_runtime.py
+│   ├── deploy_runtime.py                 # writes deployment_receipt.json (git-ignored)
 │   └── cleanup_runtime.py
 ├── 5-gateway-setup/                      # Steps 5-6
 │   ├── interceptor-request/              # Step 5a
@@ -422,7 +446,7 @@ deployment/
 │   ├── create_gateway.py                 # Step 6
 │   └── cleanup_gateway.py
 ├── 6-lakehouse-agent/                    # Step 7
-│   ├── deploy_lakehouse_agent.py
+│   ├── deploy_lakehouse_agent.py         # writes deployment_receipt.json (git-ignored)
 │   └── cleanup_agent.py
 └── advanced-agentcore-policy-gateway-interceptor/   # Step 9 (optional, Phase 2)
     ├── README.md
@@ -498,6 +522,26 @@ python cleanup_cognito.py
 ```
 
 All cleanup scripts support `--keep-ssm` to preserve SSM parameters for re-deployment.
+
+The Step 4 and Step 7 cleanup scripts delete only what their `deployment_receipt.json` records (runtime, code bucket,
+the SSM parameters they wrote, and the IAM role), and first check that each resource is still the one that was created.
+They delete nothing if the receipt is missing, belongs to another account, or records a create that was not confirmed.
+Runtime log groups (`/aws/bedrock-agentcore/runtimes/*`) are not deleted. If the role cannot be deleted, the receipt is kept so
+you can run the script again.
+
+### Existing deployments (created with the Starter Toolkit)
+
+Earlier versions of Steps 4 and 7 used the AgentCore Starter Toolkit, which is retired. Those deployments have no receipt, so
+the new scripts neither adopt nor delete them, and the new deploy scripts stop if they find them. To replace one, review and
+remove its resources yourself (console or CLI), starting with the runtime ID stored in SSM
+(`/app/lakehouse-agent/mcp-server-runtime-id` or `.../agent-runtime-id`):
+
+- the AgentCore runtimes `lakehouse_mcp_server` and `lakehouse_agent`
+- the IAM roles `AgentCoreRuntimeRole-lakehouse-mcp` and `AgentCoreRuntimeRole-lakehouse-agent`
+- the ECR repositories `bedrock-agentcore-lakehouse_mcp_server` and `bedrock-agentcore-lakehouse_agent`
+- the CodeBuild projects `bedrock-agentcore-lakehouse_mcp_server-builder` and `bedrock-agentcore-lakehouse_agent-builder`, and
+  the CodeBuild service role the toolkit created (`AmazonBedrockAgentCoreSDKCodeBuild-...`; check that it belongs to these projects before deleting)
+- local `.bedrock_agentcore.yaml`, `.bedrock_agentcore.yaml.bk` and `.dockerignore` files in the step folders (they contain your account ID and role ARNs)
 
 To delete remaining SSM parameters manually:
 
