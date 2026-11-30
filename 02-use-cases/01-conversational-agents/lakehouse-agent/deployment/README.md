@@ -527,7 +527,23 @@ The Step 4 and Step 7 cleanup scripts delete only what their `deployment_receipt
 the SSM parameters they wrote, and the IAM role), and first check that each resource is still the one that was created.
 They delete nothing if the receipt is missing, belongs to another account, or records a create that was not confirmed.
 Runtime log groups (`/aws/bedrock-agentcore/runtimes/*`) are not deleted. If the role cannot be deleted, the receipt is kept so
-you can run the script again.
+you can run the script again. If one resource cannot be removed, the script still removes the others, keeps only what is
+left in the receipt and exits with an error that lists it.
+
+### Recovering from an interrupted deploy
+
+If a deploy is interrupted or times out while it creates a resource, AWS may or may not have created it. The receipt then
+keeps a `"pending"` entry naming that resource (for example `"pending": "AgentCore Runtime"`), and cleanup deletes nothing
+until you resolve it:
+
+1. Check in the console or with the CLI whether the resource exists, for example
+   `aws bedrock-agentcore-control list-agent-runtimes`, `aws iam get-role --role-name AgentCoreRuntimeRole-lakehouse-mcp`
+   (or `...-lakehouse-agent`), or `aws s3api head-bucket --bucket <bucket from the receipt>`.
+2. If it exists, delete it yourself (console or CLI) after checking it is the one this deploy started.
+3. Remove the `"pending"` entry from `deployment_receipt.json` (keep it valid JSON) and run the cleanup script again to remove everything else
+   the receipt records. If the receipt records nothing else, you can delete the file.
+
+If a `deployment_receipt.lock` file is left after a crash, check that no deploy or cleanup is running and delete it.
 
 ### Existing deployments (created with the Starter Toolkit)
 

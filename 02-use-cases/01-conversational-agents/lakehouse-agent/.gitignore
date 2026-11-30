@@ -65,3 +65,4 @@ Dockerfile
 # (they record the account ID, role ARN and bucket name needed by the cleanup scripts)
 deployment_receipt.json
 deployment_receipt.lock
+.deployment_receipt.*.tmp

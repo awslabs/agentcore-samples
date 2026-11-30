@@ -50,7 +50,9 @@ class SSMConfig:
             sys.exit("No AWS Region configured. Set AWS_REGION or a profile region first.")
 
         self.ssm = session.client("ssm", region_name=self.region)
-        self.account_id = session.client("sts", region_name=self.region).get_caller_identity()["Account"]
+        identity = session.client("sts", region_name=self.region).get_caller_identity()
+        self.account_id = identity["Account"]
+        self.partition = identity["Arn"].split(":")[1]  # aws, aws-cn or aws-us-gov
 
         # Load configuration from SSM
         self.s3_bucket_name = self._get_parameter(f"{SSM_PREFIX}/s3-bucket-name")
@@ -98,8 +100,9 @@ class SSMConfig:
 
 def runtime_role_policies(config: SSMConfig, state: dict):
     """Return (trust_policy, permissions_policy) for the runtime execution role."""
-    region, account = config.region, config.account_id
-    # Only AgentCore Runtime, only this account, only runtimes of this name.
+    region, account, partition = config.region, config.account_id, config.partition
+    # Only AgentCore Runtime, and only on behalf of resources of this account and Region
+    # (the condition shape documented for AgentCore Runtime execution roles).
     trust_policy = {
         "Version": "2012-10-17",
         "Statement": [
@@ -109,9 +112,7 @@ def runtime_role_policies(config: SSMConfig, state: dict):
                 "Action": "sts:AssumeRole",
                 "Condition": {
                     "StringEquals": {"aws:SourceAccount": account},
-                    "ArnLike": {
-                        "aws:SourceArn": f"arn:aws:bedrock-agentcore:{region}:{account}:runtime/{RUNTIME_NAME}-*"
-                    },
+                    "ArnLike": {"aws:SourceArn": f"arn:{partition}:bedrock-agentcore:{region}:{account}:*"},
                 },
             }
         ],
@@ -155,8 +156,8 @@ def runtime_role_policies(config: SSMConfig, state: dict):
                     "s3:GetBucketLocation",
                 ],
                 "Resource": [
-                    f"arn:aws:s3:::{config.s3_bucket_name}/*",
-                    f"arn:aws:s3:::{config.s3_bucket_name}",
+                    f"arn:{partition}:s3:::{config.s3_bucket_name}/*",
+                    f"arn:{partition}:s3:::{config.s3_bucket_name}",
                 ],
             },
             {  # unchanged; lakeformation:GetDataAccess does not support resource-level permissions
@@ -181,17 +182,17 @@ def runtime_role_policies(config: SSMConfig, state: dict):
             {
                 "Effect": "Allow",
                 "Action": ["logs:CreateLogGroup", "logs:DescribeLogStreams"],
-                "Resource": f"arn:aws:logs:{region}:{account}:log-group:/aws/bedrock-agentcore/runtimes/*",
+                "Resource": f"arn:{partition}:logs:{region}:{account}:log-group:/aws/bedrock-agentcore/runtimes/*",
             },
             {
                 "Effect": "Allow",
                 "Action": ["logs:DescribeLogGroups"],
-                "Resource": f"arn:aws:logs:{region}:{account}:log-group:*",
+                "Resource": f"arn:{partition}:logs:{region}:{account}:log-group:*",
             },
             {
                 "Effect": "Allow",
                 "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
-                "Resource": f"arn:aws:logs:{region}:{account}:log-group:/aws/bedrock-agentcore/runtimes/*:log-stream:*",
+                "Resource": f"arn:{partition}:logs:{region}:{account}:log-group:/aws/bedrock-agentcore/runtimes/*:log-stream:*",
             },
             {  # unchanged; X-Ray write actions do not support resource-level permissions
                 "Effect": "Allow",
@@ -201,13 +202,13 @@ def runtime_role_policies(config: SSMConfig, state: dict):
             {  # unchanged
                 "Effect": "Allow",
                 "Action": ["ssm:GetParameter", "ssm:GetParameters"],
-                "Resource": f"arn:aws:ssm:{region}:{account}:parameter{SSM_PREFIX}/*",
+                "Resource": f"arn:{partition}:ssm:{region}:{account}:parameter{SSM_PREFIX}/*",
             },
             {  # new: read exactly this deployment's code package
                 "Sid": "ReadDeploymentZip",
                 "Effect": "Allow",
                 "Action": ["s3:GetObject"],
-                "Resource": f"arn:aws:s3:::{state['bucket']}/{state['key']}",
+                "Resource": f"arn:{partition}:s3:::{state['bucket']}/{state['key']}",
             },
         ],
     }

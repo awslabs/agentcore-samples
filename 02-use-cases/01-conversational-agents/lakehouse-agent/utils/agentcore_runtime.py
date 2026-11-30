@@ -26,11 +26,12 @@ import shutil
 import subprocess
 import tempfile
 import time
+import uuid
 import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 # Tag written on the code bucket so cleanup can prove the bucket is the one
 # this deployment created.
@@ -44,7 +45,12 @@ PYTHON_VERSION = "3.13"
 _CREATED_KEYS = ("role_id", "bucket_created", "runtime_id", "ssm")
 
 # Error codes for which a 4xx response does not prove that nothing was created.
-_AMBIGUOUS_CODES = {"ConflictException", "BucketAlreadyOwnedByYou", "RequestTimeout"}
+# EntityAlreadyExists is listed because get_role showed the role did not exist, so on a
+# retried CreateRole it most likely means the first attempt succeeded.
+_AMBIGUOUS_CODES = {"ConflictException", "BucketAlreadyOwnedByYou", "RequestTimeout", "EntityAlreadyExists"}
+
+# Waits between CreateAgentRuntime attempts while a new role is not yet assumable.
+_ROLE_PROPAGATION_DELAYS = (5, 10, 20)
 
 
 # ── Receipt ──────────────────────────────────────────────────────────────────
@@ -99,7 +105,9 @@ class Receipt:
 
     def save(self):
         # A reader sees the old or the new receipt, never a half-written one.
-        with tempfile.NamedTemporaryFile("w", dir=self.path.parent, delete=False) as stream:
+        with tempfile.NamedTemporaryFile(
+            "w", dir=self.path.parent, prefix=f".{self.path.stem}.", suffix=".tmp", delete=False
+        ) as stream:
             json.dump(self.state, stream, indent=2)
         os.replace(stream.name, self.path)
 
@@ -329,8 +337,18 @@ def create_runtime(control, receipt, *, description, entry_point, protocol=None,
     if environment:
         arguments["environmentVariables"] = environment
 
+    # One token for every attempt, so a retry can never create a second runtime.
+    arguments["clientToken"] = str(uuid.uuid4())
     with receipt.creating("AgentCore Runtime"):
-        response = control.create_agent_runtime(**arguments)
+        for delay in (*_ROLE_PROPAGATION_DELAYS, None):
+            try:
+                response = control.create_agent_runtime(**arguments)
+                break
+            except ClientError as error:
+                if delay is None or not _role_not_yet_assumable(error):
+                    raise
+                print(f"   The new IAM role is not assumable yet; retrying in {delay}s...")
+                time.sleep(delay)
         state.update(runtime_id=response["agentRuntimeId"], runtime_arn=response["agentRuntimeArn"])
     print(f"✅ Runtime created: {state['runtime_id']}")
 
@@ -341,6 +359,15 @@ def create_runtime(control, receipt, *, description, entry_point, protocol=None,
     receipt.save()
     _wait_for_default_endpoint(control, state["runtime_id"])
     return state["runtime_arn"], state["runtime_id"]
+
+
+def _role_not_yet_assumable(error: ClientError) -> bool:
+    """True for the ValidationException returned while a new role has not propagated in IAM."""
+    details = error.response.get("Error", {})
+    message = details.get("Message", "").lower()
+    return details.get("Code") == "ValidationException" and (
+        "role validation failed" in message or "cannot be assumed" in message
+    )
 
 
 def _wait_for_status(get, label, timeout):
@@ -426,15 +453,21 @@ def _remove_bucket(s3, state, receipt):
     try:
         tags = s3.get_bucket_tagging(Bucket=bucket, ExpectedBucketOwner=owner)["TagSet"]
     except ClientError as error:
-        if error.response["Error"]["Code"] == "NoSuchBucket":
+        code = error.response["Error"]["Code"]
+        if code == "NoSuchBucket":
             tags = None
+        elif code == "NoSuchTagSet":
+            tags = []  # the deploy created the bucket but stopped before tagging it
         else:
             raise
     if tags is None:
         print("⏭️  Code bucket already gone")
     else:
-        if {t["Key"]: t["Value"] for t in tags}.get(BUCKET_TAG_KEY) != state["deployment_id"]:
-            raise RuntimeError("Refusing cleanup: the bucket is not tagged as created by this deployment.")
+        # The receipt records that this run created the bucket and ExpectedBucketOwner pins the
+        # account, so a missing tag is accepted; a tag naming another deployment is not.
+        tag = {t["Key"]: t["Value"] for t in tags}.get(BUCKET_TAG_KEY)
+        if tag is not None and tag != state["deployment_id"]:
+            raise RuntimeError("Refusing cleanup: the bucket is tagged as created by another deployment.")
         if "etag" in state:
             arguments = {"Bucket": bucket, "Key": state["key"], "ExpectedBucketOwner": owner}
             if "version_id" in state:
@@ -490,10 +523,12 @@ def _remove_role(iam, state, receipt):
     receipt.save()
 
 
-def cleanup_deployment(get_session, receipt, *, keep_ssm=False):
+def cleanup_deployment(get_session, receipt, *, role_name, ssm_names, keep_ssm=False):
     """Delete what the receipt says this deployment created, after ownership checks.
 
-    ``get_session`` is called only once a usable receipt has been found.
+    ``role_name`` and ``ssm_names`` are the names the calling step creates; a receipt
+    that records any other name is refused. ``get_session`` is called only once a
+    usable receipt has been found.
     """
     with receipt.exclusive():
         if not receipt.path.exists():
@@ -506,25 +541,62 @@ def cleanup_deployment(get_session, receipt, *, keep_ssm=False):
         if state.get("pending"):
             raise SystemExit(
                 f"A create of '{state['pending']}' was not confirmed, so it is unknown what exists. "
-                "Review the account manually; nothing was deleted."
+                "Nothing was deleted. See 'Recovering from an interrupted deploy' in deployment/README.md."
             )
         if not receipt.holds_resources():
             receipt.remove()
             print("Nothing was created by this deployment; removed the empty receipt.")
             return
+        unexpected = [name for name in state.get("ssm", {}) if name not in ssm_names]
+        if state.get("role_name", role_name) != role_name or unexpected:
+            raise SystemExit("The receipt names resources this step does not create; nothing was deleted.")
         region = state["region"]
         session = get_session()
         print(f"🧹 Cleaning up the deployment recorded in {receipt.path.name} (Region {region})")
         if session.client("sts").get_caller_identity()["Account"] != state["account_id"]:
             raise SystemExit("Wrong AWS account for this receipt; nothing was deleted.")
 
-        # Dependents first; the IAM role last so a denied DeleteRole does not block the rest.
+        # Dependents first, the IAM role last. A failure on one resource does not stop the
+        # others; whatever is left stays in the receipt so cleanup can be run again.
+        left = []
+
+        def attempt(label, remove, *args):
+            try:
+                remove(*args)
+            except (BotoCoreError, ClientError, RuntimeError, TimeoutError) as error:
+                print(f"❌ {label} was not removed: {error}")
+                left.append(label)
+
         if "runtime_id" in state:
-            _remove_runtime(session.client("bedrock-agentcore-control", region_name=region), state, receipt)
+            attempt(
+                "AgentCore Runtime",
+                _remove_runtime,
+                session.client("bedrock-agentcore-control", region_name=region),
+                state,
+                receipt,
+            )
         if state.get("bucket_created"):
-            _remove_bucket(session.client("s3", region_name=region), state, receipt)
-        _remove_parameters(session.client("ssm", region_name=region), state, receipt, keep_ssm)
+            attempt("S3 code bucket", _remove_bucket, session.client("s3", region_name=region), state, receipt)
+        if state.get("ssm"):
+            attempt(
+                "SSM parameters",
+                _remove_parameters,
+                session.client("ssm", region_name=region),
+                state,
+                receipt,
+                keep_ssm,
+            )
         if "role_id" in state:
-            _remove_role(session.client("iam", region_name=region), state, receipt)
+            if "runtime_id" in state:
+                # The runtime still uses the role, and its ownership check needs the role ARN.
+                print("⏭️  Keeping the IAM role while the runtime still exists")
+                left.append("IAM role")
+            else:
+                attempt("IAM role", _remove_role, session.client("iam", region_name=region), state, receipt)
+        if left:
+            raise SystemExit(
+                f"Cleanup incomplete; still recorded in {receipt.path.name}: {', '.join(left)}. "
+                "Fix the cause above and run cleanup again."
+            )
         receipt.remove()
         print("✨ Cleanup complete. Runtime log groups (/aws/bedrock-agentcore/runtimes/*) are not deleted.")

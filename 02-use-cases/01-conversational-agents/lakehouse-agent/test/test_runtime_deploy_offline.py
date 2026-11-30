@@ -39,6 +39,8 @@ def load_script(relative):
 
 deploy_mcp = load_script("deployment/4-mcp-lakehouse-server/deploy_runtime.py")
 deploy_agent = load_script("deployment/6-lakehouse-agent/deploy_lakehouse_agent.py")
+cleanup_mcp = load_script("deployment/4-mcp-lakehouse-server/cleanup_runtime.py")
+cleanup_agent = load_script("deployment/6-lakehouse-agent/cleanup_agent.py")
 
 
 def client(service):
@@ -96,6 +98,9 @@ FULL = {
     "ssm": {"/app/lakehouse-agent/p1": "v1"},
 }
 
+# The names the cleanup step under test is allowed to delete.
+NAMES = {"role_name": "role-x", "ssm_names": {"/app/lakehouse-agent/p1"}}
+
 
 def runtime_response(**override):
     response = {
@@ -142,7 +147,11 @@ def test_pending_marker_survives_ambiguous_failures_only(tmp_path):
     with pytest.raises(ClientError), receipt.creating("thing"):
         raise rejected("AccessDenied", 403)
     assert "pending" not in json.loads(receipt.path.read_text())
-    for error in (rejected("InternalFailure", 500), rejected("ConflictException", 409)):
+    for error in (
+        rejected("InternalFailure", 500),
+        rejected("ConflictException", 409),
+        rejected("EntityAlreadyExists", 409),
+    ):
         with pytest.raises(ClientError), receipt.creating("thing"):
             raise error
         assert json.loads(receipt.path.read_text())["pending"] == "thing"
@@ -225,6 +234,20 @@ def test_role_creation_records_the_role_id(tmp_path, monkeypatch):
     assert saved["role_id"] == "AROANEWROLE01234567" and "pending" not in saved
 
 
+def test_retried_create_role_that_finds_the_role_keeps_the_pending_marker(tmp_path):
+    session = FakeSession("iam")
+    iam = session.stub("iam")
+    iam.add_client_error("get_role", service_error_code="NoSuchEntity", http_status_code=404)
+    iam.add_client_error("create_role", service_error_code="EntityAlreadyExists", http_status_code=409)
+    receipt = make_receipt(tmp_path)
+    with pytest.raises(ClientError):
+        rt.create_execution_role(
+            session.client("iam"), receipt, role_name="r", description="d", trust_policy={}, policy_name="p", policy={}
+        )
+    receipt.discard_if_empty()
+    assert json.loads(receipt.path.read_text())["pending"] == "IAM role"
+
+
 def test_bucket_is_private_tagged_and_recorded(tmp_path):
     session = FakeSession("s3")
     s3 = session.stub("s3")
@@ -275,6 +298,7 @@ def test_runtime_request_shape_and_receipt(tmp_path, monkeypatch):
         "protocolConfiguration": {"serverProtocol": "MCP"},
         "environmentVariables": {"A": "b"},
         "authorizerConfiguration": {"customJWTAuthorizer": {"discoveryUrl": "https://example.invalid/.well-known"}},
+        "clientToken": ANY,
     }
     control.add_response(
         "create_agent_runtime",
@@ -322,6 +346,105 @@ def test_runtime_request_shape_and_receipt(tmp_path, monkeypatch):
     assert (arn, runtime_id) == (FULL["runtime_arn"], "rt-1")
     assert saved["runtime_id"] == "rt-1" and saved["runtime_created_at"] == NOW.isoformat()
     assert "pending" not in saved
+
+
+def stub_runtime_ready(control):
+    control.add_response("get_agent_runtime", runtime_response(), {"agentRuntimeId": "rt-1"})
+    control.add_response(
+        "list_agent_runtime_endpoints",
+        {
+            "runtimeEndpoints": [
+                {
+                    "name": "DEFAULT",
+                    "id": "e1",
+                    "agentRuntimeEndpointArn": "arn:aws:bedrock-agentcore:us-west-2:111122223333:e",
+                    "agentRuntimeArn": FULL["runtime_arn"],
+                    "status": "READY",
+                    "createdAt": NOW,
+                    "lastUpdatedAt": NOW,
+                }
+            ]
+        },
+        {"agentRuntimeId": "rt-1"},
+    )
+
+
+def role_not_assumable(control):
+    control.add_client_error(
+        "create_agent_runtime",
+        service_error_code="ValidationException",
+        service_message="Role validation failed for the provided role ARN",
+        http_status_code=400,
+    )
+
+
+def capture_client_tokens(session):
+    tokens = []
+    session.client("bedrock-agentcore-control").meta.events.register(
+        "before-parameter-build.bedrock-agentcore-control.CreateAgentRuntime",
+        lambda params, **_: tokens.append(params.get("clientToken")),
+    )
+    return tokens
+
+
+def create_test_runtime(session, receipt):
+    return rt.create_runtime(session.client("bedrock-agentcore-control"), receipt, description="d", entry_point="s.py")
+
+
+def test_runtime_create_is_retried_while_the_role_propagates(tmp_path, monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(rt.time, "sleep", sleeps.append)
+    session = FakeSession("bedrock-agentcore-control")
+    control = session.stub("bedrock-agentcore-control")
+    tokens = capture_client_tokens(session)
+    role_not_assumable(control)
+    role_not_assumable(control)
+    control.add_response(
+        "create_agent_runtime",
+        {
+            "agentRuntimeArn": FULL["runtime_arn"],
+            "agentRuntimeId": "rt-1",
+            "agentRuntimeVersion": "1",
+            "createdAt": NOW,
+            "status": "CREATING",
+            "workloadIdentityDetails": {"workloadIdentityArn": "arn:aws:bedrock-agentcore:us-west-2:111122223333:x"},
+        },
+    )
+    stub_runtime_ready(control)
+    receipt = make_receipt(tmp_path, role_arn=FULL["role_arn"])
+    assert create_test_runtime(session, receipt) == (FULL["runtime_arn"], "rt-1")
+    session.assert_all_used()
+    assert sleeps[:2] == [5, 10]
+    assert len(tokens) == 3 and len(set(tokens)) == 1 and tokens[0]
+    assert "pending" not in json.loads(receipt.path.read_text())
+
+
+def test_runtime_create_gives_up_after_four_attempts(tmp_path, monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(rt.time, "sleep", sleeps.append)
+    session = FakeSession("bedrock-agentcore-control")
+    tokens = capture_client_tokens(session)
+    for _ in range(4):
+        role_not_assumable(session.stub("bedrock-agentcore-control"))
+    receipt = make_receipt(tmp_path, role_arn=FULL["role_arn"])
+    with pytest.raises(ClientError, match="Role validation failed"):
+        create_test_runtime(session, receipt)
+    session.assert_all_used()
+    assert sleeps == [5, 10, 20]
+    assert len(tokens) == 4 and len(set(tokens)) == 1
+    saved = json.loads(receipt.path.read_text())
+    assert "pending" not in saved and "runtime_id" not in saved  # a 400 proves nothing was created
+
+
+def test_other_runtime_create_errors_are_not_retried(tmp_path, monkeypatch):
+    monkeypatch.setattr(rt.time, "sleep", lambda _: pytest.fail("must not retry"))
+    session = FakeSession("bedrock-agentcore-control")
+    session.stub("bedrock-agentcore-control").add_client_error(
+        "create_agent_runtime", service_error_code="ValidationException", service_message="Invalid entry point"
+    )
+    with pytest.raises(ClientError):
+        create_test_runtime(session, make_receipt(tmp_path, role_arn=FULL["role_arn"]))
+    session.assert_all_used()
 
 
 def test_existing_runtime_blocks_deploy():
@@ -381,19 +504,19 @@ def never_called():
 
 def test_cleanup_without_receipt_deletes_nothing(tmp_path):
     with pytest.raises(SystemExit):
-        rt.cleanup_deployment(never_called, rt.Receipt(tmp_path))
+        rt.cleanup_deployment(never_called, rt.Receipt(tmp_path), **NAMES)
 
 
 def test_cleanup_refuses_unconfirmed_create(tmp_path):
     receipt = make_receipt(tmp_path, pending="IAM role")
     with pytest.raises(SystemExit):
-        rt.cleanup_deployment(never_called, receipt)
+        rt.cleanup_deployment(never_called, receipt, **NAMES)
     assert receipt.path.exists()
 
 
 def test_cleanup_of_an_empty_receipt_only_removes_it(tmp_path):
     receipt = make_receipt(tmp_path)
-    rt.cleanup_deployment(never_called, receipt)
+    rt.cleanup_deployment(never_called, receipt, **NAMES)
     assert not receipt.path.exists()
 
 
@@ -404,7 +527,7 @@ def test_cleanup_refuses_another_account(tmp_path):
         "get_caller_identity", {"UserId": "u", "Account": "999999999999", "Arn": "arn:aws:iam::999999999999:user/u"}
     )
     with pytest.raises(SystemExit):
-        rt.cleanup_deployment(lambda: session, receipt)
+        rt.cleanup_deployment(lambda: session, receipt, **NAMES)
     assert receipt.path.exists()
 
 
@@ -444,25 +567,28 @@ def test_cleanup_deletes_only_recorded_and_verified_resources(tmp_path, monkeypa
     iam.add_response("delete_role_policy", {}, {"RoleName": "role-x", "PolicyName": "AgentCoreRuntimePermissions"})
     iam.add_response("delete_role", {}, {"RoleName": "role-x"})
 
-    rt.cleanup_deployment(lambda: session, receipt)
+    rt.cleanup_deployment(lambda: session, receipt, **NAMES)
     session.assert_all_used()
     assert not receipt.path.exists()
 
 
-def test_cleanup_refuses_a_runtime_it_did_not_create(tmp_path):
-    receipt = make_receipt(tmp_path, **FULL)
-    session = FakeSession("sts", "bedrock-agentcore-control")
+def test_cleanup_refuses_a_runtime_it_did_not_create_and_keeps_its_role(tmp_path):
+    state = {k: v for k, v in FULL.items() if k not in ("bucket_created", "etag", "ssm")}
+    receipt = make_receipt(tmp_path, **state)
+    session = FakeSession("sts", "bedrock-agentcore-control", "iam")
     identity(session)
     session.stub("bedrock-agentcore-control").add_response(
         "get_agent_runtime", runtime_response(roleArn="arn:aws:iam::1:role/someone-else"), {"agentRuntimeId": "rt-1"}
     )
-    with pytest.raises(RuntimeError):
-        rt.cleanup_deployment(lambda: session, receipt)
-    assert json.loads(receipt.path.read_text())["runtime_id"] == "rt-1"
+    with pytest.raises(SystemExit, match="AgentCore Runtime, IAM role"):
+        rt.cleanup_deployment(lambda: session, receipt, **NAMES)
+    session.assert_all_used()  # no IAM call: the role is kept while the runtime is recorded
+    saved = json.loads(receipt.path.read_text())
+    assert saved["runtime_id"] == "rt-1" and saved["role_id"] == ROLE_ID
 
 
-def test_cleanup_refuses_an_untagged_bucket(tmp_path):
-    state = {k: v for k, v in FULL.items() if k not in ("runtime_id", "runtime_arn", "runtime_created_at")}
+def test_cleanup_refuses_a_bucket_tagged_by_another_deployment(tmp_path):
+    state = {k: FULL[k] for k in ("bucket_created", "etag")}
     receipt = make_receipt(tmp_path, **state)
     session = FakeSession("sts", "s3")
     identity(session)
@@ -471,8 +597,72 @@ def test_cleanup_refuses_an_untagged_bucket(tmp_path):
         {"TagSet": [{"Key": rt.BUCKET_TAG_KEY, "Value": "someone-elses-deployment"}]},
         {"Bucket": "lakehouse-test-code-bucket", "ExpectedBucketOwner": ACCOUNT},
     )
-    with pytest.raises(RuntimeError):
-        rt.cleanup_deployment(lambda: session, receipt)
+    with pytest.raises(SystemExit):
+        rt.cleanup_deployment(lambda: session, receipt, **NAMES)
+    session.assert_all_used()  # delete_object / delete_bucket were not called
+    assert json.loads(receipt.path.read_text())["bucket_created"] is True
+
+
+def bucket_and_role_receipt(tmp_path):
+    keep = ("role_name", "role_arn", "role_id", "bucket_created")
+    return make_receipt(tmp_path, **{k: FULL[k] for k in keep})
+
+
+def stub_role_deletion(iam):
+    iam.add_response(
+        "get_role",
+        {"Role": {"Path": "/", "RoleName": "role-x", "RoleId": ROLE_ID, "Arn": FULL["role_arn"], "CreateDate": NOW}},
+        {"RoleName": "role-x"},
+    )
+    iam.add_response("list_role_policies", {"PolicyNames": []}, {"RoleName": "role-x"})
+    iam.add_response("list_attached_role_policies", {"AttachedPolicies": []}, {"RoleName": "role-x"})
+    iam.add_response("delete_role", {}, {"RoleName": "role-x"})
+
+
+def test_cleanup_deletes_a_bucket_created_but_never_tagged(tmp_path):
+    receipt = bucket_and_role_receipt(tmp_path)
+    session = FakeSession("sts", "s3", "iam")
+    identity(session)
+    owner = {"Bucket": "lakehouse-test-code-bucket", "ExpectedBucketOwner": ACCOUNT}
+    session.stub("s3").add_client_error(
+        "get_bucket_tagging", service_error_code="NoSuchTagSet", http_status_code=404, expected_params=owner
+    )
+    session.stub("s3").add_response("delete_bucket", {}, owner)
+    stub_role_deletion(session.stub("iam"))
+    rt.cleanup_deployment(lambda: session, receipt, **NAMES)
+    session.assert_all_used()
+    assert not receipt.path.exists()
+
+
+def test_a_refused_bucket_does_not_stop_role_cleanup(tmp_path):
+    receipt = bucket_and_role_receipt(tmp_path)
+    session = FakeSession("sts", "s3", "iam")
+    identity(session)
+    session.stub("s3").add_response(
+        "get_bucket_tagging",
+        {"TagSet": [{"Key": rt.BUCKET_TAG_KEY, "Value": "someone-elses-deployment"}]},
+        {"Bucket": "lakehouse-test-code-bucket", "ExpectedBucketOwner": ACCOUNT},
+    )
+    stub_role_deletion(session.stub("iam"))
+    with pytest.raises(SystemExit, match="S3 code bucket"):
+        rt.cleanup_deployment(lambda: session, receipt, **NAMES)
+    session.assert_all_used()  # delete_bucket was not called, delete_role was
+    saved = json.loads(receipt.path.read_text())
+    assert saved["bucket_created"] is True and "role_id" not in saved
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"role_name": "someone-elses-role", "role_arn": FULL["role_arn"], "role_id": ROLE_ID},
+        {"ssm": {"/app/lakehouse-agent/s3-bucket-name": "data-bucket"}},
+    ],
+)
+def test_cleanup_refuses_names_this_step_does_not_create(tmp_path, extra):
+    receipt = make_receipt(tmp_path, **extra)
+    with pytest.raises(SystemExit, match="does not create"):
+        rt.cleanup_deployment(never_called, receipt, **NAMES)
+    assert receipt.path.exists()
 
 
 def test_cleanup_refuses_a_recreated_role(tmp_path):
@@ -492,8 +682,8 @@ def test_cleanup_refuses_a_recreated_role(tmp_path):
         },
         {"RoleName": "role-x"},
     )
-    with pytest.raises(RuntimeError):
-        rt.cleanup_deployment(lambda: session, receipt)
+    with pytest.raises(SystemExit, match="IAM role"):
+        rt.cleanup_deployment(lambda: session, receipt, **NAMES)
     assert json.loads(receipt.path.read_text())["role_id"] == ROLE_ID
 
 
@@ -513,8 +703,8 @@ def test_cleanup_refuses_a_role_with_foreign_policies(tmp_path):
         {"RoleName": "role-x"},
     )
     iam.add_response("list_attached_role_policies", {"AttachedPolicies": []}, {"RoleName": "role-x"})
-    with pytest.raises(RuntimeError):
-        rt.cleanup_deployment(lambda: session, receipt)
+    with pytest.raises(SystemExit):
+        rt.cleanup_deployment(lambda: session, receipt, **NAMES)
 
 
 def test_changed_ssm_parameter_is_left_in_place(tmp_path):
@@ -524,7 +714,7 @@ def test_changed_ssm_parameter_is_left_in_place(tmp_path):
     session.stub("ssm").add_response(
         "get_parameter", {"Parameter": {"Name": "n", "Value": "changed"}}, {"Name": "/app/lakehouse-agent/p1"}
     )
-    rt.cleanup_deployment(lambda: session, receipt)
+    rt.cleanup_deployment(lambda: session, receipt, **NAMES)
     session.assert_all_used()  # delete_parameter is not stubbed, so it was not called
 
 
@@ -545,6 +735,7 @@ WILDCARD_ALLOWED = {
 class Config:
     region = REGION
     account_id = ACCOUNT
+    partition = "aws"
     s3_bucket_name = "data-bucket"
     gateway_arn = f"arn:aws:bedrock-agentcore:{REGION}:{ACCOUNT}:gateway/gw-1"
 
@@ -558,7 +749,7 @@ def test_role_policies_are_scoped(module):
     statement = trust["Statement"][0]
     assert statement["Principal"] == {"Service": "bedrock-agentcore.amazonaws.com"}
     assert statement["Condition"]["StringEquals"] == {"aws:SourceAccount": ACCOUNT}
-    assert statement["Condition"]["ArnLike"]["aws:SourceArn"].endswith(f"runtime/{module.RUNTIME_NAME}-*")
+    assert statement["Condition"]["ArnLike"] == {"aws:SourceArn": f"arn:aws:bedrock-agentcore:{REGION}:{ACCOUNT}:*"}
 
     for item in policy["Statement"]:
         actions = item["Action"] if isinstance(item["Action"], list) else [item["Action"]]
@@ -569,6 +760,16 @@ def test_role_policies_are_scoped(module):
     zip_read = [s for s in policy["Statement"] if s.get("Sid") == "ReadDeploymentZip"]
     assert zip_read[0]["Resource"] == "arn:aws:s3:::code-bucket/name/code.zip"
     assert zip_read[0]["Action"] == ["s3:GetObject"]
+
+
+@pytest.mark.parametrize("module", [deploy_mcp, deploy_agent])
+def test_policy_arns_use_the_caller_partition(module):
+    class GovConfig(Config):
+        partition = "aws-us-gov"
+        gateway_arn = None
+
+    documents = json.dumps(module.runtime_role_policies(GovConfig, STATE))
+    assert "arn:aws:" not in documents and "arn:aws-us-gov:bedrock-agentcore:" in documents
 
 
 def test_agent_gateway_access_is_limited_to_the_configured_gateway():
@@ -650,6 +851,7 @@ def stub_deploy_calls(module, session, ssm, iam, s3, control, *, runtime_id_para
         "description": ANY,
         "environmentVariables": ANY,
         "authorizerConfiguration": ANY,
+        "clientToken": ANY,
     }
     if protocol:
         create_params["protocolConfiguration"] = {"serverProtocol": protocol}
@@ -810,6 +1012,10 @@ def test_deploy_then_cleanup_flow(which, tmp_path, monkeypatch):
     iam.add_response("list_attached_role_policies", {"AttachedPolicies": []}, {"RoleName": module.ROLE_NAME})
     iam.add_response("delete_role_policy", {}, {"RoleName": module.ROLE_NAME, "PolicyName": module.POLICY_NAME})
     iam.add_response("delete_role", {}, {"RoleName": module.ROLE_NAME})
-    rt.cleanup_deployment(lambda: session, rt.Receipt(tmp_path))
+    cleanup = cleanup_mcp if which == "mcp" else cleanup_agent
+    assert cleanup.ROLE_NAME == module.ROLE_NAME and set(saved["ssm"]) == cleanup.SSM_NAMES
+    rt.cleanup_deployment(
+        lambda: session, rt.Receipt(tmp_path), role_name=cleanup.ROLE_NAME, ssm_names=cleanup.SSM_NAMES
+    )
     session.assert_all_used()
     assert not receipt_path.exists()

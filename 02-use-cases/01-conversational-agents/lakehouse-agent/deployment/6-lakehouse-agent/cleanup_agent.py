@@ -24,6 +24,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../.."))
 from utils import agentcore_runtime as runtime_utils
 from utils.aws_session_utils import get_aws_session
 
+# The only names this step creates; cleanup refuses a receipt that records anything else.
+ROLE_NAME = "AgentCoreRuntimeRole-lakehouse-agent"
+SSM_NAMES = {
+    "/app/lakehouse-agent/agent-runtime-arn",
+    "/app/lakehouse-agent/agent-runtime-id",
+    "/app/lakehouse-agent/agent-name",
+}
+
 
 def main():
     parser = argparse.ArgumentParser(description="Cleanup Lakehouse Agent Runtime")
@@ -31,7 +39,9 @@ def main():
     args = parser.parse_args()
 
     receipt = runtime_utils.Receipt(Path(__file__).resolve().parent)
-    runtime_utils.cleanup_deployment(lambda: get_aws_session()[0], receipt, keep_ssm=args.keep_ssm)
+    runtime_utils.cleanup_deployment(
+        lambda: get_aws_session()[0], receipt, role_name=ROLE_NAME, ssm_names=SSM_NAMES, keep_ssm=args.keep_ssm
+    )
 
 
 if __name__ == "__main__":
