@@ -1,29 +1,36 @@
-# Migrating from the Bedrock AgentCore Starter Toolkit to the AgentCore CLI
+# Migrating to AgentCore CLI v1
 
-This guide walks you through migrating an existing [Bedrock AgentCore Starter Toolkit](https://github.com/aws/bedrock-agentcore-starter-toolkit) project to the [AgentCore CLI](https://github.com/aws/agentcore-cli). The CLI provides a richer feature set including a terminal UI, CDK/CloudFormation-managed infrastructure, evaluations, local development server, and more.
+The samples in this repository target **[AgentCore CLI](https://github.com/aws/agentcore-cli) v1, version 1.3.0 or a later 1.x release**. This guide covers:
 
-## Overview
+- [Installing CLI v1](#install-agentcore-cli-v1)
+- [Moving an existing CLI v0 project to v1](#move-a-cli-v0-project-to-v1) with `agentcore migrate`
+- [Moving off the deprecated Bedrock AgentCore Starter Toolkit](#move-off-the-starter-toolkit)
 
-The AgentCore CLI includes an `agentcore import` command that automates the migration of your Starter Toolkit project. It reads your existing `.bedrock_agentcore.yaml` configuration, imports your deployed AWS resources (agents, memories, credentials) into a new CLI-managed CloudFormation stack, and copies your agent source code into the CLI project structure — all without downtime or resource re-creation.
+CLI v1 changed many commands and flags. For example, `agentcore import`, `validate`, and `package` were removed, `add agent` is now `add runtime`, and `invoke` takes `--runtime <name> --payload <json>`. Don't mix v0 and v1 commands in one project. See the [v1 command reference](https://github.com/aws/agentcore-cli/blob/v1.x/command.md).
 
-## Prerequisites
+## Install AgentCore CLI v1
 
-- **Node.js** 20.x or later
+Prerequisites:
+
+- **Node.js** 20.12 or later
 - **uv** for Python agents ([install](https://docs.astral.sh/uv/getting-started/installation/))
-- **AWS credentials** configured (`aws configure`) with the same account/region as your Starter Toolkit deployment
-- An existing Starter Toolkit project with a `.bedrock_agentcore.yaml` file
+- **Git** (`agentcore migrate` requires the project to be committed)
 
-## Step 1: Install the AgentCore CLI
+Install a 1.x release (1.3.0 or later) into its own directory, so your global installation isn't replaced:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install --prefix "$HOME/.agentcore-cli-v1" --no-save --ignore-scripts '@aws/agentcore@^1.3.0'
+# Repeat this export in each shell so subprocesses use the same CLI.
+export PATH="$HOME/.agentcore-cli-v1/node_modules/.bin:$PATH"
+node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>20||(a===20&&b>=12)?0:1)' \
+  || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
+agentcore --version | grep -Eq '^1\.([3-9]|[1-9][0-9])\.' \
+  || { echo "ERROR: these samples need AgentCore CLI 1.3.0 or a later 1.x release"; exit 1; }
 ```
 
-If you still have the old Python-based Starter Toolkit CLI installed, uninstall it to avoid command conflicts (both use the `agentcore` command name):
+Keep the CLI outside your project directory. Untracked files inside the project block `agentcore migrate`. To install it globally instead, run `npm install -g '@aws/agentcore@^1.3.0'`.
+
+Both the Python-based Starter Toolkit and the AgentCore CLI provide an `agentcore` command. If the Starter Toolkit is installed, uninstall it:
 
 ```bash
 # Uninstall using whichever tool you originally used:
@@ -32,165 +39,73 @@ pipx uninstall bedrock-agentcore-starter-toolkit   # if installed via pipx
 uv tool uninstall bedrock-agentcore-starter-toolkit # if installed via uv
 ```
 
-## Step 2: Create a New CLI Project
+## Move a CLI v0 project to v1
 
-Create a new AgentCore CLI project that will receive the imported resources:
+CLI v1 opens a v0 project in compatibility mode. In this mode, `add`, `remove`, and `build` are blocked, and `deploy` runs `npx @aws/agentcore@0 deploy` for you. To use v1 features, migrate the project once.
 
-```bash
-agentcore create --name my-project
-cd my-project
-```
-
-You can also use the interactive wizard by running `agentcore create` without flags.
-
-## Step 3: Run the Import Command
-
-From within your new CLI project directory, run the import command pointing to your Starter Toolkit YAML config file:
+From the project root (the directory that contains `agentcore/`):
 
 ```bash
-agentcore import --source /path/to/your/starter-toolkit-project/.bedrock_agentcore.yaml
-```
-
-### Command Options
-
-| Option | Description |
-| --- | --- |
-| `--source <path>` | **(Required)** Path to the `.bedrock_agentcore.yaml` configuration file |
-| `--target <target>` | Deployment target name (only needed if your CLI project has multiple targets) |
-| `-y, --yes` | Auto-confirm prompts |
-
-### What the Import Does
-
-The import command performs a 3-phase migration:
-
-1. **Configuration merge** — Parses your `.bedrock_agentcore.yaml` and merges agents, memories, and credentials into the CLI's `agentcore.json` configuration. Duplicate resources are automatically skipped.
-
-2. **Source code copy** — Copies your agent source code into the CLI project's `app/<agent-name>/` directory. Excludes virtual environments (`.venv`), `__pycache__`, and other build artifacts. For container-based agents, Dockerfiles are also copied.
-
-3. **CloudFormation resource import** — For deployed agents (those with an `agent_id`), the command uses CloudFormation's import mechanism to adopt your existing AWS resources (runtimes, memories) into the CLI-managed stack. This preserves your live resources without any downtime or re-creation.
-
-### Example Output
-
-```
-[done]  Parsed starter toolkit config (2 agents, 1 memory, 1 credential)
-[done]  Merged agent: search_agent
-[done]  Merged agent: chat_agent
-[done]  Merged memory: shared_memory
-[done]  Copied source: app/search_agent/
-[done]  Copied source: app/chat_agent/
-[done]  Phase 1: Updated companion resources
-[done]  Phase 2: Imported existing resources into stack
-
-Import complete!
-
-Imported:
-  Stack: AgentCore-my-project-default
-  Agent: search_agent
-  Agent: chat_agent
-  Memory: shared_memory
-
-To continue:
-
-  agentcore deploy     Deploy the imported stack
-  agentcore status     Verify resource status
-  agentcore invoke     Test your agent
-```
-
-## Step 4: Deploy
-
-After the import completes, run a deploy to reconcile the full stack:
-
-```bash
+git status                  # must be clean: commit or stash first
+agentcore migrate           # checks the project and writes a plan; changes nothing
+agentcore migrate --yes     # applies the plan
+git diff                    # review, then commit
 agentcore deploy
 ```
 
-This final deploy replaces any temporary placeholders created during the import and ensures the full CDK template is applied with proper resource dependencies.
+`agentcore migrate` prints a plan and saves it under `agentcore/.cli/migrate/`. Nothing changes until you run it with `--yes`.
 
-## Step 5: Verify
+### Checks that block a migration
 
-Check that everything is running correctly:
-
-```bash
-# Check resource status
-agentcore status
-
-# Test your agent
-agentcore invoke
-```
-
-## What Gets Migrated
-
-| Starter Toolkit Resource | CLI Equivalent |
+| Check | What it requires |
 | --- | --- |
-| Agents (`agents:` in YAML) | `agents` in `agentcore.json` + source in `app/<name>/` |
-| Memory (`memory:` per agent) | `memories` in `agentcore.json` |
-| Credentials (OAuth, API key providers) | `credentials` in `agentcore.json` |
-| Deployment type (`direct_code_deploy`) | Build type `CodeZip` |
-| Deployment type (`container`) | Build type `Container` |
-| Network configuration (VPC) | `networkMode` + `networkConfig` in agent spec |
-| Protocol (HTTP, MCP) | `protocol` in agent spec |
-| Observability settings | `instrumentation.enableOtel` in agent spec |
-| AWS account/region | Deployment target in `aws-targets.json` |
+| v0 project | `agentcore/agentcore.json` is a valid v0 project (`"version": 1`) |
+| git | git is installed, the project is in a git work tree, `agentcore/agentcore.json` is committed, and nothing under the project directory is uncommitted (untracked files count) |
+| CDK dependencies | `@aws/agentcore-cdk` in `agentcore/cdk/package.json` is `0.1.0-alpha.45` or later (CLI v0.24.2+). If it's older, run `npx @aws/agentcore@0 deploy` once to update it |
+| CDK app | `agentcore/cdk` is unchanged from what a v0 release generated (formatting aside). Migrating replaces the whole directory, so move or remove custom CDK code first |
+| Supported resources | no capacity providers. Projects that use them stay in compatibility mode |
 
-## Important Notes
+### What `agentcore migrate` changes
 
-- **Idempotent** — You can safely re-run `agentcore import` if something goes wrong. Already-imported resources are skipped.
-- **Undeployed agents** — Agents that haven't been deployed yet (no `agent_id` in YAML) are imported as config-only — no CloudFormation operations are performed for them.
-- **Memory environment variables** — If your agent code references memory IDs via environment variables, the import will display a diff-style hint showing any mismatches to address.
-- **Execution role** — The existing execution role on your runtime is preserved during import. The imported agent will continue to use its original execution role, and the CLI will not manage or modify it.
-- **Shared memory** — If multiple agents share the same memory, the import deduplicates it into a single memory resource.
+- Rewrites `agentcore/agentcore.json` to the v1 format (`"version": 2`). It adds `"migratedFrom": "v1"`, which keeps the physical names of your deployed resources. Don't remove it from a deployed project, or the next deploy replaces those resources.
+- Renames `mcpRuntimeTools` to `toolRuntimes`. It drops `unassignedTargets`, `abTests`, `datasets`, `capacityProviders`, `httpGateways`, `knowledgeBases`, and insights-only online evaluations, and reports each one. Knowledge bases, datasets, A/B tests, and insights evaluations keep running in AWS outside the stack. Manage A/B tests with `agentcore eval ab-test`.
+- Converts each harness's `harness.json` to `harness.yaml`. Fields it can't convert are reported as problems, not dropped.
+- Replaces `agentcore/cdk` with the v1 app and runs `npm install` in it. This needs npm registry access.
+- **Deployed projects only:** migrates one deployment target per run (use `--target <name>` when the project is deployed to several). It reads the deployed stack, then runs a CloudFormation stack refactor so the first v1 deploy keeps your existing resources. This step needs credentials for the target's AWS account with CloudFormation permissions. A project that was never deployed migrates without AWS credentials.
 
-## Project Structure Comparison
+It doesn't touch your agent code, `pyproject.toml`, Dockerfiles, `.env.local`, `agentcore/.gitignore`, or scripts that call v0 commands. Update those yourself.
 
-### Before (Starter Toolkit)
+See [Migrate an existing project](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/migration-existing-project.html) in the AgentCore Developer Guide for more on what changes after migration.
 
-```
-my-starter-project/
-├── .bedrock_agentcore.yaml    # Configuration
-├── my_agent.py                # Agent source
-├── requirements.txt
-└── Dockerfile                 # (if container build)
-```
+## Move off the Starter Toolkit
 
-### After (AgentCore CLI)
+CLI v1 has no Starter Toolkit importer: the v0 `agentcore import --source .bedrock_agentcore.yaml` command was removed. You have two options.
 
-```
-my-project/
-├── agentcore/
-│   ├── agentcore.json         # Resource specifications
-│   ├── aws-targets.json       # Deployment targets
-│   └── cdk/                   # CDK infrastructure
-├── app/
-│   └── my_agent/              # Agent source (copied)
-│       ├── main.py
-│       └── pyproject.toml
-```
-
-## Troubleshooting
-
-### Import fails with AWS credential errors
-
-Ensure your AWS credentials are configured for the same account and region as your Starter Toolkit deployment:
+**Recommended: recreate the project with CLI v1.** Create a project, move your agent code into `app/<name>/`, and deploy. This creates new resources, so update clients to the new runtime ARN. Then delete the old Starter Toolkit resources.
 
 ```bash
-aws sts get-caller-identity
+agentcore create --name myproject --template agent-python-strands   # or another template; see agentcore create --help
+cd myproject
+# Replace app/agent/ with your agent code. Python agents need a pyproject.toml (requirements.txt is not read).
+agentcore deploy
 ```
 
-### CloudFormation stack already exists
-
-If a stack with the same name already exists, the import will update it. If you encounter conflicts, you can specify a different target:
+**Keep your deployed resources: import with CLI v0, then migrate.** CLI v0.31.2 can still import a Starter Toolkit project into a CloudFormation-managed v0 project. CLI v1 can then migrate that project.
 
 ```bash
-agentcore import --source /path/to/.bedrock_agentcore.yaml --target my-new-target
+npx --yes @aws/agentcore@0.31.2 create --name myproject --no-agent
+cd myproject
+npx --yes @aws/agentcore@0.31.2 import --source /path/to/your/starter-toolkit-project/.bedrock_agentcore.yaml
+npx --yes @aws/agentcore@0.31.2 deploy
+git add -A && git commit -m "Import Starter Toolkit project (CLI v0)"
+agentcore migrate            # review the plan
+agentcore migrate --yes
 ```
 
-### Agent source not found
-
-The import expects agent source code to be at the path specified by `source_path` or `entrypoint` in your YAML config. Ensure these paths are valid relative to the YAML file location.
+Read the migrate plan before you apply it. The import step needs AWS credentials for the account and Region of your Starter Toolkit deployment.
 
 ## Further Reading
 
-- [AgentCore CLI Documentation](https://github.com/aws/agentcore-cli)
-- [AgentCore CLI Commands Reference](https://github.com/aws/agentcore-cli/blob/main/docs/commands.md)
-- [Bedrock AgentCore Starter Toolkit](https://github.com/aws/bedrock-agentcore-starter-toolkit)
+- [AgentCore CLI](https://github.com/aws/agentcore-cli)
+- [AgentCore CLI v1 command reference](https://github.com/aws/agentcore-cli/blob/v1.x/command.md)
 - [Amazon Bedrock AgentCore Documentation](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/what-is-bedrock-agentcore.html)
