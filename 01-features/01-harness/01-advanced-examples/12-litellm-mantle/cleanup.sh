@@ -56,7 +56,13 @@ echo "${BOLD}Tearing down the LiteLLM -> Mantle demo (region ${REGION})${RESET}"
 if [[ -d "$WORKDIR/$PROJECT_NAME" ]]; then
   cd "$WORKDIR/$PROJECT_NAME"
   echo "Removing the harness from the project spec..."
-  AWS_REGION="$REGION" run agentcore remove harness --name "$HARNESS_NAME" -y || true
+  AWS_REGION="$REGION" run agentcore remove harness --name "$HARNESS_NAME" || true
+  if [[ -n "$CRED_NAME" ]]; then
+    echo "Removing the API-key credential from the project spec..."
+    AWS_REGION="$REGION" run agentcore remove credential --name "$CRED_NAME" || true
+  fi
+  # With the spec empty, `deploy --yes` deletes the stack and the credential
+  # providers this project deployed.
   echo "Tearing down deployed resources (agentcore deploy --yes on an empty spec)..."
   AWS_REGION="$REGION" run agentcore deploy --target default --yes || \
     echo "${YELLOW}CLI teardown reported an issue; the stack delete below is the backstop.${RESET}"
@@ -69,13 +75,15 @@ aws cloudformation wait stack-delete-complete --stack-name "$STACK_NAME" --regio
   && echo "${GREEN}✓ Stack deleted.${RESET}" \
   || echo "${YELLOW}Stack delete still in progress or already gone — check the CloudFormation console.${RESET}"
 
-# Delete the API-key credential provider this sample created (it is not part of the
-# CDK stack, so it must be removed explicitly).
+# Backstop for the API-key credential provider this sample created. It is not part
+# of the CDK stack; `deploy --yes` above deletes it, so this usually reports it gone.
+# The CLI names the provider <project>_<target>_<credential>.
 if [[ -n "$CRED_NAME" ]]; then
-  echo "Deleting the token-vault API-key credential provider (${CRED_NAME})..."
+  PROVIDER_NAME="${PROJECT_NAME}_default_${CRED_NAME}"
+  echo "Ensuring the token-vault API-key credential provider is deleted (${PROVIDER_NAME})..."
   run aws bedrock-agentcore-control delete-api-key-credential-provider \
-    --name "$CRED_NAME" --region "$REGION" \
-    || echo "${YELLOW}Could not delete credential provider ${CRED_NAME} (may already be gone). Check the console.${RESET}"
+    --name "$PROVIDER_NAME" --region "$REGION" \
+    || echo "${YELLOW}Could not delete credential provider ${PROVIDER_NAME} (may already be gone). Check the console.${RESET}"
 fi
 
 echo "Removing the local workspace and run state..."

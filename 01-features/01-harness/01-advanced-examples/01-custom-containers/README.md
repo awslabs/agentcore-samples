@@ -87,21 +87,24 @@ By default, harness runs on Amazon Linux 2023 with Python. Custom containers let
 Custom container configuration is supported via the AgentCore CLI:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
-agentcore create --name mycontaineragent --model-provider bedrock
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || { echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"; exit 1; }
+agentcore create --name containeragent
+cd containeragent
+agentcore add harness --name containeragent \
+  --container-uri public.ecr.aws/docker/library/node:slim
 ```
 
-The interactive wizard lets you choose **Custom Environment** and specify a container URI. After configuring:
+`--container-uri` writes `environmentArtifact.containerConfiguration.containerUri` to `app/containeragent/harness.yaml`. Use `--dockerfile <path>` instead to build the image from a local Dockerfile. After configuring:
 
 ```bash
 agentcore deploy
-agentcore invoke --harness mycontaineragent \
+agentcore invoke --harness containeragent \
   --session-id "$(uuidgen)" \
-  "Write a Node.js HTTP server and test it."
+  --prompt "Write a Node.js HTTP server and test it."
 ```
 
 ## Clean Up

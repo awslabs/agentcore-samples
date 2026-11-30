@@ -9,14 +9,14 @@
 # observable in CloudWatch.
 #
 # How this differs from 11-mantle/gpt5:
-#   - 09 uses --model-provider bedrock --api-format responses. The harness talks to
-#     Mantle directly; no API key, the execution role's Bedrock access is used.
-#   - This sample uses --model-provider lite_llm. LiteLLM is a routing layer (NOT a
-#     model provider in the marketing sense). It needs a base URL (--api-base) and an
-#     API key credential (--api-key-arn) to reach the endpoint. So this sample also
-#     shows the AgentCore credential flow: `agentcore add credential` stores the key
-#     in agentcore/.env.local (git-ignored), and `agentcore deploy` creates the
-#     token-vault API-key credential provider from it.
+#   - 11-mantle/gpt5 uses the bedrock provider with apiFormat responses. The harness
+#     talks to Mantle directly; no API key, the execution role's Bedrock access is used.
+#   - This sample uses the lite_llm provider. LiteLLM is a routing layer (NOT a
+#     model provider in the marketing sense). It needs a base URL (apiBase) and an
+#     API key credential (apiKeyCredentialName) to reach the endpoint. So this sample
+#     also shows the AgentCore credential flow: `agentcore add credentials api-key`
+#     stores the key in agentcore/.env.local (git-ignored), and `agentcore deploy`
+#     creates the token-vault API-key credential provider from it.
 #
 # This echoes every command, masks your account id as <ACCOUNT> and your
 # username/home path as <USER>, and auto-generates unique names per run.
@@ -109,11 +109,11 @@ preflight() {
   step "Step 0: Pre-flight checks"
 
   command -v agentcore >/dev/null 2>&1 || {
-    echo "${YELLOW}agentcore CLI not found. Install: npm install -g @aws/agentcore@0.30.0${RESET}"; exit 1; }
-  node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-    || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-  agentcore --version | grep -q '^0\.' \
-    || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+    echo "${YELLOW}agentcore CLI not found. Install: npm install -g @aws/agentcore@^1.3.0${RESET}"; exit 1; }
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || { echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"; exit 1; }
   command -v aws >/dev/null 2>&1 || { echo "${YELLOW}aws CLI not found.${RESET}"; exit 1; }
 
   say "AgentCore CLI version:"; run agentcore --version
@@ -151,7 +151,7 @@ scaffold() {
   step "Step 1: Scaffold project, add the API key credential, add the LiteLLM harness"
   rm -rf "$WORKDIR"; mkdir -p "$WORKDIR"; cd "$WORKDIR"
 
-  run agentcore create --project-name "$PROJECT_NAME" --no-agent --skip-git
+  run agentcore create --name "$PROJECT_NAME" --skip-git
 
   say "Generating agentcore/aws-targets.json (account detected at runtime, not committed):"
   cat > "$PROJECT_NAME/agentcore/aws-targets.json" <<EOF
@@ -163,31 +163,60 @@ EOF
   mask < "$PROJECT_NAME/agentcore/aws-targets.json"
 
   cd "$PROJECT_NAME"
+  # The CLI's generated .gitignore re-includes agentcore/.cli/deployed-state.json
+  # (account ID, ARNs) and does not ignore agentcore/aws-targets.json (account ID).
+  # Drop the negation and ignore the targets file so neither is ever committed.
+  sed -i.bak '/^!agentcore\/\.cli\/deployed-state\.json$/d' .gitignore && rm -f .gitignore.bak
+  printf '\n# Account-specific deployment targets\nagentcore/aws-targets.json\n' >> .gitignore
 
-  # The Bedrock API key the LiteLLM config uses to call Mantle. `add credential`
-  # writes it to agentcore/.env.local (git-ignored); `deploy` creates the token-vault
-  # API-key credential provider from it. The key value is not echoed here.
+  # The Bedrock API key the LiteLLM config uses to call Mantle. `add credentials
+  # api-key` reads it from stdin (--api-key -), so it never appears in the process
+  # arguments, and writes it to agentcore/.env.local (git-ignored); `deploy` creates
+  # the token-vault API-key credential provider from it. The key is not echoed here.
   say "Adding the Bedrock API key as a credential (value hidden; stored in agentcore/.env.local):"
-  echo "${GREEN}\$ agentcore add credential --name ${CRED_NAME} --api-key '<hidden>' --type api-key${RESET}"
-  agentcore add credential --name "$CRED_NAME" --api-key "$BEDROCK_API_KEY" --type api-key --json 2>&1 | mask
+  echo "${GREEN}\$ printf %s \"\$BEDROCK_API_KEY\" | agentcore add credentials api-key --name ${CRED_NAME} --api-key -${RESET}"
+  printf '%s' "$BEDROCK_API_KEY" | agentcore add credentials api-key --name "$CRED_NAME" --api-key - 2>&1 | mask
 
-  local key_arn="arn:aws:bedrock-agentcore:${REGION}:${ACCOUNT_ID}:token-vault/default/apikeycredentialprovider/${CRED_NAME}"
-
-  # --model-provider lite_llm routes through LiteLLM; --api-base points LiteLLM at the
-  # Mantle OpenAI-compatible endpoint; --api-key-arn binds the credential provider.
-  # --no-memory keeps the sample minimal (memory is its own tutorial).
+  # Scaffold the harness (harness.yaml + system-prompt.md). Memory is disabled to keep
+  # the sample minimal (memory is its own tutorial).
   run agentcore add harness \
     --name "$HARNESS_NAME" \
-    --model-provider lite_llm \
-    --model-id "$MODEL_ID" \
-    --api-base "$API_BASE" \
-    --api-key-arn "$key_arn" \
-    --no-memory \
+    --memory '{"mode":"disabled"}' \
     --system-prompt "$(cat "${DEMO_DIR}/system-prompt.md")"
 
-  say "harness.json now carries the LiteLLM model config:"
-  echo "${GREEN}\$ cat app/${HARNESS_NAME}/harness.json${RESET}"
-  mask < "app/${HARNESS_NAME}/harness.json"
+  # Then write the LiteLLM model config into harness.yaml. The CLI's lite_llm flags
+  # target a LiteLLM proxy gateway and prefix the model id with litellm_proxy/, but
+  # Mantle is called directly through the LiteLLM SDK here, so the model id must stay
+  # "openai/responses/...". apiBase points LiteLLM at the Mantle OpenAI-compatible
+  # endpoint; apiKeyCredentialName binds the credential added above.
+  #
+  # allowedTools ["none"] is a workaround: on the lite_llm -> Mantle Responses path,
+  # the runtime currently forwards a tool definition whose schema is missing its
+  # 'name', and the Mantle Responses API rejects the request ("Invalid 'tools':
+  # missing field name"), even though this harness has no tools configured. A
+  # non-empty allow-list that matches no real tool ("none") makes the runtime forward
+  # zero tools. Read it as "allow no tools." It is specific to the LiteLLM Responses
+  # path (the bedrock-provider Responses path in 11-mantle/gpt5 does not need it);
+  # remove it once the runtime is fixed.
+  cat > "app/${HARNESS_NAME}/harness.yaml" <<EOF
+# Harness configuration: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness.html
+# The system prompt is in system-prompt.md next to this file.
+name: ${HARNESS_NAME}
+model:
+  liteLlmModelConfig:
+    modelId: ${MODEL_ID}
+    apiBase: ${API_BASE}
+    apiKeyCredentialName: ${CRED_NAME}
+allowedTools: ["none"]
+memory:
+  disabled: {}
+truncation:
+  strategy: sliding_window
+EOF
+
+  say "harness.yaml now carries the LiteLLM model config:"
+  echo "${GREEN}\$ cat app/${HARNESS_NAME}/harness.yaml${RESET}"
+  mask < "app/${HARNESS_NAME}/harness.yaml"
 }
 
 deploy() {
@@ -203,16 +232,8 @@ invoke() {
   cd "$WORKDIR/$PROJECT_NAME"
   say "Session ID: ${SESSION_ID}"
 
-  # NOTE on --allowed-tools "none":
-  # On the lite_llm -> Mantle Responses path, the runtime currently forwards a tool
-  # definition whose schema is missing its 'name', and the Mantle Responses API
-  # rejects the request ("Invalid 'tools': missing field name") — even though this
-  # harness has no tools configured. Passing a non-empty allow-list that does not
-  # match any real tool ("none") makes the runtime forward zero tools, so the request
-  # is accepted. Read it as "allow no tools." This is a temporary workaround for a
-  # known issue specific to the LiteLLM Responses path (the bedrock-provider Responses
-  # path in 11-mantle/gpt5 does not need it); remove it once the runtime is fixed.
-  local ALLOW=(--allowed-tools "none")
+  # The harness.yaml written in scaffold() sets allowedTools ["none"]; see the note
+  # there. `agentcore invoke` has no per-invocation tool allow-list flag.
 
   local prompts=(
     "In one sentence, what is an AI agent harness?"
@@ -221,7 +242,7 @@ invoke() {
   )
   for p in "${prompts[@]}"; do
     echo; say "── turn ──"
-    AWS_REGION="$REGION" run agentcore invoke --harness "$HARNESS_NAME" --session-id "$SESSION_ID" "${ALLOW[@]}" "$p"
+    AWS_REGION="$REGION" run agentcore invoke --harness "$HARNESS_NAME" --session-id "$SESSION_ID" --prompt "$p"
   done
 }
 
@@ -286,8 +307,8 @@ inspect() {
   echo
   echo "${BOLD}Starting the Agent Inspector... (Ctrl-C to stop, then run ./cleanup.sh)${RESET}"
   echo
-  echo "${GREEN}\$ agentcore dev --skip-deploy${RESET}" | mask
-  AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION" agentcore dev --skip-deploy 2>&1 | mask
+  echo "${GREEN}\$ agentcore dev --skip-deploy --mode browser${RESET}" | mask
+  AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION" agentcore dev --skip-deploy --mode browser 2>&1 | mask
 }
 
 self_test() {
@@ -347,8 +368,8 @@ deploy
 invoke
 verify
 # inspect   # Agent Inspector (agentcore dev) — disabled in this recording.
-#           # Its chat panel cannot pass --allowed-tools, so on the LiteLLM Responses
-#           # path it hits the tool bug. View telemetry in the GenAI Observability
+#           # It was disabled while the tool workaround was a per-invoke flag; with
+#           # allowedTools now set in harness.yaml it has not been re-verified. View telemetry in the GenAI Observability
 #           # console instead (link printed below). Re-enable once the runtime is fixed.
 echo
 echo "${BOLD}${CYAN}=== Done ===${RESET}"

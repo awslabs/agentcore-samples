@@ -93,11 +93,11 @@ permission on the execution role).
 The harness is also accessible via the AgentCore CLI. Install it:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || { echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"; exit 1; }
 ```
 
 Create and deploy a harness project:
@@ -107,19 +107,23 @@ Create and deploy a harness project:
 agentcore create
 
 # Or non-interactive
-agentcore create --name myresearchagent --model-provider bedrock
+agentcore create --name myresearchagent
+cd myresearchagent
+agentcore add harness --name myresearchagent
 agentcore deploy
 ```
+
+The harness configuration lives in `app/myresearchagent/harness.yaml` and its instructions in `app/myresearchagent/system-prompt.md`. Edit them and run `agentcore deploy` again to apply changes.
 
 Invoke the harness:
 
 ```bash
 agentcore invoke --harness myresearchagent \
   --session-id "$(uuidgen)" \
-  "What are three fun things to do in Seattle on a rainy day?"
+  --prompt "What are three fun things to do in Seattle on a rainy day?"
 ```
 
-Reuse the same `--session-id` to continue the conversation in the same environment. Run `agentcore dev` to test locally before deploying. Check project status with `agentcore status`.
+Reuse the same `--session-id` to continue the conversation in the same environment. Run `agentcore dev --mode browser` to chat with the deployed harness in the Agent Inspector web UI (for a harness, `agentcore dev` deploys first). Check project status with `agentcore status`.
 
 ## Clean Up
 
@@ -130,6 +134,13 @@ control.delete_harness(harnessId=harness_id)
 # Delete the IAM role (optional — shared across examples)
 from utils.iam import delete_harness_role
 delete_harness_role()
+```
+
+If you created the CLI project above, delete what it deployed from the project directory. `remove all` empties the project and the next `deploy` deletes its stack and every resource in it, so run it only in this sample project:
+
+```bash
+agentcore remove all
+agentcore deploy
 ```
 
 ## Running the Python Scripts

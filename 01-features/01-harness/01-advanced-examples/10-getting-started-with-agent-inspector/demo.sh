@@ -27,7 +27,7 @@
 #   ./demo.sh --self-test     # offline checks only (no AWS calls), for CI
 #
 # Prerequisites:
-#   - AgentCore CLI:  npm install -g @aws/agentcore@0.30.0
+#   - AgentCore CLI:  npm install -g @aws/agentcore@^1.3.0
 #   - AWS CLI v2 + credentials for a harness preview region
 #     (us-east-1, us-west-2, ap-southeast-2, eu-central-1)
 #   - CloudWatch Transaction Search enabled once per account (the script checks
@@ -97,11 +97,11 @@ preflight() {
   step "Step 0: Pre-flight checks"
 
   command -v agentcore >/dev/null 2>&1 || {
-    echo "${YELLOW}agentcore CLI not found. Install: npm install -g @aws/agentcore@0.30.0${RESET}"; exit 1; }
-  node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-    || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-  agentcore --version | grep -q '^0\.' \
-    || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+    echo "${YELLOW}agentcore CLI not found. Install: npm install -g @aws/agentcore@^1.3.0${RESET}"; exit 1; }
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || { echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"; exit 1; }
   command -v aws >/dev/null 2>&1 || { echo "${YELLOW}aws CLI not found.${RESET}"; exit 1; }
 
   say "AgentCore CLI version:"; run agentcore --version
@@ -141,7 +141,7 @@ scaffold() {
   step "Step 1: Scaffold project and add the harness"
   rm -rf "$WORKDIR"; mkdir -p "$WORKDIR"; cd "$WORKDIR"
 
-  run agentcore create --project-name "$PROJECT_NAME" --no-agent
+  run agentcore create --name "$PROJECT_NAME"
 
   # aws-targets.json needs the real account to deploy, so we GENERATE it here at
   # runtime. It is git-ignored — the sample ships this script, not your account id.
@@ -156,10 +156,14 @@ EOF
   mask < "$PROJECT_NAME/agentcore/aws-targets.json"
 
   cd "$PROJECT_NAME"
+  # The CLI's generated .gitignore re-includes agentcore/.cli/deployed-state.json
+  # (account ID, ARNs) and does not ignore agentcore/aws-targets.json (account ID).
+  # Drop the negation and ignore the targets file so neither is ever committed.
+  sed -i.bak '/^!agentcore\/\.cli\/deployed-state\.json$/d' .gitignore && rm -f .gitignore.bak
+  printf '\n# Account-specific deployment targets\nagentcore/aws-targets.json\n' >> .gitignore
   run agentcore add harness \
     --name "$HARNESS_NAME" \
-    --model-provider bedrock \
-    --model-id "$MODEL_ID" \
+    --model "{\"provider\":\"bedrock\",\"modelId\":\"${MODEL_ID}\"}" \
     --system-prompt "$(cat "${DEMO_DIR}/system-prompt.md")"
 }
 
@@ -184,7 +188,7 @@ invoke() {
   )
   for p in "${prompts[@]}"; do
     echo; say "── turn ──"
-    AWS_REGION="$REGION" run agentcore invoke --harness "$HARNESS_NAME" --session-id "$SESSION_ID" "$p"
+    AWS_REGION="$REGION" run agentcore invoke --harness "$HARNESS_NAME" --session-id "$SESSION_ID" --prompt "$p"
   done
 }
 
@@ -228,7 +232,8 @@ verify() {
 # This is the point of the sample. The harness is deployed and has emitted traces
 # (Step 4); now `agentcore dev` opens the Agent Inspector web UI so you can chat
 # with the agent and watch its sessions / traces / spans live. We pass
-# --skip-deploy because Step 2 already deployed (otherwise `dev` would redeploy).
+# --mode browser (the default mode is headless) and --skip-deploy because Step 2
+# already deployed (otherwise `dev` would redeploy).
 inspect() {
   step "Step 5: Launch the Agent Inspector (agentcore dev)"
   cd "$WORKDIR/$PROJECT_NAME"
@@ -245,8 +250,8 @@ inspect() {
   echo
   # --skip-deploy: we already deployed in Step 2.  This is interactive and blocks
   # until you Ctrl-C — that is expected; it's the inspector you explore live.
-  echo "${GREEN}\$ agentcore dev --skip-deploy${RESET}" | mask
-  AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION" agentcore dev --skip-deploy 2>&1 | mask
+  echo "${GREEN}\$ agentcore dev --skip-deploy --mode browser${RESET}" | mask
+  AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION" agentcore dev --skip-deploy --mode browser 2>&1 | mask
 }
 
 # ── self-test: offline validation (no AWS calls), for CI / pre-commit ──────────

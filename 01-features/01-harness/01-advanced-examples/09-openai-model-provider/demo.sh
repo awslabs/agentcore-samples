@@ -7,7 +7,7 @@
 # everywhere, in commands and output (including inside ARNs).
 #
 # Prereqs:
-#   - agentcore CLI on PATH         (npm install -g @aws/agentcore@0.30.0)
+#   - agentcore CLI on PATH         (npm install -g @aws/agentcore@^1.3.0)
 #   - AWS credentials for a preview region  (us-east-1 | us-west-2 | ap-southeast-2 | eu-central-1)
 #   - Bedrock model access enabled for the OpenAI GPT-OSS model in your account
 #
@@ -52,10 +52,10 @@ TS="$(date +%H%M%S)"
 PROJECT="openaidemo${TS}"        # project name: alphanumeric only
 HARNESS="openai_${TS}"          # harness name: letter + alphanumeric/underscore
 
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || { echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"; exit 1; }
 
 note "AgentCore CLI version"
 run "agentcore --version"
@@ -69,42 +69,41 @@ pause
 # ── 1. Create an empty harness project ──────────────────────────────────────
 note "1) Create an empty project (no code-based agent)"
 WORKDIR="$(mktemp -d)"; cd "$WORKDIR"
-run "agentcore create --project-name ${PROJECT} --no-agent"
+run "agentcore create --name ${PROJECT}"
 cd "${PROJECT}"
+# The CLI's generated .gitignore re-includes agentcore/.cli/deployed-state.json
+# (account ID, ARNs) and does not ignore agentcore/aws-targets.json (account ID).
+# Drop the negation and ignore the targets file so neither is ever committed.
+sed -i.bak '/^!agentcore\/\.cli\/deployed-state\.json$/d' .gitignore && rm -f .gitignore.bak
+printf '\n# Account-specific deployment targets\nagentcore/aws-targets.json\n' >> .gitignore
 pause
 
 # ── 2. Add the harness — bedrock provider, OpenAI model, NO credential ──────
 note "2) Add the harness — provider bedrock, OpenAI GPT-OSS model (no API key needed)"
-run "agentcore add harness --name ${HARNESS} --model-provider bedrock --model-id ${MODEL_ID} --no-memory"
-run "cat app/${HARNESS}/harness.json"
+run "agentcore add harness --name ${HARNESS} --model '{\"provider\":\"bedrock\",\"modelId\":\"${MODEL_ID}\"}' --memory '{\"mode\":\"disabled\"}'"
+run "cat app/${HARNESS}/harness.yaml"
 pause
 
-# ── 3. Set the deployment target ────────────────────────────────────────────
-note "3) Set the default deployment target (aws-targets.json)"
-cat > agentcore/aws-targets.json <<EOF
-[{"name":"default","account":"${ACCOUNT}","region":"${REGION}"}]
-EOF
-run "cat agentcore/aws-targets.json"
+# ── 3. Deploy ───────────────────────────────────────────────────────────────
+# The first deploy creates the default target (agentcore/aws-targets.json) from
+# the current AWS account and region.
+note "3) Deploy to AWS"
+run "agentcore deploy"
 pause
 
-# ── 4. Deploy ───────────────────────────────────────────────────────────────
-note "4) Deploy to AWS"
-run "agentcore deploy --yes"
-pause
-
-# ── 5. Invoke ───────────────────────────────────────────────────────────────
-note "5) Invoke the harness (live OpenAI-on-Bedrock call)"
+# ── 4. Invoke ───────────────────────────────────────────────────────────────
+note "4) Invoke the harness (live OpenAI-on-Bedrock call)"
 SID="$(uuidgen)"
-run "agentcore invoke --harness ${HARNESS} --session-id ${SID} \"In one short sentence, what model are you?\""
+run "agentcore invoke --harness ${HARNESS} --session-id ${SID} --prompt \"In one short sentence, what model are you?\""
 pause
 
-# ── 6. Status ───────────────────────────────────────────────────────────────
-note "6) Show deployed resources"
+# ── 5. Status ───────────────────────────────────────────────────────────────
+note "5) Show deployed resources"
 run_wrap "agentcore status"
 
 # ── Done ────────────────────────────────────────────────────────────────────
 printf '\n%s✓ OpenAI (GPT-OSS) harness demo complete.%s\n' "$C_OK" "$C_OFF"
-note "Resources left running. To clean up:"
+note "Resources left running. To clean up (deletes this demo project's stack):"
 printf '   cd %s/%s\n' "$WORKDIR" "$PROJECT"
-printf '   agentcore remove harness --name %s --yes\n' "$HARNESS"
+printf '   agentcore remove harness --name %s\n' "$HARNESS"
 printf '   agentcore deploy --yes\n'

@@ -53,7 +53,7 @@ if [[ -d "$WORKDIR/$PROJECT_NAME" ]]; then
   # single remove is enough. Once the project spec is empty, `deploy --yes` tears
   # down all deployed resources and the CloudFormation stack.
   echo "Removing the harness from the project spec..."
-  AWS_REGION="$REGION" run agentcore remove harness --name "$HARNESS_NAME" -y || true
+  AWS_REGION="$REGION" run agentcore remove harness --name "$HARNESS_NAME" || true
   echo "Tearing down deployed resources (agentcore deploy --yes on an empty spec)..."
   AWS_REGION="$REGION" run agentcore deploy --target default --yes || \
     echo "${YELLOW}CLI teardown reported an issue; the stack delete below is the backstop.${RESET}"

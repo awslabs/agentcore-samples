@@ -36,32 +36,38 @@ self-contained — copy any folder and it runs independently.
 The harness is accessible via the AgentCore CLI. The fastest path to a running harness:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || { echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"; exit 1; }
 ```
 
 ```bash
-# Create and deploy (interactive wizard selects Harness type)
-agentcore create --name myresearchagent --model-provider bedrock
+# Create a project and add a harness (or run `agentcore create` with no flags and pick Harness in the wizard)
+agentcore create --name myresearchagent
+cd myresearchagent
+agentcore add harness --name myresearchagent
 agentcore deploy
 
 # Invoke
-agentcore invoke --session-id "$(uuidgen)" \
-  "Research three tropical vacation options under $3k."
+agentcore invoke --harness myresearchagent --session-id "$(uuidgen)" \
+  --prompt 'Research three tropical vacation options under $3k.'
 
-# Local development
-agentcore dev
+# Chat with the deployed harness in the Agent Inspector web UI
+agentcore dev --mode browser
 
 # Check status
 agentcore status
 
-# Add memory
-agentcore add memory
+# Memory: a new harness uses managed memory by default. To use a project memory instead,
+# add it, set `memory: { agentCoreMemoryConfiguration: { name: ResearchMemory } }` in
+# app/myresearchagent/harness.yaml, and redeploy
+agentcore add memory --name ResearchMemory --strategies SEMANTIC
 agentcore deploy
 ```
+
+`agentcore add harness` writes `app/myresearchagent/harness.yaml` (the harness configuration) and `app/myresearchagent/system-prompt.md` (its instructions). Edit either file and run `agentcore deploy` to apply the change. To remove everything the project deployed, run `agentcore remove all` and then `agentcore deploy`. This deletes the project's stack and every resource in it, so run it only in a project you no longer need.
 
 The tutorials in this folder use **boto3 directly** for full visibility into every API call and parameter — the CLI abstracts these details away. Both approaches produce the same result.
 

@@ -76,11 +76,11 @@ preflight() {
   step "Step 0: Pre-flight checks"
 
   command -v agentcore >/dev/null 2>&1 || {
-    echo "${YELLOW}agentcore CLI not found. Install: npm install -g @aws/agentcore@0.30.0${RESET}"; exit 1; }
-  node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-    || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-  agentcore --version | grep -q '^0\.' \
-    || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+    echo "${YELLOW}agentcore CLI not found. Install: npm install -g @aws/agentcore@^1.3.0${RESET}"; exit 1; }
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || { echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"; exit 1; }
   command -v aws >/dev/null 2>&1 || { echo "${YELLOW}aws CLI not found.${RESET}"; exit 1; }
 
   say "AgentCore CLI version:"; run agentcore --version
@@ -118,7 +118,7 @@ scaffold() {
   step "Step 1: Scaffold project and add a Mantle harness"
   rm -rf "$WORKDIR"; mkdir -p "$WORKDIR"; cd "$WORKDIR"
 
-  run agentcore create --project-name "$PROJECT_NAME" --no-agent
+  run agentcore create --name "$PROJECT_NAME"
 
   say "Generating agentcore/aws-targets.json (account detected at runtime, not committed):"
   cat > "$PROJECT_NAME/agentcore/aws-targets.json" <<EOF
@@ -130,19 +130,22 @@ EOF
   mask < "$PROJECT_NAME/agentcore/aws-targets.json"
 
   cd "$PROJECT_NAME"
-  # The only Mantle-specific bit: --api-format responses. With --model-provider
-  # bedrock, that routes inference through the bedrock-mantle (OpenAI-compatible)
-  # endpoint. It is written to harness.json as model.apiFormat.
+  # The CLI's generated .gitignore re-includes agentcore/.cli/deployed-state.json
+  # (account ID, ARNs) and does not ignore agentcore/aws-targets.json (account ID).
+  # Drop the negation and ignore the targets file so neither is ever committed.
+  sed -i.bak '/^!agentcore\/\.cli\/deployed-state\.json$/d' .gitignore && rm -f .gitignore.bak
+  printf '\n# Account-specific deployment targets\nagentcore/aws-targets.json\n' >> .gitignore
+  # The only Mantle-specific bit: apiFormat responses in --model. With the bedrock
+  # provider, that routes inference through the bedrock-mantle (OpenAI-compatible)
+  # endpoint. It is written to harness.yaml as model.bedrockModelConfig.apiFormat.
   run agentcore add harness \
     --name "$HARNESS_NAME" \
-    --model-provider bedrock \
-    --model-id "$MODEL_ID" \
-    --api-format "$API_FORMAT" \
+    --model "{\"provider\":\"bedrock\",\"modelId\":\"${MODEL_ID}\",\"apiFormat\":\"${API_FORMAT}\"}" \
     --system-prompt "$(cat "${DEMO_DIR}/system-prompt.md")"
 
-  say "harness.json now carries the Mantle apiFormat:"
-  echo "${GREEN}\$ cat app/${HARNESS_NAME}/harness.json${RESET}"
-  mask < "app/${HARNESS_NAME}/harness.json"
+  say "harness.yaml now carries the Mantle apiFormat:"
+  echo "${GREEN}\$ cat app/${HARNESS_NAME}/harness.yaml${RESET}"
+  mask < "app/${HARNESS_NAME}/harness.yaml"
 }
 
 deploy() {
@@ -164,7 +167,7 @@ invoke() {
   )
   for p in "${prompts[@]}"; do
     echo; say "── turn ──"
-    AWS_REGION="$REGION" run agentcore invoke --harness "$HARNESS_NAME" --session-id "$SESSION_ID" "$p"
+    AWS_REGION="$REGION" run agentcore invoke --harness "$HARNESS_NAME" --session-id "$SESSION_ID" --prompt "$p"
   done
 }
 
@@ -232,8 +235,8 @@ inspect() {
   echo
   echo "${BOLD}Starting the Agent Inspector... (Ctrl-C to stop, then run ./cleanup.sh)${RESET}"
   echo
-  echo "${GREEN}\$ agentcore dev --skip-deploy${RESET}" | mask
-  AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION" agentcore dev --skip-deploy 2>&1 | mask
+  echo "${GREEN}\$ agentcore dev --skip-deploy --mode browser${RESET}" | mask
+  AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION" agentcore dev --skip-deploy --mode browser 2>&1 | mask
 }
 
 self_test() {

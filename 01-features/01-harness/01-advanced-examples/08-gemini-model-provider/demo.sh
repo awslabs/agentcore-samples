@@ -5,7 +5,7 @@
 # The AWS account ID is masked as <ACCOUNT> everywhere, in commands and output.
 #
 # Prereqs:
-#   - agentcore CLI on PATH         (npm install -g @aws/agentcore@0.30.0)
+#   - agentcore CLI on PATH         (npm install -g @aws/agentcore@^1.3.0)
 #   - AWS credentials for a preview region  (us-east-1 | us-west-2 | ap-southeast-2 | eu-central-1)
 #   - A Gemini API key. Resolved automatically (in order):
 #       1. $GEMINI_API_KEY if exported
@@ -68,12 +68,11 @@ TS="$(date +%H%M%S)"
 PROJECT="gemdemo${TS}"            # project name: alphanumeric only
 HARNESS="gemini_${TS}"           # harness name: letter + alphanumeric/underscore
 CRED="gemini-key-${TS}"          # credential name: alphanumeric/hyphen/dot (no underscore)
-ARN="arn:aws:bedrock-agentcore:${REGION}:${ACCOUNT}:token-vault/default/apikeycredentialprovider/${CRED}"
 
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || { echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"; exit 1; }
 
 note "AgentCore CLI version"
 run "agentcore --version"
@@ -83,49 +82,50 @@ pause
 # ── 1. Create an empty harness project ──────────────────────────────────────
 note "1) Create an empty project (no code-based agent)"
 WORKDIR="$(mktemp -d)"; cd "$WORKDIR"
-run "agentcore create --project-name ${PROJECT} --no-agent"
+run "agentcore create --name ${PROJECT}"
 cd "${PROJECT}"
+# The CLI's generated .gitignore re-includes agentcore/.cli/deployed-state.json
+# (account ID, ARNs) and does not ignore agentcore/aws-targets.json (account ID).
+# Drop the negation and ignore the targets file so neither is ever committed.
+sed -i.bak '/^!agentcore\/\.cli\/deployed-state\.json$/d' .gitignore && rm -f .gitignore.bak
+printf '\n# Account-specific deployment targets\nagentcore/aws-targets.json\n' >> .gitignore
 pause
 
 # ── 2. Store the Gemini API key in AgentCore Identity (value hidden) ─────────
+# The key goes in on stdin (--api-key -), never as a command-line argument. The CLI
+# keeps it encrypted in agentcore/.env.local (gitignored); deploy provisions it.
 note "2) Store the Gemini API key in AgentCore Identity (key value hidden)"
-printf '\n%s$ agentcore add credential --type api-key --name %s --api-key "$GEMINI_API_KEY"%s\n' "$C_CMD" "$CRED" "$C_OFF"
-agentcore add credential --type api-key --name "$CRED" --api-key "$GEMINI_API_KEY" 2>&1 | redact
+printf '\n%s$ printf %%s "$GEMINI_API_KEY" | agentcore add credentials api-key --name %s --api-key -%s\n' "$C_CMD" "$CRED" "$C_OFF"
+printf '%s' "$GEMINI_API_KEY" | agentcore add credentials api-key --name "$CRED" --api-key - 2>&1 | redact
 pause
 
-# ── 3. Add the Gemini harness (full credential ARN) ─────────────────────────
-note "3) Add the harness — provider gemini, credential ARN"
-run "agentcore add harness --name ${HARNESS} --model-provider gemini --model-id ${MODEL_ID} --api-key-arn \"${ARN}\" --no-memory"
-run "cat app/${HARNESS}/harness.json"
+# ── 3. Add the Gemini harness (credential referenced by name) ───────────────
+note "3) Add the harness — provider gemini, credential by name"
+run "agentcore add harness --name ${HARNESS} --model '{\"provider\":\"gemini\",\"modelId\":\"${MODEL_ID}\",\"apiKeyCredentialName\":\"${CRED}\"}' --memory '{\"mode\":\"disabled\"}'"
+run "cat app/${HARNESS}/harness.yaml"
 pause
 
-# ── 4. Set the deployment target ────────────────────────────────────────────
-note "4) Set the default deployment target (aws-targets.json)"
-cat > agentcore/aws-targets.json <<EOF
-[{"name":"default","account":"${ACCOUNT}","region":"${REGION}"}]
-EOF
-run "cat agentcore/aws-targets.json"
+# ── 4. Deploy ───────────────────────────────────────────────────────────────
+# The first deploy creates the default target (agentcore/aws-targets.json) from
+# the current AWS account and region.
+note "4) Deploy to AWS"
+run "agentcore deploy"
 pause
 
-# ── 5. Deploy ───────────────────────────────────────────────────────────────
-note "5) Deploy to AWS"
-run "agentcore deploy --yes"
-pause
-
-# ── 6. Invoke ───────────────────────────────────────────────────────────────
-note "6) Invoke the harness (live Gemini call)"
+# ── 5. Invoke ───────────────────────────────────────────────────────────────
+note "5) Invoke the harness (live Gemini call)"
 SID="$(uuidgen)"
-run "agentcore invoke --harness ${HARNESS} --session-id ${SID} \"In one short sentence, what model are you and who trained you?\""
+run "agentcore invoke --harness ${HARNESS} --session-id ${SID} --prompt \"In one short sentence, what model are you and who trained you?\""
 pause
 
-# ── 7. Status ───────────────────────────────────────────────────────────────
-note "7) Show deployed resources"
+# ── 6. Status ───────────────────────────────────────────────────────────────
+note "6) Show deployed resources"
 run_wrap "agentcore status"
 
 # ── Done ────────────────────────────────────────────────────────────────────
 printf '\n%s✓ Gemini harness demo complete.%s\n' "$C_OK" "$C_OFF"
-note "Resources left running. To clean up:"
+note "Resources left running. To clean up (deletes this demo project's stack and credential provider):"
 printf '   cd %s/%s\n' "$WORKDIR" "$PROJECT"
-printf '   agentcore remove harness --name %s --yes\n' "$HARNESS"
-printf '   agentcore remove credential --name %s --yes\n' "$CRED"
+printf '   agentcore remove harness --name %s\n' "$HARNESS"
+printf '   agentcore remove credential --name %s\n' "$CRED"
 printf '   agentcore deploy --yes\n'

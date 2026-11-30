@@ -125,16 +125,18 @@ The script stops here deliberately — every later part depends on the skill bei
 Create and deploy a harness project via the CLI, then use `ExecuteCommand` to install skills in your session:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
-agentcore create --name myskillsagent --model-provider bedrock
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || { echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"; exit 1; }
+agentcore create --name myskillsagent
+cd myskillsagent
+agentcore add harness --name myskillsagent
 agentcore deploy
 agentcore invoke --harness myskillsagent \
   --session-id "$(uuidgen)" \
-  "Create a 5-day Amsterdam trip budget spreadsheet with EUR/USD columns and formulas."
+  --prompt "Create a 5-day Amsterdam trip budget spreadsheet with EUR/USD columns and formulas."
 ```
 
 Skills installation (`npx skills add`) happens programmatically via `invoke_agent_runtime_command` as shown in this tutorial.

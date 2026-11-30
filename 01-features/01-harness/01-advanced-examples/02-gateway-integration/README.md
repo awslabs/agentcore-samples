@@ -121,21 +121,25 @@ credentialProviderConfigurations=[{
 Create a harness with gateway integration via the CLI:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
-agentcore create --name mygwagent --model-provider bedrock
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || { echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"; exit 1; }
+agentcore create --name mygwagent
+cd mygwagent
+# GATEWAY_ARN is the ARN of an existing gateway, for example one created by this tutorial with --skip-cleanup
+agentcore add harness --name mygwagent \
+  --tools '[{"name":"gateway","type":"agentcore_gateway","config":{"agentCoreGateway":{"gatewayArn":"'"$GATEWAY_ARN"'"}}}]'
 ```
 
-The interactive wizard lets you configure gateway tools under **Advanced Settings → Tools**. After setup:
+The tool entry is written to `app/mygwagent/harness.yaml` under `tools`. After setup:
 
 ```bash
 agentcore deploy
 agentcore invoke --harness mygwagent \
   --session-id "$(uuidgen)" \
-  "Search the web for the top 5 things to do in Tokyo in spring."
+  --prompt "Search the web for the top 5 things to do in Tokyo in spring."
 ```
 
 ## Clean Up
