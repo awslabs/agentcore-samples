@@ -4,23 +4,28 @@ import json
 import os
 from typing import Any
 
+FINANCE = "finance"
+ENGINEERING = "engineering"
+HR_CASE = "hr-case"
+HR_AUDIT = "hr-audit"
+
 CLAIMS = {
-    "finance": {
+    FINANCE: {
         "data_access": ["financial", "engineering"],
         "compliance": ["SOX"],
         "sensitivity": "high",
     },
-    "engineering": {
+    ENGINEERING: {
         "data_access": ["engineering"],
         "compliance": ["none"],
         "sensitivity": "medium",
     },
-    "hr-case": {
+    HR_CASE: {
         "data_access": ["PII"],
         "compliance": ["HIPAA"],
         "sensitivity": "medium",
     },
-    "hr-audit": {
+    HR_AUDIT: {
         "data_access": ["PII"],
         "compliance": ["SOX", "HIPAA"],
         "sensitivity": "medium",

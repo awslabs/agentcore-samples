@@ -4,6 +4,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -15,6 +16,8 @@ from botocore import UNSIGNED
 from botocore.client import BaseClient
 from botocore.config import Config
 from botocore.exceptions import ClientError
+from cognito_claims import ENGINEERING, FINANCE, HR_AUDIT, HR_CASE
+from cognito_setup import create_cognito, delete_cognito, get_access_token
 
 JsonObject = dict[str, Any]
 LOGGER = logging.getLogger(__name__)
@@ -156,16 +159,16 @@ JWT_RECORDS = {
     "it-helpdesk-mcp": {"data_classification": "public", "sensitivity": "low"},
 }
 
-ENGINEERING = {"deployment-pipeline-mcp", "incident-management-mcp", "it-helpdesk-mcp"}
-JWT_EXPECTED = {
-    "finance": ENGINEERING | {"budget-forecasting-mcp"},
-    "engineering": ENGINEERING,
-    "hr-case": {"benefits-enrollment-mcp", "it-helpdesk-mcp"},
-    "hr-audit": {
-        "benefits-enrollment-mcp",
-        "benefits-payroll-sync-mcp",
-        "it-helpdesk-mcp",
-    },
+# Expected catalog and default search query for each caller.
+ENGINEERING_CATALOG = {"deployment-pipeline-mcp", "incident-management-mcp", "it-helpdesk-mcp"}
+JWT_CASES = {
+    FINANCE: (ENGINEERING_CATALOG | {"budget-forecasting-mcp"}, "budget forecasting"),
+    ENGINEERING: (ENGINEERING_CATALOG, "deployment pipeline"),
+    HR_CASE: ({"benefits-enrollment-mcp", "it-helpdesk-mcp"}, "benefits enrollment"),
+    HR_AUDIT: (
+        {"benefits-enrollment-mcp", "benefits-payroll-sync-mcp", "it-helpdesk-mcp"},
+        "benefits and payroll sync",
+    ),
 }
 
 
@@ -249,16 +252,25 @@ def approve(client: BaseClient, curator: BaseClient, request: JsonObject, timeou
 def setup(args: argparse.Namespace, client: BaseClient, curator: BaseClient) -> None:
     """Create the selected registry, set its record visibility configuration, and publish the fixtures."""
     if args.state.exists():
-        raise ValueError(f"State already exists: {args.state}")
+        raise ValueError(f"State file {args.state} already exists. Run cleanup before starting again.")
+    state: JsonObject = {"scenario": args.scenario, "records": [], "promoted": False}
     if args.scenario == "jwt":
-        if not args.discovery_url or not args.allowed_client:
-            raise ValueError("JWT setup requires --discovery-url and one or more --allowed-client values")
+        discovery_url, allowed_clients = args.discovery_url, args.allowed_client
+        if bool(discovery_url) != bool(allowed_clients):
+            raise ValueError("Provide both --discovery-url and --allowed-client when using an existing issuer")
+        if not discovery_url:
+            session = boto3.Session(profile_name=args.owner_profile, region_name=args.region)
+            state["cognito"] = {}
+            save_state(args.state, state)
+            discovery_url, allowed_clients = create_cognito(
+                session, state["cognito"], lambda: save_state(args.state, state), args.timeout
+            )
         auth = {
             "authorizerType": "CUSTOM_JWT",
             "authorizerConfiguration": {
                 "customJWTAuthorizer": {
-                    "discoveryUrl": args.discovery_url,
-                    "allowedClients": args.allowed_client,
+                    "discoveryUrl": discovery_url,
+                    "allowedClients": allowed_clients,
                 }
             },
         }
@@ -272,12 +284,7 @@ def setup(args: argparse.Namespace, client: BaseClient, curator: BaseClient) -> 
         approvalConfiguration={"autoApprovalRules": []},
         customMetadataSchemaConfiguration={"defaultSchema": json.dumps(schema)},
     )["registryArn"]
-    state = {
-        "registryArn": arn,
-        "scenario": args.scenario,
-        "records": [],
-        "promoted": False,
-    }
+    state["registryArn"] = arn
     save_state(args.state, state)
     read = lambda: client.get_registry(registryId=arn)
     wait_for_status(read, "READY", args.timeout)
@@ -363,10 +370,12 @@ def matches(results: JsonObject, state: JsonObject, expected: set[str]) -> bool:
     )
 
 
-def discover(client: BaseClient, state: JsonObject, *, query: str = "", registry_id: str | None = None) -> JsonObject:
+def discover(client: BaseClient, state: JsonObject, query: str) -> JsonObject:
     """Read BatchGet, Search and every List page as the authenticated caller."""
-    # Full ARNs also work for cross-account SigV4 discovery.
-    registry_id = registry_id or state["registryArn"]
+    # SigV4 discovery accepts the full ARN in registryId. JWT discovery uses the short ID.
+    registry_id = state["registryArn"]
+    if state["scenario"] == "jwt":
+        registry_id = registry_id.rsplit("/", 1)[-1]
     record_ids = [record["recordId"] for record in state["records"]]
     if not record_ids:
         raise ValueError("The state file contains no records; setup was incomplete.")
@@ -396,6 +405,12 @@ def discover(client: BaseClient, state: JsonObject, *, query: str = "", registry
 
 def create_roles(iam: BaseClient, state: JsonObject, state_file: Path, prefix: str, trusted_arn: str) -> None:
     """Create roles with the same discovery permissions and different tags."""
+    principal = re.fullmatch(
+        r"arn:aws(?:-[a-z0-9]+)*:iam::[0-9]{12}:(?:role|user)/(?:[\x21-\x7e]+/)?[A-Za-z0-9_+=,.@-]+",
+        trusted_arn,
+    )
+    if not principal or "*" in trusted_arn or "?" in trusted_arn:
+        raise ValueError("--trusted-arn must be the ARN of a specific IAM role or user")
     if state["scenario"] != "iam" or not state["records"]:
         raise ValueError("Set up the IAM registry and publish its records first")
     registry = state["registryArn"]
@@ -483,28 +498,34 @@ def main() -> None:
     logging.basicConfig(format="%(message)s")
     LOGGER.setLevel(logging.INFO)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--region", default=os.getenv("AWS_REGION", "us-east-1"))
-    parser.add_argument("--state", type=Path, required=True)
-    parser.add_argument("--timeout", type=float, default=600)
+    parser.add_argument("--region", default=os.getenv("AWS_REGION", "us-east-1"), help="AWS Region")
+    parser.add_argument("--state", type=Path, required=True, help="JSON file tracking resources for this run")
+    parser.add_argument("--timeout", type=float, default=600, help="Maximum seconds to wait for an AWS step")
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("setup", "promote", "cleanup"):
-        sub = commands.add_parser(command)
-        sub.add_argument("--owner-profile", required=True)
+    for command, help_text in {
+        "setup": "Create a registry, configure visibility, and publish records",
+        "promote": "Approve a new version of the IAM preview record",
+        "cleanup": "Delete resources tracked in the state file",
+    }.items():
+        sub = commands.add_parser(command, help=help_text, description=help_text)
+        sub.add_argument("--owner-profile", required=True, help="AWS CLI profile for managing sample resources")
         if command != "cleanup":
-            sub.add_argument("--curator-profile")
+            sub.add_argument("--curator-profile", help="AWS CLI profile for approvals (defaults to the owner)")
         if command == "setup":
-            sub.add_argument("--scenario", choices=("iam", "jwt"), required=True)
-            sub.add_argument("--name", required=True)
-            sub.add_argument("--discovery-url")
-            sub.add_argument("--allowed-client", action="append")
-    roles = commands.add_parser("create-roles")
-    roles.add_argument("--owner-profile", required=True)
-    roles.add_argument("--prefix", required=True)
-    roles.add_argument("--trusted-arn", required=True)
-    check = commands.add_parser("verify")
-    check.add_argument("--caller", required=True, choices=tuple(IAM_EXPECTED) + tuple(JWT_EXPECTED))
-    check.add_argument("--profile")
-    check.add_argument("--token-env", default="EBD_ACCESS_TOKEN")
+            sub.add_argument("--scenario", choices=("iam", "jwt"), required=True, help="Discovery authorization")
+            sub.add_argument("--name", required=True, help="Registry name")
+            sub.add_argument("--discovery-url", help="OpenID configuration URL for an existing JWT issuer")
+            sub.add_argument("--allowed-client", action="append", help="Trusted JWT app client ID (repeatable)")
+    roles = commands.add_parser("create-roles", help="Create discovery-only IAM roles with sample tags")
+    roles.add_argument("--owner-profile", required=True, help="AWS CLI profile for creating the roles")
+    roles.add_argument("--prefix", required=True, help="Unique prefix for the three role names")
+    roles.add_argument("--trusted-arn", required=True, help="Specific IAM role or user ARN that can assume them")
+    check = commands.add_parser("verify", help="Check the catalog visible to a sample caller")
+    check.add_argument("--caller", required=True, choices=tuple(IAM_EXPECTED) + tuple(JWT_CASES))
+    check.add_argument("--profile", help="AWS CLI profile for IAM discovery or requesting a sample Cognito token")
+    check.add_argument(
+        "--token-env", default="EBD_ACCESS_TOKEN", help="Environment variable holding a JWT access token"
+    )
     check.add_argument("--query", help="Semantic search query to verify")
     args = parser.parse_args()
 
@@ -521,6 +542,8 @@ def main() -> None:
         setup(args, owner, curator)
         return
     state = json.loads(args.state.read_text())
+    if args.command != "cleanup" and "registryArn" not in state:
+        parser.error("Registry setup did not complete. Run cleanup before starting again.")
     if args.command == "create-roles":
         iam = boto3.Session(profile_name=args.owner_profile).client("iam", region_name=args.region)
         create_roles(iam, state, args.state, args.prefix, args.trusted_arn)
@@ -533,26 +556,21 @@ def main() -> None:
             expected = IAM_EXPECTED[args.caller].copy()
             if args.caller == "prod" and state["promoted"]:
                 expected.add("code-assistant-mcp")
-            query = args.query or "payments and search"
-            registry_id = state["registryArn"]
+            default_query = "payments and search"
         else:
-            if args.caller not in JWT_EXPECTED or not os.environ.get(args.token_env):
-                parser.error("JWT verification requires a JWT caller and an access token in --token-env")
-            expected = JWT_EXPECTED[args.caller]
-            client = jwt_client(args.region, os.environ[args.token_env])
-            query = (
-                args.query
-                or {
-                    "finance": "budget forecasting",
-                    "engineering": "deployment pipeline",
-                    "hr-case": "benefits enrollment",
-                    "hr-audit": "benefits and payroll sync",
-                }[args.caller]
-            )
-            registry_id = state["registryArn"].rsplit("/", 1)[-1]
+            if args.caller not in JWT_CASES:
+                parser.error("JWT verification requires a JWT caller")
+            token = os.getenv(args.token_env)
+            if not token:
+                if not args.profile or "cognito" not in state:
+                    parser.error("Provide --profile for sample Cognito or an access token in --token-env")
+                session = boto3.Session(profile_name=args.profile, region_name=args.region)
+                token = get_access_token(session, state["cognito"], args.caller, args.timeout)
+            expected, default_query = JWT_CASES[args.caller]
+            client = jwt_client(args.region, token)
         deadline = time.monotonic() + args.timeout
         while True:
-            results = discover(client, state, query=query, registry_id=registry_id)
+            results = discover(client, state, args.query or default_query)
             if matches(results, state, expected) and (not expected or args.query or results["search"]):
                 print(
                     json.dumps(
@@ -569,10 +587,14 @@ def main() -> None:
             time.sleep(3)
     owner = sdk("agent-registry-control", args.owner_profile)
     if args.command == "cleanup":
-        cleanup(owner, state, args.timeout)
+        if "registryArn" in state:
+            cleanup(owner, state, args.timeout)
+        session = boto3.Session(profile_name=args.owner_profile, region_name=args.region)
         if state.get("roles"):
-            iam = boto3.Session(profile_name=args.owner_profile).client("iam", region_name=args.region)
-            delete_roles(iam, state)
+            delete_roles(session.client("iam"), state)
+        if "cognito" in state:
+            delete_cognito(session, state["cognito"], args.timeout)
+        args.state.unlink()
         return
     if state["scenario"] != "iam" or state["promoted"]:
         parser.error("Promotion requires an IAM registry with an unpromoted preview record")
