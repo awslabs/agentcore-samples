@@ -6,7 +6,20 @@ The samples in this repository target **[AgentCore CLI](https://github.com/aws/a
 - [Moving an existing CLI v0 project to v1](#move-a-cli-v0-project-to-v1) with `agentcore migrate`
 - [Moving off the deprecated Bedrock AgentCore Starter Toolkit](#move-off-the-starter-toolkit)
 
-CLI v1 changed many commands and flags. For example, `agentcore import`, `validate`, and `package` were removed, `add agent` is now `add runtime`, and `invoke` takes `--runtime <name> --payload <json>`. Don't mix v0 and v1 commands in one project. See the [v1 command reference](https://github.com/aws/agentcore-cli/blob/v1.x/command.md).
+CLI v1 changed many commands and flags. Don't mix v0 and v1 commands in one project. Common changes:
+
+| v0 | v1 |
+| --- | --- |
+| `agentcore add agent ...` | `agentcore add runtime --name <name> --language python` (writes docs only; put your code in `app/<name>/`) |
+| `agentcore create --framework ... --model-provider ...` | `agentcore create --name <name> --template <template>` (see `agentcore create --help`) |
+| `--env KEY=VAL` | `--environment-variables '{"KEY":"VAL"}'` on `add runtime` and `add harness` |
+| `agentcore add gateway-target --type <type> ...` | `agentcore add gateway-target --gateway <gateway> --target-configuration file://target.json` (inline JSON also works) |
+| `agentcore validate`, `agentcore package` | `agentcore build` |
+| `agentcore invoke "Hello"` | `agentcore invoke --runtime <name> --payload '{"prompt":"Hello"}'`, or `agentcore invoke --harness <name> --prompt "Hello"` |
+| `agentcore deploy -y` | `agentcore deploy [--yes]` (`--yes` only confirms removing a stack when nothing is declared) |
+| `agentcore import` | removed (see [Move off the Starter Toolkit](#move-off-the-starter-toolkit)) |
+
+v1 has no short flags other than `-V`. See the [v1 command reference](https://github.com/aws/agentcore-cli/blob/v1.x/command.md).
 
 ## Install AgentCore CLI v1
 
@@ -81,7 +94,7 @@ See [Migrate an existing project](https://docs.aws.amazon.com/bedrock-agentcore/
 
 CLI v1 has no Starter Toolkit importer: the v0 `agentcore import --source .bedrock_agentcore.yaml` command was removed. You have two options.
 
-**Recommended: recreate the project with CLI v1.** Create a project, move your agent code into `app/<name>/`, and deploy. This creates new resources, so update clients to the new runtime ARN. Then delete the old Starter Toolkit resources.
+**Recommended: recreate the project with CLI v1.** Create a project, move your agent code into `app/<name>/`, and deploy. Your existing resources aren't adopted into the new CloudFormation stack: this creates new resources, so update clients to the new runtime ARN, then delete the old Starter Toolkit resources.
 
 ```bash
 agentcore create --name myproject --template agent-python-strands   # or another template; see agentcore create --help
@@ -103,6 +116,16 @@ agentcore migrate --yes
 ```
 
 Read the migrate plan before you apply it. The import step needs AWS credentials for the account and Region of your Starter Toolkit deployment.
+
+## Contributing a sample to this repository
+
+`agentcore create` writes a root `.gitignore` that re-includes the deployed state with this rule:
+
+```gitignore
+!agentcore/.cli/deployed-state.json
+```
+
+That file records your stack and credential provider ARNs, which include your AWS account ID. Delete that line from the sample's `.gitignore` before you commit, so deployed state stays out of this repository.
 
 ## Further Reading
 
