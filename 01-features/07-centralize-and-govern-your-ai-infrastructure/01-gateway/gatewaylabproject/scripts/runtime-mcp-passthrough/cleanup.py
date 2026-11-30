@@ -4,7 +4,7 @@ The no-auth gateway (context7-gateway) is shared with the Context7 and GitHub MC
 labs, so this script removes only this lab's own passthrough target. It deletes
 the shared gateway and its IAM role only when no targets remain on the gateway.
 Tolerant of already-deleted resources. Does not delete the AgentCore Runtime
-agent (remove that with `agentcore remove agent`).
+(remove that with `agentcore remove runtime`).
 
 Usage:
     uv run python scripts/runtime-mcp-passthrough/cleanup.py

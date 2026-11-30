@@ -40,7 +40,16 @@ Path-based routing forwards `{GATEWAY_URL}/{targetName}/{path}` to the runtime i
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) installed
 - Node.js >= 22.7.5
-- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore): `npm install -g @aws/agentcore@0.30.0`
+- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally (requires Node.js 20.12+):
+
+  ```bash
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+  ```
+
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured with credentials (`aws configure`)
 - [IAM permissions](https://github.com/aws/agentcore-cli/blob/main/docs/PERMISSIONS.md)
 - A Microsoft Entra ID (Azure AD) tenant with permission to register applications and grant admin consent (the runtime validates an Entra ID bearer)
@@ -77,18 +86,18 @@ export ENTRA_DISCOVERY_URL="https://login.microsoftonline.com/$MICROSOFT_TENANT_
 
 The MCP server code is at [`gatewaylabproject/app/labelicitation/`](../../../../../gatewaylabproject/app/labelicitation/). Register and deploy it with Entra ID `CUSTOM_JWT` inbound auth, validating the runtime app audience.
 
+CLI v1 names a runtime after its code folder under `app/`, so this runtime is `labelicitation`. The [Elicitation lab](../../../mcp/mcp-servers/05-elicitation/) registers the same folder under the same name with Cognito auth, so clean that lab up before you start this one. `agentcore add runtime` keeps the existing code and only adds `README.md`/`AGENTS.md` notes where they are missing. The entrypoint stays `main.py`.
+
 ```bash
-agentcore add agent \
-  --name elicitation_mcp_jwt \
-  --type byo \
-  --build CodeZip \
-  --language Python \
+export RUNTIME_AUTHORIZER=$(printf '{"customJwtAuthorizer":{"discoveryUrl":"%s","allowedAudience":["api://%s"]}}' \
+  "$ENTRA_DISCOVERY_URL" "$MICROSOFT_RUNTIME_CLIENT_ID")
+
+agentcore add runtime \
+  --name labelicitation \
+  --language python \
   --protocol MCP \
-  --code-location app/labelicitation \
-  --entrypoint main.py \
   --authorizer-type CUSTOM_JWT \
-  --discovery-url $ENTRA_DISCOVERY_URL \
-  --allowed-audience "api://$MICROSOFT_RUNTIME_CLIENT_ID"
+  --authorizer-configuration "$RUNTIME_AUTHORIZER"
 
 agentcore deploy
 ```
@@ -97,9 +106,10 @@ Capture the runtime invocation URL:
 
 ```bash
 export RUNTIME_URL=$(agentcore status --json | python3 -c "
-import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())
-print(next(r['invocationUrl'] for r in data['resources'] if r['name'] == 'elicitation_mcp_jwt'))
+import sys, json, urllib.parse
+data = json.load(sys.stdin)
+arn = next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'labelicitation')
+print('https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/' + urllib.parse.quote(arn, safe='') + '/invocations')
 ")
 
 echo "Runtime URL: $RUNTIME_URL"
@@ -221,7 +231,7 @@ uv run python scripts/runtime-mcp-passthrough/cleanup.py
 Remove the runtime:
 
 ```bash
-agentcore remove agent --name elicitation_mcp_jwt -y
+agentcore remove runtime --name labelicitation
 agentcore deploy
 ```
 

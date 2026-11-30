@@ -26,7 +26,16 @@ Tool, prompt, and resource definitions on an MCP server change over time. AgentC
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) installed
 - Node.js >= 22.7.5
-- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore): `npm install -g @aws/agentcore@0.30.0`
+- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally (requires Node.js 20.12+):
+
+  ```bash
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+  ```
+
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured with credentials (`aws configure`)
 - [IAM permissions](https://github.com/aws/agentcore-cli/blob/main/docs/PERMISSIONS.md)
 
@@ -82,21 +91,30 @@ export GATEWAY_CLIENT_SECRET=$(aws cognito-idp describe-user-pool-client \
 
 The MCP server code is at [`gatewaylabproject/app/labsync/main.py`](../../../../gatewaylabproject/app/labsync/main.py). The sync demos in Steps 5 and 6 work by _adding_ tools to this file and watching when the gateway notices. Start small: just two tools.
 
+CLI v1 names a runtime after its code folder under `app/`, so this runtime is `labsync`. `agentcore add runtime` keeps the existing code and only adds `README.md`/`AGENTS.md` notes where they are missing. The entrypoint stays `main.py`.
+
 From the [`gatewaylabproject/`](../../../../gatewaylabproject/) directory:
 
 ```bash
-agentcore add agent \
-  --name sync_mcp_server \
-  --type byo \
-  --language Python \
+export RUNTIME_AUTHORIZER=$(printf '{"customJwtAuthorizer":{"discoveryUrl":"%s","allowedClients":["%s"],"allowedScopes":["api/mcp"]}}' \
+  "$DISCOVERY_URL" "$MCP_CLIENT_ID")
+
+agentcore add runtime \
+  --name labsync \
+  --language python \
   --protocol MCP \
-  --code-location app/labsync \
   --authorizer-type CUSTOM_JWT \
+  --authorizer-configuration "$RUNTIME_AUTHORIZER"
+```
+
+Register the OAuth credential provider the gateway uses for outbound auth to this MCP server. The client secret is read from stdin, so it never appears on the command line; the CLI keeps it in the gitignored `agentcore/.env.local` and stores it in AgentCore Identity on deploy.
+
+```bash
+printf '%s' "$MCP_CLIENT_SECRET" | agentcore add credentials oauth \
+  --name labsync-oauth \
   --discovery-url $DISCOVERY_URL \
-  --allowed-clients $MCP_CLIENT_ID \
-  --allowed-scopes api/mcp \
   --client-id $MCP_CLIENT_ID \
-  --client-secret $MCP_CLIENT_SECRET
+  --client-secret -
 ```
 
 ### Step 3: Create AgentCore gateway (AgentCore CLI)
@@ -104,15 +122,17 @@ agentcore add agent \
 > [!IMPORTANT]
 > This tutorial uses `searchType=NONE` (no semantic search) because `listingMode='DYNAMIC'` targets (Step 7) are not supported on gateways with semantic search enabled.
 
+The gateway accepts tokens issued to the gateway client. The demo script fetches these tokens from Cognito itself, so the gateway client secret is not stored in the project.
+
 ```bash
+export GATEWAY_AUTHORIZER=$(printf '{"customJwtAuthorizer":{"discoveryUrl":"%s","allowedClients":["%s"]}}' \
+  "$DISCOVERY_URL" "$GATEWAY_CLIENT_ID")
+
 agentcore add gateway \
   --name sync-gateway \
   --authorizer-type CUSTOM_JWT \
-  --discovery-url $DISCOVERY_URL \
-  --allowed-clients $GATEWAY_CLIENT_ID \
-  --client-id $GATEWAY_CLIENT_ID \
-  --client-secret $GATEWAY_CLIENT_SECRET \
-  --exception-level DEBUG
+  --authorizer-configuration "$GATEWAY_AUTHORIZER" \
+  --exception-level debug
 ```
 
 ### Step 4: Deploy MCP Server and gateway (AgentCore CLI)
@@ -125,15 +145,16 @@ Capture the MCP server URL, gateway ID, and gateway URL:
 
 ```bash
 export MCP_SERVER_URL=$(agentcore status --json | python3 -c "
-import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())
-print(next(r['invocationUrl'] for r in data['resources'] if r['name'] == 'sync_mcp_server'))
+import sys, json, urllib.parse
+data = json.load(sys.stdin)
+arn = next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'labsync')
+print('https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/' + urllib.parse.quote(arn, safe='') + '/invocations')
 ")
 
 export GATEWAY_ID=$(agentcore status --json | python3 -c "
 import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())
-print(next(r['identifier'] for r in data['resources'] if r['name'] == 'sync-gateway'))
+data = json.load(sys.stdin)
+print(next(r['arn'] for r in data['resources'] if r['resourceType'] == 'gateway' and r['name'] == 'sync-gateway').split('/')[-1])
 ")
 
 export GATEWAY_URL=$(aws bedrock-agentcore-control get-gateway \
@@ -150,11 +171,11 @@ echo "gateway URL:    $GATEWAY_URL"
 ```bash
 agentcore add gateway-target \
   --name sync-mcp-server-target \
-  --type mcp-server \
-  --endpoint $MCP_SERVER_URL \
   --gateway sync-gateway \
+  --endpoint $MCP_SERVER_URL \
   --outbound-auth oauth \
-  --credential-name sync_mcp_server-oauth
+  --credential-name labsync-oauth \
+  --scope api/mcp
 ```
 
 ### Step 6: Deploy gateway Target (AgentCore CLI)
@@ -164,7 +185,7 @@ agentcore deploy --yes
 agentcore status
 ```
 
-Capture the target ID (needed for explicit sync):
+Capture the target ID (needed for the sync demos):
 
 ```bash
 export TARGET_ID=$(aws bedrock-agentcore-control list-gateway-targets \
@@ -200,7 +221,7 @@ import json
 with open('agentcore/agentcore.json', 'r') as f:
     data = json.load(f)
 for rt in data.get('runtimes', []):
-    if rt.get('name') == 'sync_mcp_server':
+    if rt.get('name') == 'labsync':
         rt['entrypoint'] = 'main1.py'
         break
 with open('agentcore/agentcore.json', 'w') as f:
@@ -246,13 +267,13 @@ uv run python scripts/sync/demo.py explicit-sync
 
 Like explicit sync, this only matters for DEFAULT-mode targets. DYNAMIC targets don't have a cache to fill.
 
-Below we switch the entrypoint to [`main2.py`](../../../../gatewaylabproject/app/labsync/main2.py) which adds `deleteOrder`, redeploy, then update the gateway target's description via `agentcore deploy`. The catalog refresh happens implicitly as a side effect of `UpdateGatewayTarget`.
+Below we switch the entrypoint to [`main2.py`](../../../../gatewaylabproject/app/labsync/main2.py) which adds `deleteOrder`, redeploy, then update the gateway target's description with `UpdateGatewayTarget`. The catalog refresh happens implicitly as a side effect of that update.
 
 ![Diagram](../images/mcp-server-target-implicit-sync.png)
 
 ### Step 6.2: Update the MCP server and target description
 
-The updated server code is at [`gatewaylabproject/app/labsync/main2.py`](../../../../gatewaylabproject/app/labsync/main2.py). Switch the entrypoint to `main2.py` and update the target description in `agentcore/agentcore.json`, then deploy. The target description change triggers `UpdateGatewayTarget`, which implicitly re-syncs the catalog:
+The updated server code is at [`gatewaylabproject/app/labsync/main2.py`](../../../../gatewaylabproject/app/labsync/main2.py). Switch the entrypoint to `main2.py` and deploy:
 
 ```bash
 python3 -c "
@@ -260,25 +281,29 @@ import json
 with open('agentcore/agentcore.json', 'r') as f:
     data = json.load(f)
 for rt in data.get('runtimes', []):
-    if rt.get('name') == 'sync_mcp_server':
+    if rt.get('name') == 'labsync':
         rt['entrypoint'] = 'main2.py'
         break
-for gw in data.get('gateways', []):
-    for tgt in gw.get('targets', []):
-        if tgt.get('name') == 'sync-mcp-server-target':
-            tgt['description'] = 'Sync MCP Server target - with deleteOrder'
-            break
 with open('agentcore/agentcore.json', 'w') as f:
     json.dump(data, f, indent=2)
-print('Updated entrypoint to main2.py and target description')
+print('Updated entrypoint to main2.py')
 "
 
 agentcore deploy --yes
 ```
 
+The CLI project schema has no gateway target description, so the demo script calls `UpdateGatewayTarget` directly. It keeps the target's configuration and credential provider and only sets a new description; the update re-reads the MCP server catalog:
+
+```bash
+uv run python scripts/sync/demo.py implicit-sync
+```
+
+> [!NOTE]
+> The new description exists only in AgentCore, not in `agentcore/agentcore.json`. A later `agentcore deploy` that changes this target replaces it with the project's configuration.
+
 ### Step 6.3: Verify the catalog refreshed
 
-List tools — `deleteOrder` should now appear (the deploy triggered an implicit sync):
+List tools — `deleteOrder` should now appear (the target update triggered an implicit sync):
 
 ```bash
 uv run python scripts/sync/demo.py list-tools
@@ -311,7 +336,7 @@ import json
 with open('agentcore/agentcore.json', 'r') as f:
     data = json.load(f)
 for rt in data.get('runtimes', []):
-    if rt.get('name') == 'sync_mcp_server':
+    if rt.get('name') == 'labsync':
         rt['entrypoint'] = 'main3.py'
         break
 with open('agentcore/agentcore.json', 'w') as f:
@@ -322,26 +347,18 @@ print('Updated entrypoint to main3.py')
 agentcore deploy --yes
 ```
 
-### Step 7.3: Create a DYNAMIC gateway target (AgentCore CLI)
+### Step 7.3: Create a DYNAMIC gateway target (boto3)
 
 Rather than mutate the existing target (which uses the default `listingMode='DEFAULT'`), create a _separate_ target so both modes coexist on the same gateway and can be compared side-by-side. Both targets point at the same upstream MCP server URL, but they will report different capabilities depending on whether they read from a cache or from the live server.
+
+> [!NOTE]
+> The AgentCore CLI does not yet support `listingMode`. This step uses a boto3 script that copies the DEFAULT target's MCP server endpoint and OAuth credential provider into a new `sync-mcp-server-target-dynamic` target with `listingMode='DYNAMIC'`. This target is not part of the CLI project, so the Cleanup section deletes it with the same script.
 
 From the [`gatewaylabproject/`](../../../../gatewaylabproject/) directory:
 
 ```bash
-agentcore add gateway-target \
-  --name sync-mcp-server-target-dynamic \
-  --type mcp-server \
-  --endpoint $MCP_SERVER_URL \
-  --gateway sync-gateway \
-  --outbound-auth oauth \
-  --credential-name sync_mcp_server-oauth
-
-agentcore deploy --yes
+uv run python scripts/sync/demo.py create-dynamic-target
 ```
-
-> [!NOTE]
-> After creating, update `agentcore/agentcore.json` to set `"listingMode": "DYNAMIC"` on this target's `mcpServer` configuration.
 
 ### Step 7.4: Side-by-side list tools
 
@@ -373,14 +390,15 @@ uv run python scripts/sync/demo.py list-all
 From the [`gatewaylabproject/`](../../../../gatewaylabproject/) directory, remove resources in reverse order:
 
 ```bash
-agentcore remove gateway-target --name sync-mcp-server-target -y
-agentcore remove gateway-target --name sync-mcp-server-target-dynamic -y
-agentcore remove gateway --name sync-gateway -y
-agentcore remove agent --name sync_mcp_server -y
+uv run python scripts/sync/demo.py delete-dynamic-target
+
+agentcore remove gateway-target --name sync-mcp-server-target --gateway sync-gateway
+agentcore remove gateway --name sync-gateway
+agentcore remove runtime --name labsync
+agentcore remove credential --name labsync-oauth
 ```
 
-> [!NOTE]
-> The auto-created credentials are CLI-managed. Remove them by running `agentcore remove all --yes` or manually from `agentcore/agentcore.json`, then run `agentcore deploy --yes`.
+Deploy to apply all removals. The deploy also deletes the `labsync-oauth` credential provider from AgentCore Identity:
 
 ```bash
 agentcore deploy --yes

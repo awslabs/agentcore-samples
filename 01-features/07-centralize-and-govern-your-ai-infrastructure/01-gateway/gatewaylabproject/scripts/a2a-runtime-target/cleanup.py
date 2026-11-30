@@ -4,8 +4,8 @@ The gateway is shared with the HTTP runtime-agent lab, so this script removes
 only this lab's own target and OBO credential provider. It deletes the shared
 gateway and its IAM role only when no targets remain on the gateway (that is,
 the other lab has also been cleaned up). Tolerant of already-deleted resources.
-Does not delete the AgentCore Runtime agent (remove that with
-`agentcore remove agent`).
+Does not delete the AgentCore Runtime (remove that with
+`agentcore remove runtime`).
 
 Usage:
     uv run python scripts/a2a-runtime-target/cleanup.py

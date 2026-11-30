@@ -47,7 +47,16 @@ Two target types are demonstrated side-by-side:
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) installed
 - Node.js >= 22.7.5
-- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore): `npm install -g @aws/agentcore@0.30.0`
+- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally (requires Node.js 20.12+):
+
+  ```bash
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+  ```
+
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured with credentials (`aws configure`)
 - [IAM permissions](https://github.com/aws/agentcore-cli/blob/main/docs/PERMISSIONS.md)
 
@@ -125,19 +134,18 @@ echo "Tool ARN:        $TOOL_ARN"
 
 The MCP server echoes back any propagated headers it receives.
 
+CLI v1 names a runtime after its code folder under `app/`, so this runtime is `header_echo_mcp_server`. `agentcore add runtime` keeps the existing code and only adds `README.md`/`AGENTS.md` notes where they are missing. The entrypoint stays `main.py`.
+
 ```bash
-agentcore add agent \
+export RUNTIME_AUTHORIZER=$(printf '{"customJwtAuthorizer":{"discoveryUrl":"%s","allowedClients":["%s"],"allowedScopes":["api/mcp"]}}' \
+  "$DISCOVERY_URL" "$MCP_CLIENT_ID")
+
+agentcore add runtime \
   --name header_echo_mcp_server \
-  --type byo \
-  --language Python \
+  --language python \
   --protocol MCP \
-  --code-location app/header-query-propagation \
   --authorizer-type CUSTOM_JWT \
-  --discovery-url $DISCOVERY_URL \
-  --allowed-clients $MCP_CLIENT_ID \
-  --allowed-scopes api/mcp \
-  --client-id $MCP_CLIENT_ID \
-  --client-secret $MCP_CLIENT_SECRET
+  --authorizer-configuration "$RUNTIME_AUTHORIZER"
 
 agentcore deploy --yes
 ```
@@ -146,9 +154,10 @@ Capture the MCP server URL:
 
 ```bash
 export MCP_SERVER_URL=$(agentcore status --json | python3 -c "
-import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())
-print(next(r['invocationUrl'] for r in data['resources'] if r['name'] == 'header_echo_mcp_server'))
+import sys, json, urllib.parse
+data = json.load(sys.stdin)
+arn = next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'header_echo_mcp_server')
+print('https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/' + urllib.parse.quote(arn, safe='') + '/invocations')
 ")
 echo "MCP Server URL: $MCP_SERVER_URL"
 ```
@@ -213,10 +222,10 @@ uv run python scripts/cleanup_gateway.py \
   --env-file scripts/header-query-propagation/custom-header-query/.env
 ```
 
-Remove the CLI-managed agent:
+Remove the runtime:
 
 ```bash
-agentcore remove agent --name header_echo_mcp_server -y
+agentcore remove runtime --name header_echo_mcp_server
 agentcore deploy --yes
 ```
 

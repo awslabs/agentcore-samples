@@ -57,15 +57,15 @@ export MICROSOFT_GATEWAY_CLIENT_SECRET="" # Gateway app client secret
 export MICROSOFT_RUNTIME_CLIENT_ID=""     # Runtime app (client) ID
 ```
 
-The A2A lab wrote the gateway id to its script-local `.env`. Read it back, and capture the runtime ARN and id from `agentcore status`:
+The A2A lab wrote the gateway id to its script-local `.env`. Read it back, and capture the runtime ARN and id from `agentcore status` (AgentCore CLI 1.3.0 or later 1.x, as in the A2A lab):
 
 ```bash
 export GATEWAY_ID=$(grep GATEWAY_ID scripts/a2a-runtime-target/.env | cut -d= -f2)
 
 export RUNTIME_ARN=$(agentcore status --json | python3 -c "
 import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())
-print(next(r['identifier'] for r in data['resources'] if r['name'] == 'monitoring_a2a_agent'))
+data = json.load(sys.stdin)
+print(next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'monitoring_a2a_agent'))
 ")
 export RUNTIME_ID=${RUNTIME_ARN##*/}
 
@@ -94,9 +94,10 @@ Call the runtime invocation URL directly with it:
 
 ```bash
 export RUNTIME_URL=$(agentcore status --json | python3 -c "
-import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())
-print(next(r['invocationUrl'] for r in data['resources'] if r['name'] == 'monitoring_a2a_agent'))
+import sys, json, urllib.parse
+data = json.load(sys.stdin)
+arn = next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'monitoring_a2a_agent')
+print('https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/' + urllib.parse.quote(arn, safe='') + '/invocations')
 ")
 export SESSION_ID=$(python3 -c "import uuid; print((uuid.uuid4().hex + uuid.uuid4().hex)[:40])")
 
@@ -150,6 +151,9 @@ The script calls `update_agent_runtime` with the merged authorizer configuration
 - `discoveryUrl` / `allowedAudience` are preserved from the runtime's existing authorizer; the script does not change them.
 - `allowedWorkloadConfiguration.hostingEnvironments[].arn` is the gateway ARN. Only requests whose identity chain includes this gateway are accepted.
 - To allow specific workload identities instead of (or in addition to) a whole gateway, pass `--workload-identity <name>` (repeatable); it populates the optional `workloadIdentities` list.
+
+> [!WARNING]
+> The restriction is applied outside the CLI project, so `agentcore/agentcore.json` does not record it. If a later `agentcore deploy` updates this runtime, it applies the project's authorizer without `allowedWorkloadConfiguration` and direct calls succeed again. Re-run `harden_runtime.py` after any such deploy.
 
 
 ### Step 4: Verify enforcement

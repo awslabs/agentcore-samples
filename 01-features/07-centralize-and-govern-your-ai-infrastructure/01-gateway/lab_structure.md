@@ -36,7 +36,7 @@ The following gateway and target features require **boto3** (`bedrock-agentcore-
 | Gateway rules | Gateway | `create_gateway_rule` |
 | Resource-based policy | Gateway | `put_resource_policy` |
 
-For these features, use `GatewayBoto3Client` from `gatewaylabproject/gateway_admin.py` or boto3 scripts in `gatewaylabproject/scripts/<tutorial>/`. The MCP server deployment (`agentcore add agent` + `agentcore deploy`) still uses the CLI.
+For these features, use `GatewayBoto3Client` from `gatewaylabproject/gateway_admin.py` or boto3 scripts in `gatewaylabproject/scripts/<tutorial>/`. The MCP server deployment (`agentcore add runtime` + `agentcore deploy`) still uses the CLI.
 
 > [!IMPORTANT]
 > Do not mention CLI limitations in user-facing READMEs. Just use the appropriate tool (CLI or boto3) without explaining why.
@@ -152,36 +152,48 @@ export GATEWAY_CLIENT_SECRET=$(aws cognito-idp describe-user-pool-client \
 > [!NOTE]
 > Client secrets are not surfaced by CloudFormation outputs. Fetch them via `aws cognito-idp describe-user-pool-client`.
 
-### Auto-created credentials
+### AgentCore CLI version
 
-When using `--client-id` and `--client-secret` on `agentcore add agent` or `agentcore add gateway`, the CLI auto-creates an OAuth credential provider with `"managed": true`. These credentials:
+Tutorials use AgentCore CLI **1.3.0 or later 1.x**, installed globally with `npm install -g @aws/agentcore@^1.3.0` (see the Prerequisites template below). `gatewaylabproject/agentcore/agentcore.json` uses the v1 schema (`"version": 2`), and `agentcore/cdk` pins `@aws/agentcore-cdk` 1.3.0 as CLI 1.3.0 scaffolds it.
 
-- Are named `<agent-name>-oauth` or `<gateway-name>-oauth`
-- Can be referenced by `--credential-name` when creating gateway targets
-- Cannot be removed via `agentcore remove credential` (`-y` does not override the managed check — this is a CLI bug where `BasePrimitive.registerRemoveSubcommand` doesn't forward `cliOptions.yes` as `force` to `CredentialPrimitive.remove()`)
-- Must be removed manually from `agentcore/agentcore.json` or via `agentcore remove all --yes`
+### Runtime and gateway names
+
+- `agentcore add runtime --name <name>` registers the code in `app/<name>/`, so the runtime name is the folder name. The folder must not belong to another runtime. `add runtime` keeps existing code and only writes `README.md`/`AGENTS.md` notes where they are missing. The entrypoint is `main.py` unless `pyproject.toml` sets `[tool.agentcore] entrypoint`.
+- Deployed names include the project and target: `gatewaylabproject_default_<runtime>` (max 48 characters) and `gatewaylabproject-default-<gateway>` (max 48 characters). Keep runtime and gateway names to 22 characters or fewer.
+
+### Credentials
+
+Register OAuth credential providers explicitly. Pass the client secret on stdin (`--client-secret -`), never as an argument; the CLI keeps it in the gitignored `agentcore/.env.local` and stores it in AgentCore Identity on deploy:
+
+```bash
+printf '%s' "$MCP_CLIENT_SECRET" | agentcore add credentials oauth \
+  --name <runtime-name>-oauth \
+  --discovery-url $DISCOVERY_URL \
+  --client-id $MCP_CLIENT_ID \
+  --client-secret -
+```
+
+Reference it with `--credential-name` when creating gateway targets. Remove it with `agentcore remove credential --name <runtime-name>-oauth`; the next `agentcore deploy` deletes the provider. `agentcore build` cannot synthesize a project that declares credentials until the first `agentcore deploy` has created them.
 
 ### Capturing MCP server URL after deploy
 
-The MCP server URL is only available after `agentcore deploy`. Capture it with:
+`agentcore status --json` prints `{projectName, target, region, resources[]}`; each deployed runtime or gateway has an `arn`. Build the MCP server URL from the runtime ARN:
 
 ```bash
 export MCP_SERVER_URL=$(agentcore status --json | python3 -c "
-import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())
-print(next(r['invocationUrl'] for r in data['resources'] if r['name'] == '<agent-name>'))
+import sys, json, urllib.parse
+data = json.load(sys.stdin)
+arn = next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == '<runtime-name>')
+print('https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/' + urllib.parse.quote(arn, safe='') + '/invocations')
 ")
 ```
 
-> [!NOTE]
-> `agentcore status --json` may include trailing ANSI escape characters from the Ink TUI. Use `JSONDecoder().raw_decode()` instead of `json.load()`.
+The gateway ID is the last segment of the gateway ARN (`r['arn'].split('/')[-1]` for the `gateway` resource).
 
 ### Removing gateway targets
 
-The `agentcore remove gateway-target` command takes only `--name` — there is no `--gateway` flag:
-
 ```bash
-agentcore remove gateway-target --name <target-name> -y
+agentcore remove gateway-target --name <target-name> --gateway <gateway-name>
 ```
 
 ### Environment variables and `export`
@@ -266,7 +278,7 @@ Each tutorial must work independently of every other tutorial:
 #### Cleanup
 
 7. Cleanup scripts (`scripts/<tutorial>/cleanup.py`) delete only the resources they created (targets, IAM policies, credential providers). They do not delete the gateway, MCP server, or CloudFormation stacks.
-8. AgentCore CLI cleanup (`agentcore remove gateway-target`, `agentcore remove gateway`, `agentcore remove agent`, then `agentcore deploy --yes`) handles CLI-created resources.
+8. AgentCore CLI cleanup (`agentcore remove gateway-target`, `agentcore remove gateway`, `agentcore remove runtime`, `agentcore remove credential`, then `agentcore deploy --yes`) handles CLI-created resources.
 9. CloudFormation/CDK/Terraform cleanup (`aws cloudformation delete-stack`) handles infrastructure stacks.
 10. Cognito cleanup is listed last with a disclaimer: "Delete the Cognito stack (if no longer needed by other tutorials)".
 11. Cleanup must delete everything the tutorial created (except Cognito). Verify by listing resources after cleanup.
@@ -304,7 +316,16 @@ Brief description of what this tutorial demonstrates.
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) installed
 - Node.js >= 22.7.5
-- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore): `npm install -g @aws/agentcore@0.30.0`
+- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally (requires Node.js 20.12+):
+
+  ` ` `bash
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+  ` ` `
+
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured with credentials (`aws configure`)
 - [IAM permissions](https://github.com/aws/agentcore-cli/blob/main/docs/PERMISSIONS.md)
 - Bedrock model access for `global.anthropic.claude-haiku-4-5-20251001-v1:0` (if using Strands demo)
@@ -359,36 +380,39 @@ export GATEWAY_CLIENT_SECRET=$(aws cognito-idp describe-user-pool-client \
 
 ### Step 2: Register MCP Server (AgentCore CLI)
 
-From the [`gatewaylabproject/`](../gatewaylabproject/) directory. The `--client-id` and `--client-secret` flags auto-create an OAuth credential provider for outbound auth.
+From the [`gatewaylabproject/`](../gatewaylabproject/) directory. The runtime name is its folder under `app/`. Register the runtime, then the OAuth credential provider the gateway uses for outbound auth (secret on stdin).
 
 ` ` `bash
-agentcore add agent \
-  --name <agent_name> \
-  --type byo \
-  --language Python \
+export RUNTIME_AUTHORIZER=$(printf '{"customJwtAuthorizer":{"discoveryUrl":"%s","allowedClients":["%s"],"allowedScopes":["api/mcp"]}}' \
+  "$DISCOVERY_URL" "$MCP_CLIENT_ID")
+
+agentcore add runtime \
+  --name <runtime_name> \
+  --language python \
   --protocol MCP \
-  --code-location app/<app-dir> \
   --authorizer-type CUSTOM_JWT \
+  --authorizer-configuration "$RUNTIME_AUTHORIZER"
+
+printf '%s' "$MCP_CLIENT_SECRET" | agentcore add credentials oauth \
+  --name <runtime_name>-oauth \
   --discovery-url $DISCOVERY_URL \
-  --allowed-clients $MCP_CLIENT_ID \
-  --allowed-scopes api/mcp \
   --client-id $MCP_CLIENT_ID \
-  --client-secret $MCP_CLIENT_SECRET
+  --client-secret -
 ` ` `
 
 ### Step 3: Create AgentCore Gateway (AgentCore CLI)
 
-The `--client-id` and `--client-secret` flags allow the CLI to fetch gateway bearer tokens for testing.
+Demo scripts fetch gateway bearer tokens from Cognito themselves, so the gateway client secret is not stored in the project.
 
 ` ` `bash
+export GATEWAY_AUTHORIZER=$(printf '{"customJwtAuthorizer":{"discoveryUrl":"%s","allowedClients":["%s"]}}' \
+  "$DISCOVERY_URL" "$GATEWAY_CLIENT_ID")
+
 agentcore add gateway \
   --name agentcore-gateway \
   --authorizer-type CUSTOM_JWT \
-  --discovery-url $DISCOVERY_URL \
-  --allowed-clients $GATEWAY_CLIENT_ID \
-  --client-id $GATEWAY_CLIENT_ID \
-  --client-secret $GATEWAY_CLIENT_SECRET \
-  --exception-level DEBUG
+  --authorizer-configuration "$GATEWAY_AUTHORIZER" \
+  --exception-level debug
 ` ` `
 
 ### Step 4: Deploy MCP Server and Gateway (AgentCore CLI)
@@ -401,13 +425,20 @@ Capture the MCP server URL and gateway URL:
 
 ` ` `bash
 export MCP_SERVER_URL=$(agentcore status --json | python3 -c "
+import sys, json, urllib.parse
+data = json.load(sys.stdin)
+arn = next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == '<runtime_name>')
+print('https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/' + urllib.parse.quote(arn, safe='') + '/invocations')
+")
+
+export GATEWAY_ID=$(agentcore status --json | python3 -c "
 import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())
-print(next(r['invocationUrl'] for r in data['resources'] if r['name'] == '<agent_name>'))
+data = json.load(sys.stdin)
+print(next(r['arn'] for r in data['resources'] if r['resourceType'] == 'gateway' and r['name'] == 'agentcore-gateway').split('/')[-1])
 ")
 
 export GATEWAY_URL=$(aws bedrock-agentcore-control get-gateway \
-  --gateway-identifier agentcore-gateway \
+  --gateway-identifier $GATEWAY_ID \
   --query 'gatewayUrl' --output text)/mcp
 
 echo "MCP Server URL: $MCP_SERVER_URL"
@@ -416,16 +447,16 @@ echo "Gateway URL:    $GATEWAY_URL"
 
 ### Step 5: Create Gateway Target (AgentCore CLI)
 
-The `--credential-name` references the OAuth credential auto-created in Step 2.
+The `--credential-name` references the OAuth credential provider registered in Step 2.
 
 ` ` `bash
 agentcore add gateway-target \
   --name <target-name> \
-  --type mcp-server \
-  --endpoint $MCP_SERVER_URL \
   --gateway agentcore-gateway \
+  --endpoint $MCP_SERVER_URL \
   --outbound-auth oauth \
-  --credential-name <agent_name>-oauth
+  --credential-name <runtime_name>-oauth \
+  --scope api/mcp
 ` ` `
 
 ### Step 6: Deploy Gateway Target (AgentCore CLI)
@@ -509,15 +540,13 @@ with client:
 From the [`gatewaylabproject/`](../gatewaylabproject/) directory, remove resources in reverse order:
 
 ` ` `bash
-agentcore remove gateway-target --name <target-name> -y
-agentcore remove gateway --name agentcore-gateway -y
-agentcore remove agent --name <agent_name> -y
+agentcore remove gateway-target --name <target-name> --gateway agentcore-gateway
+agentcore remove gateway --name agentcore-gateway
+agentcore remove runtime --name <runtime_name>
+agentcore remove credential --name <runtime_name>-oauth
 ` ` `
 
-> [!NOTE]
-> The auto-created credentials are CLI-managed. Remove them by running `agentcore remove all --yes` or manually from `agentcore/agentcore.json`, then run `agentcore deploy --yes`.
-
-Deploy to apply all removals:
+Deploy to apply all removals (this also deletes the credential provider):
 
 ` ` `bash
 agentcore deploy --yes
