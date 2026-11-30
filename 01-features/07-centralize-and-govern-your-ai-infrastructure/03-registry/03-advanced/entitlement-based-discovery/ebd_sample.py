@@ -214,6 +214,17 @@ def save_state(path: Path, state: JsonObject) -> None:
     temporary.replace(path)
 
 
+def state_region(state: JsonObject) -> str | None:
+    """Read the setup Region, including from resource IDs in older state files."""
+    if region := state.get("region"):
+        return region
+    if registry := state.get("registryArn"):
+        return registry.split(":", 5)[3]
+    if pool := state.get("cognito", {}).get("poolId"):
+        return pool.split("_", 1)[0]
+    return None
+
+
 def approve(client: BaseClient, curator: BaseClient, request: JsonObject, timeout: float) -> None:
     """Submit the draft as publisher and approve it as curator."""
 
@@ -251,17 +262,20 @@ def approve(client: BaseClient, curator: BaseClient, request: JsonObject, timeou
 
 def setup(args: argparse.Namespace, client: BaseClient, curator: BaseClient) -> None:
     """Create the selected registry, set its record visibility configuration, and publish the fixtures."""
-    if args.state.exists():
-        raise ValueError(f"State file {args.state} already exists. Run cleanup before starting again.")
-    state: JsonObject = {"scenario": args.scenario, "records": [], "promoted": False}
+    state: JsonObject = {"scenario": args.scenario, "region": args.region, "records": [], "promoted": False}
+    if args.scenario == "jwt" and bool(args.discovery_url) != bool(args.allowed_client):
+        raise ValueError("Provide both --discovery-url and --allowed-client when using an existing issuer")
+    try:
+        with args.state.open("x", encoding="utf-8") as state_file:
+            state_file.write(json.dumps(state, indent=2) + "\n")
+    except FileExistsError as error:
+        raise ValueError(f"State file {args.state} already exists. Run cleanup before starting again.") from error
+
     if args.scenario == "jwt":
         discovery_url, allowed_clients = args.discovery_url, args.allowed_client
-        if bool(discovery_url) != bool(allowed_clients):
-            raise ValueError("Provide both --discovery-url and --allowed-client when using an existing issuer")
         if not discovery_url:
             session = boto3.Session(profile_name=args.owner_profile, region_name=args.region)
             state["cognito"] = {}
-            save_state(args.state, state)
             discovery_url, allowed_clients = create_cognito(
                 session, state["cognito"], lambda: save_state(args.state, state), args.timeout
             )
@@ -344,7 +358,11 @@ def jwt_client(region: str, token: str) -> BaseClient:
     client = boto3.client(
         "agent-registry",
         region_name=region,
-        config=Config(signature_version=UNSIGNED, retries={"mode": "adaptive"}),
+        config=Config(
+            signature_version=UNSIGNED,
+            retries={"mode": "adaptive"},
+            ignore_configured_endpoint_urls=True,
+        ),
     )
     url = urlsplit(client.meta.endpoint_url)
     if url.scheme != "https" or not url.hostname or url.username is not None:
@@ -443,6 +461,14 @@ def create_roles(iam: BaseClient, state: JsonObject, state_file: Path, prefix: s
         ],
     }
     roles = state.setdefault("roles", {})
+    for caller, role in roles.items():
+        existing = iam.get_role(RoleName=role["name"])["Role"]
+        if (
+            role["name"] != f"{prefix}-{caller}"
+            or existing["Arn"] != role["arn"]
+            or existing["AssumeRolePolicyDocument"] != trust
+        ):
+            raise ValueError("Existing roles differ from --prefix or --trusted-arn. Run cleanup before starting again.")
     for caller in ("prod", "dev", "untagged"):
         if caller not in roles:
             role = iam.create_role(
@@ -542,6 +568,9 @@ def main() -> None:
         setup(args, owner, curator)
         return
     state = json.loads(args.state.read_text())
+    region = state_region(state)
+    if region and args.region != region:
+        parser.error(f"This run was created in {region}. Use --region {region} before the command.")
     if args.command != "cleanup" and "registryArn" not in state:
         parser.error("Registry setup did not complete. Run cleanup before starting again.")
     if args.command == "create-roles":

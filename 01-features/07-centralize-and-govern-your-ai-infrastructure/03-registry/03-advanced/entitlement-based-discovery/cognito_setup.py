@@ -1,22 +1,18 @@
 """Provision and remove the sample's Cognito machine-to-machine token issuer."""
 
-import base64
 import io
 import json
-import ssl
 import time
 import zipfile
 from collections.abc import Callable
-from http.client import HTTPSConnection
 from pathlib import Path
 from typing import Any, TypeVar
-from urllib.parse import urlencode
 from uuid import uuid4
 
 import boto3
+import requests
 from botocore.config import Config
 from botocore.exceptions import ClientError
-from botocore.httpsession import get_cert_path
 from cognito_claims import CLAIMS
 
 RESOURCE_SERVER = "ebd-registry"
@@ -192,30 +188,28 @@ def get_access_token(session: boto3.Session, state: dict[str, Any], caller: str,
     cognito = session.client("cognito-idp", config=SDK_CONFIG)
     client_id = state["clientIds"][caller]
     client = cognito.describe_user_pool_client(UserPoolId=state["poolId"], ClientId=client_id)["UserPoolClient"]
-    credentials = base64.b64encode(f"{client_id}:{client['ClientSecret']}".encode()).decode()
     region = session.region_name
     suffix = "amazoncognito.com.cn" if region.startswith("cn-") else "amazoncognito.com"
-    host = f"{state['domain']}.auth.{region}.{suffix}"
-    context = ssl.create_default_context(cafile=get_cert_path(True))
-    form = urlencode({"grant_type": "client_credentials", "scope": SCOPE})
-    headers = {"Authorization": f"Basic {credentials}", "Content-Type": "application/x-www-form-urlencoded"}
+    endpoint = f"https://{state['domain']}.auth.{region}.{suffix}/oauth2/token"
 
     def request_token() -> str | None:
-        connection = HTTPSConnection(host, context=context, timeout=12)
         try:
-            connection.request("POST", "/oauth2/token", body=form, headers=headers)
-            response = connection.getresponse()
-            if response.status == 200:
-                return json.load(response)["access_token"]
-            if response.status not in {400, 401, 429, 500, 502, 503, 504}:
-                raise RuntimeError(f"Cognito token request returned HTTP {response.status}")
-            return None
-        except ssl.SSLError:
+            response = requests.post(
+                endpoint,
+                auth=(client_id, client["ClientSecret"]),
+                data={"grant_type": "client_credentials", "scope": SCOPE},
+                allow_redirects=False,
+                timeout=12,
+            )
+        except requests.exceptions.SSLError:
             raise
-        except OSError:
+        except (requests.ConnectionError, requests.Timeout):
             return None
-        finally:
-            connection.close()
+        if response.status_code == 200:
+            return response.json()["access_token"]
+        if response.status_code not in {400, 401, 429, 500, 502, 503, 504}:
+            raise RuntimeError(f"Cognito token request returned HTTP {response.status_code}")
+        return None
 
     return wait_for(request_token, f"a Cognito access token for {caller}", timeout)
 

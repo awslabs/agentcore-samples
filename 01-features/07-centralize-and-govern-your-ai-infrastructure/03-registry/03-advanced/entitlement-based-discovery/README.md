@@ -36,6 +36,8 @@ python ebd_sample.py --state iam-state.json create-roles --owner-profile publish
   --prefix YOUR_UNIQUE_PREFIX --trusted-arn "$TRUSTED_IAM_ARN"
 ```
 
+Use the same prefix and trusted ARN if you retry `create-roles`. The publisher needs `iam:GetRole` to check any roles created by the earlier attempt.
+
 Set `PROD_ROLE_ARN` to the production role ARN printed by `create-roles` and `SOURCE_PROFILE` to the profile for the trusted principal. Configure the production profile, then repeat with the corresponding ARNs for `ebd-dev` and `ebd-untagged`.
 
 ```bash
@@ -134,7 +136,7 @@ Put `--state`, `--region`, and `--timeout` before the command. Use the same stat
 
 | Option | What it controls |
 | --- | --- |
-| `--state` | JSON file with resource IDs for verification and cleanup. `setup` requires a new path. If a run stops partway through, use `cleanup` with that file before retrying. |
+| `--state` | JSON file with resource IDs for verification and cleanup. `setup` requires a new file in an existing writable directory. If a run stops partway through, use `cleanup` with that file before retrying. |
 | `--region` | AWS Region. Defaults to `AWS_REGION`, then `us-east-1`. |
 | `--timeout` | Seconds to wait for each asynchronous AWS step. Defaults to 600. |
 | `--scenario`, `--name` | Discovery authorization mode (`iam` or `jwt`) and the new registry name. |
