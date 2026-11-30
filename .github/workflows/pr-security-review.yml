@@ -1,0 +1,47 @@
+name: Claude Security Review
+
+# Thin caller for the shared DevX reusable workflow, mirroring the callers in
+# aws/agentcore-cli (pr-automation.yml) and aws/bedrock-agentcore-sdk-{python,typescript}
+# (pr-security-review.yml).
+#
+# Fork-PR safety: pull_request_target is required so fork PRs can reach the Bedrock
+# OIDC role, but the reusable's `authorize` job only lets the review run when the PR
+# author (or, on `labeled` events, the user who applied `safe-to-review`) is a
+# write/maintain/admin collaborator on this repo. External-contributor PRs are skipped
+# until a maintainer applies the `safe-to-review` label after reading the diff. PR code
+# is checked out only so the model can read it: nothing from the PR is installed,
+# built or executed, and the model gets Read/Grep/Glob/Task only (no Bash).
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, labeled]
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: PR number to review (workflow_dispatch will NOT post inline comments - use only for prompt smoke tests)
+        required: true
+        type: string
+
+# No default token scopes; the job below grants only what the reusable declares.
+permissions: {}
+
+jobs:
+  security-review:
+    # Dependabot PRs are never authorized by the reusable's collaborator gate; skip them
+    # here so they don't spin up a runner just to be rejected.
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    # Must match the reusable's own `permissions:` block: a called workflow can only
+    # narrow the caller's token, and it fails to start if it asks for more.
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: aws/agentcore-devx-devtools/.github/workflows/reusable-pr-security-review.yml@c2106996dd94e56f6c5fad625c83573e9724fb63
+    with:
+      runner: ubuntu
+      pr_number: ${{ inputs.pr_number || format('{0}', github.event.pull_request.number) }}
+    secrets: inherit
