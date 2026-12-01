@@ -100,6 +100,13 @@ The sample creates an AWS Private CA in general-purpose mode, which has a monthl
 
 ## Setup
 
+> **Warning: existing deployments made with AgentCore CLI v0.** The runtime project now uses AgentCore CLI v1, and the runtime is now named `KeycloakAgent` (it was `PrivateIdpKeycloakAgent`). `agentcore deploy` updates the same CloudFormation stack (`AgentCore-PrivateIdpKeycloakAgent-default`), but the v1 CDK app uses different logical IDs, so reusing the stack name doesn't preserve its resources: CloudFormation replaces the runtime, its execution role and that role's policy, and the runtime gets a new ID and ARN. If you deployed this sample before, remove the old deployment **before** you run `./deploy_sample.sh`, using `cleanup_sample.sh` from the version you deployed (that checkout, or a checkout of commit `9d2afd0f`, the last commit before the move: `git worktree add ../agentcore-samples-v0 9d2afd0f`). That script deletes the runtime stack, the gateway, the credential provider and all the CDK stacks, including Keycloak and the private CA. Don't run it, or any of its delete commands, against resources you intend to keep. To keep the infrastructure, gateway and credential provider, delete only the runtime stack, then run `./deploy_sample.sh` (it reuses the existing stacks, gateway and credential provider):
+>
+> ```bash
+> aws cloudformation delete-stack --stack-name AgentCore-PrivateIdpKeycloakAgent-default
+> aws cloudformation wait stack-delete-complete --stack-name AgentCore-PrivateIdpKeycloakAgent-default
+> ```
+
 1. (Optional) To change the defaults, create a `.env` file with any of these variables.
 
    | Variable | Default | Description |

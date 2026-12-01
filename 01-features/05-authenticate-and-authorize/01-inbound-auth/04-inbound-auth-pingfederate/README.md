@@ -128,6 +128,13 @@ The `privateEndpoint` attribute on the OAuth2 credential provider tells AgentCor
 
 ## Setup
 
+> **Warning: existing deployments made with AgentCore CLI v0.** The runtime project now uses AgentCore CLI v1. `agentcore deploy` updates the same CloudFormation stack (`AgentCore-PrivateIdpPingAgent-default`), but the v1 CDK app uses different logical IDs, so reusing the stack name doesn't preserve its resources: CloudFormation replaces the runtime, its execution role and that role's policy, and the runtime gets a new ID and ARN. If you deployed this sample before, remove the old deployment **before** you deploy this version, using the cleanup from the version you deployed (the Cleanup section and `cleanup_sample.sh` in that checkout, or in a checkout of commit `9d2afd0f`, the last commit before the move: `git worktree add ../agentcore-samples-v0 9d2afd0f`). That cleanup deletes the gateway, the credential provider, the runtime stack and all the CDK stacks (VPC, PingFederate, Lattice). Don't run it, or any of its delete commands, against resources you intend to keep. To keep the infrastructure, gateway and credential provider, delete only the runtime stack, then continue from step 7:
+>
+> ```bash
+> aws cloudformation delete-stack --stack-name AgentCore-PrivateIdpPingAgent-default
+> aws cloudformation wait stack-delete-complete --stack-name AgentCore-PrivateIdpPingAgent-default
+> ```
+
 ### 1. Configure
 
 ```bash
