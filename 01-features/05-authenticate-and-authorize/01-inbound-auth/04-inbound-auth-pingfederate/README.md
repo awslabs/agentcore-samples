@@ -111,13 +111,29 @@ The `privateEndpoint` attribute on the OAuth2 credential provider tells AgentCor
 - [uv](https://docs.astral.sh/uv/) for Python dependency management
 - [Python 3.12+](https://www.python.org/downloads/)
 - [Docker](https://docs.docker.com/get-docker/) (for building/pushing the PingFederate container image)
-- [agentcore-cli](https://github.com/aws/agentcore-cli) (`npm install -g @aws/agentcore@0.30.0`)
-- [Node.js 20+](https://nodejs.org/) (for agentcore-cli and CDK)
+- [Node.js 20.12+](https://nodejs.org/) (for agentcore-cli and CDK)
+- [agentcore-cli](https://github.com/aws/agentcore-cli) 1.3.0 or later 1.x, installed globally:
+
+  ```bash
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+  ```
+
 - **PingFederate DevOps credentials** — [sign up here](https://devops.pingidentity.com/get-started/devopsRegistration/)
 - **A publicly trusted ACM certificate** — AgentCore identity requires a publicly trusted TLS certificate to connect via VPC Lattice. The ALB itself remains internal.
 - AWS account with permissions to create VPC, ECS, VPC Lattice, Route 53, AgentCore identity, and AgentCore runtime resources
 
 ## Setup
+
+> **Warning: existing deployments made with AgentCore CLI v0.** The runtime project now uses AgentCore CLI v1. `agentcore deploy` updates the same CloudFormation stack (`AgentCore-PrivateIdpPingAgent-default`), but the v1 CDK app uses different logical IDs, so reusing the stack name doesn't preserve its resources: CloudFormation replaces the runtime, its execution role and that role's policy, and the runtime gets a new ID and ARN. If you deployed this sample before, remove the old deployment **before** you deploy this version, using the cleanup from the version you deployed (the Cleanup section and `cleanup_sample.sh` in that checkout, or in a checkout of commit `9d2afd0f`, the last commit before the move: `git worktree add ../agentcore-samples-v0 9d2afd0f`). That cleanup deletes the gateway, the credential provider, the runtime stack and all the CDK stacks (VPC, PingFederate, Lattice). Don't run it, or any of its delete commands, against resources you intend to keep. To keep the infrastructure, gateway and credential provider, delete only the runtime stack, then continue from step 7:
+>
+> ```bash
+> aws cloudformation delete-stack --stack-name AgentCore-PrivateIdpPingAgent-default
+> aws cloudformation wait stack-delete-complete --stack-name AgentCore-PrivateIdpPingAgent-default
+> ```
 
 ### 1. Configure
 
@@ -317,15 +333,15 @@ Then deploy:
 
 ```bash
 cd agent/private-idp-ping-agent
-agentcore deploy -y
+agentcore deploy
 ```
 
-> **Note:** You do **not** need to run `agentcore create`. The project structure and CDK config are already committed. `agentcore deploy` resolves your account and region from your configured AWS credentials.
+> **Note:** You do **not** need to run `agentcore create`. The AgentCore CLI v1 project (`agentcore.json` schema version 2) and its CDK app are already committed. `agentcore deploy` resolves your account and region from your configured AWS credentials. The project's `.gitignore` keeps `agentcore/aws-targets.json` and `agentcore/.cli/` (deployed state, with your account ID and ARNs) out of Git.
 
 ### 8. Test the runtime
 
 ```bash
-agentcore invoke --prompt "test"
+agentcore invoke --runtime PrivateIdpPingAgent --payload '{"prompt": "test"}'
 ```
 
 Expected output:
@@ -407,12 +423,12 @@ The cleanup script deletes stacks in order: PrivateIdpLatticeStack → PrivateId
 ```
 agent/private-idp-ping-agent/
 ├── agentcore/
-│   ├── agentcore.json      # runtime config + credential provider declaration
-│   ├── aws-targets.json    # Deployment target (empty — resolved from credentials)
-│   ├── .gitignore
-│   └── cdk/                # CDK infrastructure (committed, ready to deploy)
+│   ├── agentcore.json      # runtime config (CLI v1 schema)
+│   ├── aws-targets.json    # Deployment target (written by deploy_sample.sh; gitignored)
+│   └── cdk/                # CDK app; lib/cdk-stack.ts grants the runtime AgentCore Identity access
+├── .gitignore
 └── app/
-    └── private-idp-ping-agent/
+    └── PrivateIdpPingAgent/
         ├── main.py         # runtime with @requires_access_token
         └── pyproject.toml  # Python dependencies
 ```
@@ -424,7 +440,7 @@ The runtime uses:
 
 No LLM or agent framework is required — this sample focuses purely on proving private IdP connectivity. The token is handled securely within the decorated function and never exposed beyond it.
 
-> **Note:** The credential provider and gateway are created manually via AWS CLI because the agentcore-cli does not yet support `privateEndpoint` parameters. The `agentcore.json` declares the credential provider name for the runtime to reference.
+> **Note:** The credential provider and gateway are created manually via AWS CLI with `privateEndpoint` configuration (steps 3 and 5). The credential provider stays outside the CLI project, because a CLI-managed provider would get a project-scoped name and be rewritten from `agentcore/.env.local` on every deploy. `agentcore.json` therefore declares no credentials, and `agentcore/cdk/lib/cdk-stack.ts` calls `grantCredentialAccess()` on the runtime so its execution role gets the same AgentCore Identity permissions a declared credential would give it. The agent finds the provider by name (`CREDENTIAL_PROVIDER_NAME`, default `ping-private-idp`).
 
 ## How It Works
 

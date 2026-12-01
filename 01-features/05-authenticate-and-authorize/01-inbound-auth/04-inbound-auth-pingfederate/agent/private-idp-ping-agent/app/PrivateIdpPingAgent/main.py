@@ -11,6 +11,7 @@ Only non-sensitive metadata (client_id, scope, expiry) is returned to confirm su
 """
 
 import base64
+import http.client
 import json
 import os
 import urllib.request
@@ -76,7 +77,8 @@ def call_gateway(access_token: str) -> dict:
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:  # nosec B310
             return json.loads(resp.read())
-    except Exception as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        # URLError, HTTPError and timeouts are OSError; a non-JSON body is ValueError.
         return {"error": str(e)}
 
 
@@ -93,7 +95,7 @@ async def invoke(payload, context):
         token_info = fetch_token_from_private_idp()
         log.info("Token acquired successfully: client_id=%s", token_info.get("client_id"))
         return json.dumps(token_info, indent=2)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - entrypoint returns token errors to the caller
         log.error("Failed to acquire token: %s", e)
         return json.dumps({"success": False, "error": str(e)})
 
