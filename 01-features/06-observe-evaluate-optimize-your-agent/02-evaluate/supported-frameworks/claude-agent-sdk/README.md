@@ -29,6 +29,7 @@ For full documentation, see: [Supported frameworks — Claude Agent SDK](https:/
 
 | Aspect | Value |
 |--------|-------|
+| Agent SDK | `claude-agent-sdk >= 0.1.8` (the first release that bundles the Claude Code CLI), with `mcp < 2` |
 | Instrumentation library | `openinference-instrumentation-claude-agent-sdk >= 0.1.3` |
 | Scope name | `openinference.instrumentation.claude_agent_sdk` |
 | Invoke agent span | `openinference.span.kind` = `AGENT` |

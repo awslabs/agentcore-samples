@@ -34,7 +34,11 @@ RUNTIME_NAME = "HRAssistant"
 FRAMEWORK = "claude-agent-sdk"
 # Runtime dependencies (requirements.txt also lists the local evaluation tooling).
 DEPENDENCIES = [
-    "claude-agent-sdk>=0.1.3",
+    # 0.1.8 is the first release whose wheels bundle the Claude Code CLI the SDK runs; the
+    # Runtime has no separately installed `claude` binary.
+    "claude-agent-sdk>=0.1.8",
+    # claude-agent-sdk 0.1.8 fails to import with mcp 2.x; current releases accept mcp>=1.23,<3.
+    "mcp<2",
     "openinference-instrumentation-claude-agent-sdk>=0.1.3",
     "bedrock-agentcore>=0.1.0",
     "boto3>=1.34.0",
