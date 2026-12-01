@@ -55,7 +55,7 @@ bundles, or A/B testing.
   - `iam:CreateRole`, `AttachRolePolicy`, `PassRole` to create the execution role for the A/B test
   - `bedrock:InvokeModel`, `s3:*`, `ecr:*`, `xray:*`
 - Python 3.10+
-- Node.js 20+ and AgentCore CLI 1.1.0 or later (`npm install -g @aws/agentcore`)
+- Node.js 20.12+ and AgentCore CLI v1, version 1.3.0 or a later 1.x release (`npm install -g @aws/agentcore@^1.3.0`)
 - Access to Amazon Bedrock models (Nova Lite) in your region
 
 > **Timing note:** CloudWatch ingestion takes 2-3 minutes after invoking the agent. Batch evaluations take 1-5 minutes. Recommendations take 2-5 minutes. Budget ~45 minutes for the full workflow.
@@ -121,34 +121,64 @@ Prompts you can send through `invoke.py --name HRAssistV1 --prompt "..."` (or vi
 ## AgentCore CLI Examples
 
 The following commands demonstrate the batch recommendation, configuration
-bundle, and A/B testing workflow. The Python scripts provide the complete
-end-to-end workflow used by this sample.
+bundle, and A/B testing workflow with **AgentCore CLI v1, version 1.3.0 or a
+later 1.x release**. The Python scripts provide the complete end-to-end
+workflow used by this sample.
 
 Install the AgentCore CLI:
 
 ```bash
-npm install -g @aws/agentcore
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version   # 1.1.0 or later
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ```
+
+Resource names must match `^[a-zA-Z][a-zA-Z0-9_]{0,47}$` (letters, numbers,
+underscores; no hyphens).
 
 ### Step 1: Deploy the HR Assistant
 
 ```bash
-# Scaffold a new AgentCore project (run from this sample directory)
-agentcore create --name HRAssistant --framework Strands --model-provider Bedrock --memory none
-
-# Copy the HR assistant implementation and switch to the project directory
-cp utils/hr_assistant_agent.py HRAssistant/app/HRAssistant/main.py
+# Scaffold a project from the Strands template (run from this sample directory).
+# The template's Runtime is named "agent"; its code is in app/agent/.
+agentcore create --name HRAssistant --template agent-python-strands
 cd HRAssistant
+
+# The HR assistant doesn't use AgentCore Memory, so drop the template's memory
+agentcore remove memory --name agentMemory
+
+# Replace the template's agent code with the HR assistant implementation
+cp ../utils/hr_assistant_agent.py app/agent/main.py
 
 # Test locally before deploying
 agentcore dev
 
-# Deploy to AWS (builds container, pushes to ECR, creates AgentCore runtime)
+# Deploy to AWS (packages the code, creates the AgentCore Runtime and its IAM role)
 agentcore deploy
-# Note the runtime ID and ARN from the output.
+```
+
+> **Don't commit deployed state.** `agentcore create` writes a `.gitignore`
+> that re-includes `agentcore/.cli/deployed-state.json`, which records your
+> stack and credential ARNs (including your AWS account ID). Delete the
+> `!agentcore/.cli/deployed-state.json` line before you commit the project
+> anywhere.
+
+The commands below look up deployed IDs with this helper (the ID is the last
+part of each resource's ARN in `agentcore status --json`):
+
+```bash
+resource_id() {  # usage: resource_id <resourceType> <name>
+  agentcore status --json | python3 -c '
+import json, sys
+kind, name = sys.argv[1], sys.argv[2]
+for r in json.load(sys.stdin)["resources"]:
+    if r["resourceType"] == kind and r["name"] == name and "arn" in r:
+        print(r["arn"].rsplit("/", 1)[-1])
+' "$1" "$2"
+}
+export RUNTIME_ID=$(resource_id runtime agent)
 ```
 
 ### Step 2: Run Baseline evaluation
@@ -156,178 +186,200 @@ agentcore deploy
 ```bash
 # Invoke the agent to generate traffic
 agentcore invoke \
-  --runtime HRAssistant \
-  --prompt "Employee ID: EMP-001. What is my PTO balance?" \
+  --runtime agent \
+  --payload '{"prompt": "Employee ID: EMP-001. What is my PTO balance?"}' \
   --session-id $(python3 -c "import uuid; print(uuid.uuid4())")
 
-# Run batch evaluation across all sessions
-agentcore run batch-evaluation \
-  --runtime HRAssistant \
-  --evaluator Builtin.GoalSuccessRate Builtin.Helpfulness Builtin.Correctness
+# Run batch evaluation across the agent's sessions
+agentcore eval batch-evaluation evaluate \
+  --name hr_baseline_eval \
+  --agent "$RUNTIME_ID" \
+  --evaluators Builtin.GoalSuccessRate Builtin.Helpfulness Builtin.Correctness
+# Note the batch evaluation ID and ARN from the output.
+agentcore eval batch-evaluation get --id <batch-evaluation-id>
 ```
 
 ### Step 3: Run Batch Failure Insights
 
-After generating traffic, run insights to understand which sessions are failing and why before optimizing. Insights come from the `Builtin.FailureAnalysis` insight evaluator, which runs in a standard batch evaluation alongside other evaluators such as `Builtin.GoalSuccessRate`. The CLI insights commands require an `agentcore` project with a deployed runtime and AgentCore CLI 1.1.0 or later.
+After generating traffic, run insights to understand which sessions are failing and why before optimizing. Insights come from the `Builtin.FailureAnalysis` insight evaluator, which runs in a standard batch evaluation alongside other evaluators such as `Builtin.GoalSuccessRate`.
 
 ```bash
 # Run FailureAnalysis together with GoalSuccessRate over the agent's sessions:
-agentcore run batch-evaluation \
-  --runtime HRAssistant \
-  --evaluator Builtin.FailureAnalysis Builtin.GoalSuccessRate
+agentcore eval batch-evaluation evaluate \
+  --name hr_failure_insights \
+  --agent "$RUNTIME_ID" \
+  --evaluators Builtin.FailureAnalysis Builtin.GoalSuccessRate
 # Note the batch evaluation ID from the output.
 
 # View the FailureAnalysis insights for the job:
-python -c "import boto3, json; r = boto3.client('bedrock-agentcore').get_batch_evaluation(batchEvaluationId='<batch-evaluation-id>'); print(json.dumps(r.get('insightResults', []), indent=2, default=str))"
+agentcore eval insight list --batch-evaluation-id <batch-evaluation-id>
+agentcore eval insight get --help   # root causes and sample sessions for one insight
 ```
 
 Notes:
 - This section uses `Builtin.FailureAnalysis` as a batch evaluator. The
   Continuous Insights workflow below uses the same evaluator in an Online
   Evaluation to create durable Agent Insights.
-- Resource names must match `^[a-zA-Z][a-zA-Z0-9_]{0,47}$` (letters, numbers, underscores; no hyphens).
 
 ### Step 4: Get Recommendations
 
+Recommendations read the traces of a completed batch evaluation (Step 2). The
+configuration is JSON, inline or `file://<path>`:
+
 ```bash
+export BATCH_EVALUATION_ARN="<batch-evaluation-arn>"
+
 # System prompt recommendation (optimize for GoalSuccessRate)
-agentcore run recommendation \
-  --runtime HRAssistant \
-  --type system-prompt \
-  --evaluator Builtin.GoalSuccessRate \
-  --inline "You are an HR assistant for Acme Corp. Help employees with PTO, policies, benefits, and pay stubs."
+cat > sp-recommendation.json <<JSON
+{"systemPromptRecommendationConfig": {
+  "systemPrompt": {"text": "You are an HR assistant for Acme Corp. Help employees with PTO, policies, benefits, and pay stubs."},
+  "agentTraces": {"batchEvaluation": {"batchEvaluationArn": "$BATCH_EVALUATION_ARN"}},
+  "evaluationConfig": {"evaluators": [{"evaluatorArn": "arn:aws:bedrock-agentcore:::evaluator/Builtin.GoalSuccessRate"}]}}}
+JSON
+agentcore eval recommendation start \
+  --name hr_sp_recommendation \
+  --type SYSTEM_PROMPT_RECOMMENDATION \
+  --recommendation-config file://sp-recommendation.json
 
 # Tool description recommendation
-agentcore run recommendation \
-  --runtime HRAssistant \
-  --type tool-description \
-  --tools "get_pto_balance:Get the PTO balance for an employee" \
-  --tools "get_policy:Look up an HR policy by name"
+cat > td-recommendation.json <<JSON
+{"toolDescriptionRecommendationConfig": {
+  "toolDescription": {"toolDescriptionText": {"tools": [
+    {"toolName": "get_pto_balance", "toolDescription": {"text": "Get the PTO balance for an employee"}},
+    {"toolName": "lookup_hr_policy", "toolDescription": {"text": "Look up an HR policy by name"}}]}},
+  "agentTraces": {"batchEvaluation": {"batchEvaluationArn": "$BATCH_EVALUATION_ARN"}}}}
+JSON
+agentcore eval recommendation start \
+  --name hr_td_recommendation \
+  --type TOOL_DESCRIPTION_RECOMMENDATION \
+  --recommendation-config file://td-recommendation.json
+
+# Poll for the results
+agentcore eval recommendation get --id <recommendation-id>
 ```
 
 ### Step 5: Create Configuration Bundles
 
+Save the original prompt to `original_prompt.txt` and the recommended prompt
+to `recommended_prompt.txt`, then build each bundle's components with
+`python3`, so the prompt text is JSON-escaped:
+
 ```bash
+bundle_components() {  # usage: bundle_components <prompt-file>
+  python3 -c 'import json, sys; print(json.dumps({"{{runtime:agent}}": {"configuration": {"system_prompt": open(sys.argv[1]).read()}}}))' "$1"
+}
+
 # Create control bundle (original prompt)
-agentcore add config-bundle \
-  --name HRControl \
-  --components '{"{{runtime:HRAssistant}}": {"configuration": {"systemPrompt": "'"$(cat original_prompt.txt)"'"}}}'
-agentcore deploy
+agentcore add config-bundle --name HRControl --components "$(bundle_components original_prompt.txt)"
 
 # Create treatment bundle (recommended prompt)
-agentcore add config-bundle \
-  --name HRTreatment \
-  --components '{"{{runtime:HRAssistant}}": {"configuration": {"systemPrompt": "'"$(cat recommended_prompt.txt)"'"}}}'
+agentcore add config-bundle --name HRTreatment --components "$(bundle_components recommended_prompt.txt)"
 agentcore deploy
 
 # View version IDs (needed for the A/B test below)
-agentcore cb versions --bundle HRControl --json
-agentcore cb versions --bundle HRTreatment --json
+export CONTROL_BUNDLE_ID=$(resource_id config-bundle HRControl)
+export TREATMENT_BUNDLE_ID=$(resource_id config-bundle HRTreatment)
+agentcore eval config-bundle version list --id "$CONTROL_BUNDLE_ID" --json
+agentcore eval config-bundle version list --id "$TREATMENT_BUNDLE_ID" --json
 ```
 
 ### Step 6a: A/B Test -- Config-Bundle Routing
 
 ```bash
-# Create gateway
+# Create gateway and a target that routes to the Runtime
 agentcore add gateway --name HRGateway --authorizer-type AWS_IAM
-
-# Create gateway target
 agentcore add gateway-target \
   --gateway HRGateway \
   --name HRAgentV1 \
-  --type mcp-server \
-  --runtime HRAssistant
+  --runtime agent
 
 # Create online evaluation config
 agentcore add online-eval \
   --name HROnlineEval \
-  --runtime HRAssistant \
-  --evaluator Builtin.GoalSuccessRate Builtin.Helpfulness \
-  --sampling-rate 100 \
-  --enable-on-create
+  --agent agent \
+  --evaluators Builtin.GoalSuccessRate Builtin.Helpfulness \
+  --sampling-rate 100
 agentcore deploy
 
-# Create A/B test with config-bundle routing (50/50 split)
-agentcore add ab-test \
+export GATEWAY_ID=$(resource_id gateway HRGateway)
+export ONLINE_EVAL_ID=$(resource_id online-eval HROnlineEval)
+
+# Create A/B test with config-bundle routing (50/50 split); note the A/B test ID from the output
+agentcore eval ab-test config-based run \
   --name HRBundleABTest \
-  --runtime HRAssistant \
-  --control-bundle HRControl \
-  --control-version <control-version-id> \
-  --treatment-bundle HRTreatment \
-  --treatment-version <treatment-version-id> \
-  --control-weight 50 \
-  --treatment-weight 50 \
-  --online-eval HROnlineEval \
-  --enable
-agentcore deploy
+  --gateway "$GATEWAY_ID" \
+  --control "{\"config-bundle\": \"$CONTROL_BUNDLE_ID\", \"bundle-version\": \"<control-version-id>\"}" \
+  --treatment "{\"config-bundle\": \"$TREATMENT_BUNDLE_ID\", \"bundle-version\": \"<treatment-version-id>\"}" \
+  --online-eval "$ONLINE_EVAL_ID" \
+  --treatment-weight 50
 
-# Monitor results
-agentcore ab-test HRBundleABTest
+# Monitor results, then stop the test: a gateway allows only one RUNNING or PAUSED A/B test,
+# so Step 6b's test can't start on this gateway until this one is stopped
+agentcore eval ab-test get --id <bundle-ab-test-id>
+agentcore eval ab-test stop --id <bundle-ab-test-id>
 ```
+
+> **Warning:** Without `--role-arn`, each `ab-test ... run` auto-creates a broad IAM role
+> (`AgentCoreABTest-<test-name>-<hash>`) that can create, update, and delete Gateway rules on any
+> AgentCore resource in the account and Region. `ab-test delete` does not remove it, so Step 7 deletes
+> it. To avoid it, pass `--role-arn` with your own least-privilege role.
 
 ### Step 6b: A/B Test -- Target-Based Routing (Phased Rollout)
 
 ```bash
-# Add v2 of the agent to the same project (run from the HRAssistant project directory)
-agentcore add agent --name HRAssistantV2 --language Python --framework Strands --model-provider Bedrock --memory none
-cp ../utils/hr_assistant_agent.py app/HRAssistantV2/main.py
-# (Apply v2 code changes to main.py -- e.g. add escalate_to_hr_manager tool)
-agentcore deploy
+# Add v2 of the agent to the same project (run from the HRAssistant project directory).
+# add runtime writes only docs, so copy in the code and its pyproject.toml.
+agentcore add runtime --name HRAssistantV2 --language python
+cp app/agent/main.py app/agent/pyproject.toml app/HRAssistantV2/
+# (Apply v2 code changes to app/HRAssistantV2/main.py -- e.g. add escalate_to_hr_manager tool)
 
 # Add v2 gateway target
 agentcore add gateway-target \
   --gateway HRGateway \
   --name HRAgentV2 \
-  --type mcp-server \
   --runtime HRAssistantV2
 
 # Create online eval config for v2
 agentcore add online-eval \
   --name HROnlineEvalV2 \
-  --runtime HRAssistantV2 \
-  --evaluator Builtin.GoalSuccessRate Builtin.Helpfulness \
-  --sampling-rate 100 \
-  --enable-on-create
+  --agent HRAssistantV2 \
+  --evaluators Builtin.GoalSuccessRate Builtin.Helpfulness \
+  --sampling-rate 100
 agentcore deploy
 
-# Register named endpoints for each runtime version (required for target-based mode)
-agentcore add runtime-endpoint --runtime HRAssistant   --name v1
-agentcore add runtime-endpoint --runtime HRAssistantV2 --name v2
-agentcore deploy
+export ONLINE_EVAL_V2_ID=$(resource_id online-eval HROnlineEvalV2)
 
-# Create A/B test with target-based routing (90/10 canary)
-agentcore add ab-test \
+# Create A/B test with target-based routing (90/10 canary); note the A/B test ID from the output
+agentcore eval ab-test target-based run \
   --name HRTargetABTest \
-  --mode target-based \
-  --control-endpoint v1 \
-  --treatment-endpoint v2 \
-  --control-weight 90 \
-  --treatment-weight 10 \
-  --control-online-eval HROnlineEval \
-  --treatment-online-eval HROnlineEvalV2 \
-  --enable
-agentcore deploy
+  --gateway "$GATEWAY_ID" \
+  --control "{\"gateway-target\": \"HRAgentV1\", \"online-eval\": \"$ONLINE_EVAL_ID\"}" \
+  --treatment "{\"gateway-target\": \"HRAgentV2\", \"online-eval\": \"$ONLINE_EVAL_V2_ID\"}" \
+  --treatment-weight 10
 
 # Monitor canary results; stop and promote when v2 wins
-agentcore ab-test HRTargetABTest
-agentcore stop ab-test HRTargetABTest
+agentcore eval ab-test get --id <target-ab-test-id>
+agentcore eval ab-test stop --id <target-ab-test-id>
 ```
 
 ### Step 7: Cleanup
 
+A/B tests aren't part of the project, so delete them first (Steps 6a and 6b
+already stopped them; `delete` accepts only a stopped test, so if you skipped a
+stop, run `agentcore eval ab-test stop --id <ab-test-id>` for that test first).
+Then empty the project and deploy it, which deletes its CloudFormation stack.
+
 ```bash
-agentcore stop ab-test HRBundleABTest
-agentcore stop ab-test HRTargetABTest
-agentcore remove ab-test --name HRBundleABTest
-agentcore remove ab-test --name HRTargetABTest
-agentcore remove online-eval --name HROnlineEval
-agentcore remove online-eval --name HROnlineEvalV2
-agentcore remove config-bundle --name HRControl
-agentcore remove config-bundle --name HRTreatment
-agentcore remove gateway --name HRGateway
-agentcore remove agent --name HRAssistant
-agentcore remove agent --name HRAssistantV2
-agentcore deploy -y
+agentcore eval ab-test delete --id <bundle-ab-test-id>
+agentcore eval ab-test delete --id <target-ab-test-id>
+agentcore remove all --yes
+agentcore deploy --yes
+
+# ab-test delete keeps the execution roles the CLI auto-created; the names are derived from the test names
+for role in AgentCoreABTest-HRBundleABTest-68fff743 AgentCoreABTest-HRTargetABTest-0d2b01d2; do
+  aws iam delete-role-policy --role-name "$role" --policy-name ABTestExecutionPolicy
+  aws iam delete-role --role-name "$role"
+done
 ```
 
 ## Continuous Insights workflow
@@ -346,8 +398,8 @@ group. Budget up to 90 minutes for the first Insight in a new account.
 agentcore --version
 ```
 
-The following commands require AgentCore CLI 1.1.0 or later. Global options
-precede the command group, as in `agentcore --region us-west-2 --json eval ...`.
+The following commands require AgentCore CLI 1.3.0 or a later 1.x release. These
+examples put global options before the command group, as in `agentcore --region us-west-2 --json eval ...`.
 
 Set the common values:
 
@@ -429,7 +481,11 @@ agentcore --region "$AWS_REGION" --json eval online-eval create \
 ```
 
 The CLI derives the telemetry source from the Runtime ID and auto-provisions
-the Online Evaluation execution role. Save the returned ID:
+the Online Evaluation execution role, `AgentCoreOnlineEval-<config-name>`.
+That role is broad (for example, it can invoke any Lambda function in the
+account and Region), and `online-eval delete` does not remove it, so step 9
+deletes it. To avoid it, pass `--role-arn` with your own least-privilege role.
+Save the returned ID:
 
 ```bash
 export ONLINE_EVALUATION_CONFIG_ID="<online-evaluation-config-id>"
@@ -451,7 +507,6 @@ export CONTINUOUS_INSIGHTS_DATASET_NAME="hr_assist_continuous_insights"
 agentcore --region "$AWS_REGION" --json eval dataset create \
   --name "$CONTINUOUS_INSIGHTS_DATASET_NAME" \
   --description "Versioned HR Assistant scenarios for Continuous Insights" \
-  --schema-type predefined \
   --source file://datasets/continuous_insights_scenarios.jsonl
 
 export CONTINUOUS_INSIGHTS_DATASET_ID="<dataset-id-from-create>"
@@ -641,6 +696,15 @@ agentcore --region "$AWS_REGION" eval online-eval pause \
 
 agentcore --region "$AWS_REGION" eval online-eval delete \
   --id "$FIXED_ONLINE_EVALUATION_CONFIG_ID"
+
+# online-eval delete keeps the auto-created execution roles; delete their inline policies, then the roles
+for role in "AgentCoreOnlineEval-continuous_insights_${RUNTIME_NAME}" \
+            "AgentCoreOnlineEval-continuous_insights_${FIXED_RUNTIME_NAME}"; do
+  for policy in $(aws iam list-role-policies --role-name "$role" --query PolicyNames --output text); do
+    aws iam delete-role-policy --role-name "$role" --policy-name "$policy"
+  done
+  aws iam delete-role --role-name "$role"
+done
 ```
 
 Then run `cleanup.py` once for each Runtime name. Preserve the account-level
@@ -788,11 +852,10 @@ The ARN must be in the same account and region as the run; `optimize.py` checks 
 
 ```bash
 # CLI:
-agentcore run recommendation \
-  --batch-evaluation-arn <batch-evaluation-arn> \
-  --type system-prompt \
-  --inline "You are a helpful HR Assistant for Acme Corp..." \
-  --json
+agentcore --json eval recommendation start \
+  --name HRSpRecFromInsights \
+  --type SYSTEM_PROMPT_RECOMMENDATION \
+  --recommendation-config '{"systemPromptRecommendationConfig": {"systemPrompt": {"text": "You are a helpful HR Assistant for Acme Corp..."}, "agentTraces": {"batchEvaluation": {"batchEvaluationArn": "<batch-evaluation-arn>"}}}}'
 
 # Python (DP client):
 dp.start_recommendation(
@@ -907,7 +970,7 @@ After insights identifies failure patterns, you can feed those findings into the
 2. Call `start_recommendation` with your current system prompt, pointing it at the same agent traces (or pass the insights batch evaluation ARN directly).
 3. Use A/B testing to compare the original and recommended configurations with live traffic.
 
-The `agentcore run recommendation --batch-evaluation-arn <arn>` CLI command implements this flow.
+`agentcore eval recommendation start` implements this flow when `--recommendation-config` sets `agentTraces.batchEvaluation.batchEvaluationArn` to the insights batch evaluation ARN.
 
 ### Config-Bundle vs. Target-Based A/B Testing
 
@@ -988,4 +1051,4 @@ python cleanup.py --name HRAssistV1
 
 Deletes, in order, any A/B tests, online evaluation configs, configuration bundles, gateway tracing delivery, gateway targets and gateway, AgentCore runtime(s), and IAM execution role(s) recorded in `optimize_state_{name}.json` (or `agent_state_{name}.json` if that's the only state file present, covering just the runtime and role). Each deletion is wrapped so a resource that's already gone or was never created is skipped rather than aborting the run -- safe to run after a partial or interrupted `optimize.py`. It does not delete the S3 deployment package or bucket that `deploy.py` creates.
 
-If you ran the [AgentCore CLI Examples](#agentcore-cli-examples) instead, use Step 7's `agentcore remove`/`agentcore stop` commands in that section -- `cleanup.py` only tears down resources created by the Python scripts.
+If you ran the [AgentCore CLI Examples](#agentcore-cli-examples) instead, use Step 7's `agentcore eval ab-test`, `agentcore remove all`, and `agentcore deploy` commands in that section -- `cleanup.py` only tears down resources created by the Python scripts.
