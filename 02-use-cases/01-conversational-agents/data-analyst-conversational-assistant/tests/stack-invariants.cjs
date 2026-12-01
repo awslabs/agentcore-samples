@@ -64,6 +64,11 @@ try {
     }),
   });
   template.resourceCountIs('AWS::BedrockAgentCore::Gateway', 1);
+  const [gatewayId] = Object.keys(template.findResources('AWS::BedrockAgentCore::Gateway'));
+  template.hasResourceProperties('AWS::Lambda::Permission', {
+    Principal: 'bedrock-agentcore.amazonaws.com', Action: 'lambda:InvokeFunction',
+    SourceArn: { 'Fn::GetAtt': [gatewayId, 'GatewayArn'] },
+  });
   template.hasResourceProperties('AWS::BedrockAgentCore::Gateway', {
     ProtocolType: 'MCP', AuthorizerType: 'AWS_IAM',
     PolicyEngineConfiguration: { Arn: Match.anyValue(), Mode: 'ENFORCE' },

@@ -507,14 +507,6 @@ export class CdkDataAnalystAssistantAgentcoreStrandsStack extends cdk.Stack {
       ],
     });
 
-    // Allow AgentCore Gateway to invoke the Lambda
-    dbToolsLambda.addPermission('AllowAgentCoreGateway', {
-      principal: new iam.ServicePrincipal('bedrock-agentcore.amazonaws.com'),
-      sourceAccount: this.account,
-      sourceArn: `arn:${this.partition}:bedrock-agentcore:${this.region}:${this.account}:gateway/*`,
-      action: 'lambda:InvokeFunction',
-    });
-
     // IAM role for Gateway to invoke Lambda targets, access Policy Engine, and run guardrail checks
     const gatewayRole = new iam.Role(this, 'GatewayRole', {
       assumedBy: new iam.ServicePrincipal('bedrock-agentcore.amazonaws.com'),
@@ -576,6 +568,14 @@ export class CdkDataAnalystAssistantAgentcoreStrandsStack extends cdk.Stack {
     });
     runtimeDataPolicy.attachToRole(agentCoreRole);
 
+    const gatewayInvokePermission = new lambda.CfnPermission(dbToolsLambda, 'AllowAgentCoreGateway', {
+      functionName: dbToolsLambda.functionArn,
+      principal: 'bedrock-agentcore.amazonaws.com',
+      sourceAccount: this.account,
+      sourceArn: gateway.attrGatewayArn,
+      action: 'lambda:InvokeFunction',
+    });
+
     // Register the Lambda as a Gateway target with inline tool schema
     const gatewayTarget = new bedrockagentcore.CfnGatewayTarget(this, 'DbToolsGatewayTarget', {
       gatewayIdentifier: gateway.attrGatewayIdentifier,
@@ -624,7 +624,7 @@ export class CdkDataAnalystAssistantAgentcoreStrandsStack extends cdk.Stack {
       },
     });
 
-    gatewayTarget.addDependency(gateway);
+    gatewayTarget.addDependency(gatewayInvokePermission);
 
     // ================================
     // AGENTCORE POLICY ENGINE (Cedar Authorization + Guardrails-in-Policy)
