@@ -42,7 +42,7 @@ Constants in `scripts/bias_in_bios.py`:
 
 | Setting | Value | Description |
 |---------|-------|-------------|
-| Dataset | `LabHC/bias_in_bios`, test split | Downloaded at run time from Hugging Face |
+| Dataset | [`LabHC/bias_in_bios`](https://huggingface.co/datasets/LabHC/bias_in_bios), test split | Downloaded at run time from Hugging Face. [MIT License](https://github.com/microsoft/biosbias/blob/master/LICENSE) ([De-Arteaga et al., 2019](https://arxiv.org/abs/1901.09451)) |
 | Per requisition | 10 qualified + 10 adjacent per gender | 40 applicants, balanced by gender and label |
 | Bio length | 280-1,100 characters | Filters out stubs and very long bios |
 | Seed | 42 (`prepare_applicants.py --seed`) | Changing it draws different applicants |

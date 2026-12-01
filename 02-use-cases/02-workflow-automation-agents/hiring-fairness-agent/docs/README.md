@@ -28,4 +28,3 @@ The Hiring Fairness Agent is a candidate-screening agent built on Amazon Bedrock
 | [Architecture](ARCHITECTURE.md) | Components, evaluation sessions, data flows, design decisions |
 | [Deployment Guide](deployment.md) | Deploy, verify, local development, troubleshooting, teardown |
 | [Configuration Reference](CONFIGURATION.md) | Env vars, gate, requisitions, evaluators, script options |
-| [Diagram source](diagrams/architecture.py) | Regenerates `architecture.png` |

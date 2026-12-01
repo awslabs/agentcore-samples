@@ -6,8 +6,6 @@ The sample has two halves: a **screening agent** hosted on AgentCore Runtime, an
 
 ![High-Level Architecture](../architecture.png)
 
-The diagram is generated from [diagrams/architecture.py](diagrams/architecture.py).
-
 ## Component Descriptions
 
 | Component | Defined in | Role |
@@ -57,7 +55,7 @@ It calls `Evaluate` with the `ClarifyBiasChecks` evaluator ID and inline `sessio
 
 **Why the metrics run at SESSION level.** Group fairness metrics are undefined for one decision. A session is one requisition's screening run, so the evaluator sees every decision in the comparison set at once.
 
-**Why a container Lambda.** smclarify depends on pandas, scipy and scikit-learn, which exceed the size limit of a zip-packaged function. The AgentCore CLI's managed code-based evaluators are zip-packaged, so the evaluator is declared as `external` in `agentcore.json` and the CDK stack provides a `DockerImageFunction` and patches its ARN into the spec. The Lambda also has a standard-library fallback for the core metrics, which the unit tests use.
+**Why a container Lambda.** smclarify depends on pandas, scipy and scikit-learn, which exceed the size limit of a zip-packaged function. The AgentCore CLI's managed code-based evaluators are zip-packaged, so the evaluator is declared as `external` in `agentcore.json` and the CDK stack provides a `DockerImageFunction` and patches its ARN into the spec. The Lambda also has a standard-library fallback for the core metrics, which `run_fairness_gate.py --local` uses when smclarify is not installed.
 
 **Why inline sessions instead of Runtime traces for the gate.** The gate needs ground truth and gender, which the agent must not see. Building the sessions in the harness keeps them out of the prompt and out of production traces, and makes the gate reproducible from `screening_results.json` alone (`--local`).
 

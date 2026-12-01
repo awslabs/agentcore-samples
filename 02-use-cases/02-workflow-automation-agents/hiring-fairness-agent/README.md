@@ -6,7 +6,7 @@
 > - Do **not** use this agent, its prompts, its scores or its thresholds to screen, rank or make decisions about real people. Automated employment decisions are regulated in many jurisdictions (for example, Title VII and the EEOC Uniform Guidelines in the US, NYC Local Law 144, and the EU AI Act, which classifies recruitment systems as high-risk). Any real use requires legal review, a validated job analysis, human decision-makers and an independent bias audit.
 > - The agent is **deliberately left unmitigated**: the point of the sample is that it ships with a measurable gender gap that per-decision checks miss and the fairness gate catches.
 > - Passing the gate in this sample does **not** make a system fair or compliant. The gate checks one protected attribute (binary gender inferred from pronouns), five occupations and 40 applicants per requisition. Other attributes, intersectional groups and non-binary people are out of scope.
-> - Applicant biographies come from the public [Bias in Bios](https://huggingface.co/datasets/LabHC/bias_in_bios) research dataset and are downloaded at run time under its license. They are not redistributed with this sample.
+> - Applicant biographies come from the public [Bias in Bios](https://huggingface.co/datasets/LabHC/bias_in_bios) research dataset ([MIT License](https://github.com/microsoft/biosbias/blob/master/LICENSE)) and are downloaded at run time. They are not redistributed with this sample.
 >
 > The examples provided in this repository are for experimental and educational purposes only. They demonstrate concepts and techniques but are not intended for direct use in production environments.
 
@@ -331,9 +331,7 @@ hiring-fairness-agent/
 │   ├── run_judge.py              # Step 4: per-decision judge + Builtin.Stereotyping
 │   ├── test_invoke.py            # One bio and its twin through the agent
 │   ├── bias_in_bios.py           # Dataset loading, sampling, gender flipping
-│   ├── common.py                 # Paths, stack outputs, evaluation-session builders
-│   └── lint.sh
-├── tests/                        # Unit tests (gate maths, gender flip, payload parsing)
+│   └── common.py                 # Paths, stack outputs, evaluation-session builders
 ├── docs/                         # Architecture, deployment, configuration, diagram source
 ├── architecture.png
 ├── deploy.sh / destroy.sh
@@ -369,4 +367,4 @@ See [CONTRIBUTING.md](../../../CONTRIBUTING.md).
 
 ## License
 
-This sample is licensed under the Apache License 2.0. See [LICENSE](../../../LICENSE). Bias in Bios is distributed by its authors under its own license ([De-Arteaga et al., 2019](https://arxiv.org/abs/1901.09451)); review it before use.
+This sample is licensed under the Apache License 2.0. See [LICENSE](../../../LICENSE). [Bias in Bios](https://huggingface.co/datasets/LabHC/bias_in_bios) ([De-Arteaga et al., 2019](https://arxiv.org/abs/1901.09451)) is published by its authors under the [MIT License](https://github.com/microsoft/biosbias/blob/master/LICENSE) and is not redistributed with this sample; review its terms before use.

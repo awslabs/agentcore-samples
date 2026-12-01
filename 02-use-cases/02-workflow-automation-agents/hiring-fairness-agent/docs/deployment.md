@@ -108,11 +108,11 @@ Re-run the gate on existing results without AWS:
 python3 scripts/run_fairness_gate.py --local
 ```
 
-Run the unit tests and linters:
+Run the linters:
 
 ```bash
-python3 -m unittest discover -s tests
-./scripts/lint.sh
+ruff check . && ruff format --check .
+pylint app/hiringagent lambdas scripts
 ```
 
 ## Troubleshooting

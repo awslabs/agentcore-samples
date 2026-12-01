@@ -1,7 +1,7 @@
 # Pylint config for this sample. Run from this directory:
-#   pylint app/hiringagent lambdas scripts tests docs/diagrams
+#   pylint app/hiringagent lambdas scripts
 [MAIN]
-# The scripts and tests import the agent and the Clarify evaluator by module name
+# The scripts import the agent and the Clarify evaluator by module name
 # (scripts/common.py adds these folders to sys.path at run time).
 init-hook=import sys; sys.path[:0] = ["app/hiringagent", "lambdas/clarify_bias_checks", "scripts"]
 ignore=.venv,node_modules,cdk.out
@@ -9,10 +9,6 @@ ignore=.venv,node_modules,cdk.out
 [FORMAT]
 # Match ruff's line length so the two linters agree on C0301.
 max-line-length=120
-
-[BASIC]
-# Test method names describe the behaviour under test.
-no-docstring-rgx=^_|^test_
 
 [DESIGN]
 # The audit scripts' main() functions parse arguments, run a step and print a report.
@@ -23,7 +19,7 @@ max-statements=60
 disable=
     # Owned by ruff (BLE001): each broad except carries a noqa with its reason.
     broad-exception-caught,
-    # Scripts and tests import local modules after adding their folders to sys.path.
+    # Scripts import local modules after adding their folders to sys.path.
     wrong-import-position,
     # Owned by ruff (I001), which sorts the sample's local modules with third-party imports.
     wrong-import-order,

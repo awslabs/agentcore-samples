@@ -43,3 +43,6 @@ Thumbs.db
 !agentcore/cdk/lib/
 !Dockerfile
 !.dockerignore
+
+# Unit tests are run locally before pushing and are not part of the sample
+tests/
