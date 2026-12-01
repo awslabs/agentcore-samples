@@ -162,6 +162,8 @@ python setup_oauth_providers.py
 
 If a provider with the same name already exists in your account, the script reuses it and records it as reused, so cleanup leaves it alone.
 
+The script keeps a journal in `oauth_config.json`: the AWS account ID and Region it ran in, the providers it created (with the ARN each create call returned), the ones it reused, and the callback URLs. It holds no secrets, but it is gitignored: do not commit it. A rerun resumes only with the same account and Region. If a run stops while a create call is in flight (Ctrl-C, timeout, lost connection), the provider stays `pending_provider`: the rerun stops, and you decide with `--reconcile` (see [Clean Up](#clean-up)).
+
 ### 4d. Register callback URLs
 
 **GitHub**: OAuth App Settings > Authorization callback URL → paste the GitHub callback URL printed by the script.
@@ -299,13 +301,23 @@ cd ..
 
 With the runtime removed the project declares nothing, so `agentcore deploy --yes` deletes the project's CloudFormation stack; `--yes` confirms that.
 
-`setup_oauth_providers.py` created the credential providers with boto3, outside the CLI project. It recorded in `oauth_config.json` which providers it created (`created_providers`) and which already existed and were only reused (`reused_providers`). Delete only the ones it created:
+`setup_oauth_providers.py` created the credential providers with boto3, outside the CLI project. Its journal, `oauth_config.json`, records the providers whose create call succeeded (`created_providers`), the ones that already existed (`reused_providers`), and the account and Region it ran in. Delete only the ones it created:
 
 ```bash
 python setup_oauth_providers.py --cleanup
 ```
 
-Reused providers are left in place. If `oauth_config.json` or its `created_providers` record is missing, the command deletes nothing and says so.
+Cleanup deletes only confirmed creates, and only when your current credentials and Region match the journal; otherwise it deletes nothing and says which account and Region to switch to. Reused providers are left in place. If `oauth_config.json` or its record is missing, it deletes nothing.
+
+If cleanup reports a pending provider (a create that was interrupted), it may or may not have been made by this sample, so it is not deleted. Check it, then choose:
+
+```bash
+python setup_oauth_providers.py --reconcile                    # does it exist, and when was it created?
+python setup_oauth_providers.py --reconcile --adopt-pending    # it is this sample's: cleanup may delete it
+python setup_oauth_providers.py --reconcile --discard-pending  # leave it alone and drop the marker
+```
+
+Adopting is refused for a provider created before setup started creating it. A journal written by an earlier version of this script has no account ID: run `python setup_oauth_providers.py --bind-current-account` with the credentials that ran setup before cleaning up.
 
 Delete Cognito resources:
 ```python
