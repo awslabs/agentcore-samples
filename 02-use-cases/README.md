@@ -36,6 +36,7 @@ Agents that run without a user in the loop. They are triggered by events such as
 | [intelligent-event-agent](./02-workflow-automation-agents/intelligent-event-agent/) | Event automation agent with runtime, memory, and gateway integration | General / Events | Runtime, Memory, Gateway *(in development)* |
 | [multi-isv-orchestration](./02-workflow-automation-agents/multi-isv-orchestration/) | Multi-system workflow orchestration across enterprise CRM and ERP services | Enterprise CRM + ERP | Gateway (multi-target), Identity (Cognito + CustomOauth2) |
 | [gpu-music-production-agent](./02-workflow-automation-agents/gpu-music-production-agent/) | Collaborative music production with local GPU inference, mastering, and compliance screening | Media & Entertainment | Runtime (EC2 capacity provider, GPU), Memory; local model inference, collocated agents on a shared volume |
+| [hiring-fairness-agent](./02-workflow-automation-agents/hiring-fairness-agent/) | Screening-agent audit that measures data and agent bias with SageMaker Clarify metrics and a fairness gate (demonstration, not a hiring tool) | HR / Responsible AI | Runtime, Evaluations, Observability |
 
 ### [03-coding-assistants](./03-coding-assistants/) 
 
