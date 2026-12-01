@@ -214,8 +214,8 @@ If anything fails at runtime, open each app's **Manifest** (left nav) and verify
 | Sign-in: `AADSTS500011: resource principal does not exist` | Application ID URI not set, or user belongs to a different tenant | Verify step 1.4 saved; confirm `ENTRA_TENANT_ID` |
 | Sign-in: hangs on device code, never progresses | "Allow public client flows" is **No**, or `nativeclient` URI missing | Redo step 1.2 |
 | Agent returns 401 from the authorizer | Agent app's `allowedAudience` must be the bare GUID `<ENTRA_AGENT_CLIENT_ID>`, no `api://` prefix | Check `AgentRuntime.AuthorizerConfiguration` in `runtimes.yaml` |
-| OBO: `AADSTS500131: Assertion audience does not match the Client app` | MSAL scope must produce a JWT with `aud = <ENTRA_AGENT_CLIENT_ID>` | Verify the audience requested by your sign-in client |
-| Sign-in: `AADSTS90009: Application is requesting a token for itself. This scenario is supported only if resource is specified using the GUID based App Identifier.` | MSAL scope must use the bare-GUID form `<ENTRA_AGENT_CLIENT_ID>/.default`, not `api://` | Check the scope requested by your sign-in client |
+| OBO: `AADSTS500131: Assertion audience does not match the Client app` | Your sign-in client requested a token for a different audience | Configure the client to request a token for the Agent app; the resulting `aud` must be its bare client ID (`AGENT_CLIENT_ID` in the deployment README) |
+| Sign-in: `AADSTS90009: Application is requesting a token for itself. This scenario is supported only if resource is specified using the GUID based App Identifier.` | The client addressed its own app by URI instead of by GUID | In your sign-in client, request `<AGENT_CLIENT_ID>/.default` using the Agent app's client ID, not `api://` |
 | OBO: `AADSTS65001: user or administrator has not consented` | Graph delegated permissions exist but admin consent wasn't granted | Redo admin consent in step 1.5 |
 | MCP returns 401, or agent says tools are unavailable | M2M token missing `roles` claim - either `mcp_invoke`'s Allowed member types is wrong (must be **Applications**), or admin consent wasn't granted | Verify step 2.3 and the consent in Part 3 |
 
