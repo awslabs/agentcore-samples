@@ -57,27 +57,26 @@ cleanup.py →  delete endpoint + runtime + S3 + IAM
 The AgentCore CLI (`@aws/agentcore`) is the fastest way to scaffold and deploy an agent to AgentCore Runtime. Install it:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ```
 
 ### Create a new project and deploy
 
 ```bash
-# Scaffold from scratch (interactive)
-agentcore create
+# Scaffold a Strands agent on Amazon Bedrock (its Runtime is named "agent").
+# `agentcore create --help` lists the other templates; run `agentcore create`
+# with no flags for the interactive wizard.
+agentcore create --name MyProject --template agent-python-strands
+cd MyProject
 
-# Or add a BYO agent to an existing project
-agentcore add agent \
-  --name MyAgent \
-  --type byo \
-  --code-location app/MyAgent \
-  --entrypoint main.py \
-  --language Python \
-  --protocol HTTP
+# Or add a Runtime for your own code to an existing project. `add runtime`
+# writes only app/MyAgent/README.md and AGENTS.md: put main.py and a
+# pyproject.toml with your dependencies in app/MyAgent/.
+agentcore add runtime --name MyAgent --language python --protocol HTTP
 
 # Deploy all resources to AWS
 agentcore deploy
@@ -86,44 +85,44 @@ agentcore deploy
 agentcore status
 ```
 
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
 ### Invoke the deployed agent
 
 ```bash
-agentcore invoke --prompt "Hello, what can you help me with?"
+agentcore invoke --runtime agent --payload '{"prompt":"Hello, what can you help me with?"}'
 ```
+
+`--payload` is the raw request body, sent as is. The template's entrypoint reads `prompt` from it.
 
 ### Deploy an MCP tool server
 
 ```bash
-agentcore add agent \
-  --name MyMCPServer \
-  --type byo \
-  --code-location app/MyMCPServer \
-  --entrypoint server.py \
-  --language Python \
-  --protocol MCP
+# Put your server in app/MyMCPServer/. For an entrypoint other than main.py, set
+# entrypoint = "server.py" under [tool.agentcore] in its pyproject.toml.
+agentcore add runtime --name MyMCPServer --language python --protocol MCP
 
 agentcore deploy
 ```
+
+To start from a working MCP server instead, create a project with `--template mcp-python-fastmcp`.
 
 ### Deploy with A2A or AG-UI protocol
 
 ```bash
-agentcore add agent \
-  --name MyA2AAgent \
-  --type byo \
-  --code-location app/MyA2AAgent \
-  --entrypoint agent.py \
-  --language Python \
-  --protocol A2A
+# Use --protocol AGUI for AG-UI. For an entrypoint other than main.py, set
+# entrypoint = "agent.py" under [tool.agentcore] in app/MyA2AAgent/pyproject.toml.
+agentcore add runtime --name MyA2AAgent --language python --protocol A2A
 
 agentcore deploy
 ```
 
+The `a2a-python-strands` and `agui-python-strands` templates scaffold working agents for these protocols.
+
 ### Stream logs from a running agent
 
 ```bash
-agentcore logs --follow
+agentcore logs runtime --name agent --tail
 ```
 
 > **Note:** The samples in this section use `deploy.py` / `invoke.py` / `cleanup.py` scripts directly

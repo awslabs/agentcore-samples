@@ -139,19 +139,21 @@ The secondary's Kinesis shard costs ~$11/month even when idle — this is the pr
 Enable Kinesis streaming when adding memory to a runtime project with the CLI:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 agentcore add memory \
   --name mymemory \
   --strategies SEMANTIC \
-  --delivery-type kinesis \
-  --data-stream-arn "arn:aws:kinesis:$AWS_REGION:$ACCOUNT_ID:stream/<your-stream-name>"
+  --stream-delivery-resources '{"resources":[{"kinesis":{"dataStreamArn":"arn:aws:kinesis:'"$AWS_REGION"':'"$ACCOUNT_ID"':stream/<your-stream-name>","contentConfigurations":[{"type":"MEMORY_RECORDS","level":"FULL_CONTENT"}]}}]}'
 agentcore deploy
 ```
+
+`--stream-delivery-resources` takes the same `StreamDeliveryResources` JSON that `scripts/deploy.sh` passes to
+the API. Use `METADATA_ONLY` instead of `FULL_CONTENT` to stream record metadata without content.
 
 The full cross-region replication infrastructure (Lambda consumer, secondary region memory, failover scripts) must be provisioned separately using the deployment scripts in this folder.
 

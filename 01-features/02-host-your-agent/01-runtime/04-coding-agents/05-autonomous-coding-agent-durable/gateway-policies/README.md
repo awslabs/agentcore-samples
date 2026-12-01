@@ -21,21 +21,35 @@ The gateway and policy engine are provisioned via the `cdk/stacks/gateway_policy
 
 ### Using AgentCore CLI
 
+Requires AgentCore CLI 1.3.0 or later (`npm install -g @aws/agentcore@^1.3.0`). Run these from a
+CLI project that declares a Gateway named `cagent-sandbox-gateway`. Policy Engine and Policy names
+start with a letter and use only letters, digits, and underscores.
+
 ```bash
-# Add policy engine
-agentcore add policy-engine --name cagent-sandbox-policy-engine \
+# Add policy engine and attach it to the project Gateway (log-only or enforce)
+agentcore add policy-engine --name cagent_sandbox_policy_engine \
   --attach-to-gateways cagent-sandbox-gateway \
-  --attach-mode ENFORCE
+  --attach-mode enforce
 
-# Add policy from file
-agentcore add policy --name sandbox-security \
-  --engine cagent-sandbox-policy-engine \
-  --source gateway-policies/gateway.cedar
+# Add policy from file (file:// paths are relative to the current directory;
+# the CLI copies the statement into agentcore/agentcore.json)
+agentcore add policy --name sandbox_security \
+  --engine cagent_sandbox_policy_engine \
+  --statement file://gateway-policies/gateway.cedar
 
-# Or generate from natural language
-agentcore add policy --name sandbox-security \
-  --engine cagent-sandbox-policy-engine \
-  --generate "Allow run_command except for curl, wget, ssh, and sudo. Block file writes to /etc, /proc, /sys."
+agentcore deploy
+```
+
+To draft a policy from natural language instead, ask the deployed Gateway for one. The command
+prints the generated Cedar statements; review them before adding them as a policy:
+
+```bash
+agentcore gateway policy generate --gateway-id <gateway-id> \
+  --prompt "Allow run_command except for curl, wget, ssh, and sudo. Block file writes to /etc, /proc, /sys." \
+  > generated.cedar
+agentcore add policy --name sandbox_generated \
+  --engine cagent_sandbox_policy_engine \
+  --statement file://generated.cedar
 ```
 
 ## Relationship to local policies

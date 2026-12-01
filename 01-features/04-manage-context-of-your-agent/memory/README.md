@@ -53,23 +53,22 @@ You'll find these patterns under `examples/single-agent/` and `examples/multi-ag
 Add memory to an existing runtime agent project with the AgentCore CLI:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 
-# Interactive
-agentcore add memory
-
-# Non-interactive
+# Run from the project directory
 agentcore add memory \
   --name mymemory \
   --strategies SEMANTIC,USER_PREFERENCE \
-  --expiry 30
+  --event-expiry-duration 30
 
 agentcore deploy
 ```
+
+`--event-expiry-duration` is how long raw events are kept, in days (3-365, default 30).
 
 Supported strategies: `SEMANTIC`, `SUMMARIZATION`, `USER_PREFERENCE`, `EPISODIC`.
 

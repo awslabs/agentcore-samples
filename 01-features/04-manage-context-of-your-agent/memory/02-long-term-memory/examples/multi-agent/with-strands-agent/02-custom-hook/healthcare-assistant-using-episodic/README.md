@@ -279,17 +279,22 @@ aws healthlake delete-fhir-datastore --datastore-id "<your-datastore-id>" --regi
 Add episodic memory to a multi-agent runtime project with the CLI:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
-agentcore create --name healthcareassistant --model-provider bedrock
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+agentcore create --name healthcareassistant --template agent-python-strands
+cd healthcareassistant
 
-# Add episodic memory for cross-session patient interaction tracking
-agentcore add memory --name healthcarememory --strategies EPISODIC --expiry 90
+# Add episodic memory for cross-session patient interaction tracking (events kept 90 days)
+agentcore add memory --name healthcarememory --strategies EPISODIC --event-expiry-duration 90
 agentcore deploy
 ```
+
+The `agent-python-strands` template also declares its own memory (`agentMemory`), which its code reads from `MEMORY_AGENTMEMORY_ID`. The Runtime receives each project memory's ID as `MEMORY_<NAME>_ID`, so point your agent code at `MEMORY_HEALTHCAREMEMORY_ID` to use the memory added here.
+
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
 
 Memory branching (per-agent isolation) is configured programmatically via the boto3 SDK as shown in this tutorial.
 
