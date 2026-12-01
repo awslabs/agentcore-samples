@@ -77,8 +77,17 @@ The sample uses general-purpose mode because ACM doesn't issue certificates from
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) 2.27 or later
 - [AWS CDK CLI](https://docs.aws.amazon.com/cdk/v2/guide/getting-started.html) 2.1148.1 or later. The sample pins `aws-cdk-lib` 2.277.0, and earlier CLI versions fail with `Cloud assembly schema version mismatch`.
 - [uv](https://docs.astral.sh/uv/) and Python 3.12 or later
-- Node.js 20 or later
-- [AgentCore CLI](https://github.com/aws/agentcore-cli) 0.30.0 (`npm install -g @aws/agentcore@0.30.0`)
+- Node.js 20.12 or later
+- [AgentCore CLI](https://github.com/aws/agentcore-cli) 1.3.0 or later 1.x, installed globally:
+
+  ```bash
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+  ```
+
 - boto3 and botocore 1.44.2 or later, which add `certificateConfigurations`. `uv sync` installs them.
 - IAM permissions to create the resources listed in [Resources](#resources), plus:
   - `secretsmanager:GetSecretValue` on the CA certificate secret
@@ -132,15 +141,15 @@ The sample creates an AWS Private CA in general-purpose mode, which has a monthl
 
 - `certificateConfigurations` takes one entry, either `s3` or `secretsManager`. The secret is a plaintext PEM string with CA certificates and no private key.
 - An `UpdateOauth2CredentialProvider` call without `certificateConfigurations` removes the CA. `setup_agentcore.py` includes it when it updates the provider.
-- `agentcore.json` declares the credential provider without a `discoveryUrl`, so `agentcore deploy` doesn't update the provider.
+- `agentcore.json` declares no credentials, so `agentcore deploy` never creates or updates the provider (a CLI-managed provider would get a project-scoped name, and every deploy would rewrite it from `agentcore/.env.local`). `agentcore/cdk/lib/cdk-stack.ts` calls `grantCredentialAccess()` on the runtime instead, which gives its execution role the same AgentCore Identity permissions a declared credential would.
 - `setup_agentcore.py` adds your gateway URL to `agent/private-idp-keycloak-agent/agentcore/agentcore.json`, so git shows the file as modified while the sample is deployed. Don't commit that change. `cleanup_sample.sh` removes it.
-- `agent/private-idp-keycloak-agent/agentcore/cdk/` is the AgentCore CLI's standard CDK project. It includes code for resource types that this sample doesn't use, such as Payments. That code only runs for resources defined in `agentcore.json`.
+- `agent/private-idp-keycloak-agent/` is an AgentCore CLI v1 project (`agentcore.json` schema version 2) with the CLI's standard CDK app plus that one grant. Its `.gitignore` keeps `agentcore/aws-targets.json` and `agentcore/.cli/` (deployed state, with your account ID and ARNs) out of Git.
 
 ## Usage
 
 ```bash
 cd agent/private-idp-keycloak-agent
-agentcore invoke --prompt "test"
+agentcore invoke --runtime KeycloakAgent --payload '{"prompt": "test"}'
 ```
 
 ### Sample prompts
