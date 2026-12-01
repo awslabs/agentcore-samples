@@ -37,7 +37,7 @@ set -euo pipefail
 REGION="${AWS_REGION:-us-east-1}"
 RUN_ID="${RUN_ID:-$(uuidgen | tr -d '-' | tr '[:upper:]' '[:lower:]' | cut -c1-6)}"
 PROJECT_NAME="${PROJECT_NAME:-litellm${RUN_ID}}"        # <=23 chars, alphanumeric, starts with a letter
-HARNESS_NAME="${HARNESS_NAME:-litellm_${RUN_ID}}"       # <=48 chars, starts with a letter
+HARNESS_NAME="${HARNESS_NAME:-litellm_${RUN_ID}}"       # starts with a letter; <project>_default_<harness> must be <=40 chars
 CRED_NAME="${CRED_NAME:-mantlekey${RUN_ID}}"            # token-vault credential provider name
 
 # LiteLLM routing: GPT-5.4 over the Mantle Responses API.
@@ -166,7 +166,10 @@ EOF
   # The CLI's generated .gitignore re-includes agentcore/.cli/deployed-state.json
   # (account ID, ARNs) and does not ignore agentcore/aws-targets.json (account ID).
   # Drop the negation and ignore the targets file so neither is ever committed.
+  [[ -f .gitignore ]] || { echo "ERROR: agentcore create did not write .gitignore in $(pwd)"; exit 1; }
   sed -i.bak '/^!agentcore\/\.cli\/deployed-state\.json$/d' .gitignore && rm -f .gitignore.bak
+  ! grep -qxF '!agentcore/.cli/deployed-state.json' .gitignore \
+    || { echo "ERROR: could not remove the deployed-state.json re-include from .gitignore"; exit 1; }
   printf '\n# Account-specific deployment targets\nagentcore/aws-targets.json\n' >> .gitignore
 
   # The Bedrock API key the LiteLLM config uses to call Mantle. `add credentials
@@ -198,6 +201,16 @@ EOF
   # zero tools. Read it as "allow no tools." It is specific to the LiteLLM Responses
   # path (the bedrock-provider Responses path in 11-mantle/gpt5 does not need it);
   # remove it once the runtime is fixed.
+  # These values are written unquoted into YAML, so reject anything that could
+  # change its structure (": ", " #", quotes, newlines) or is not the expected shape.
+  [[ "$HARNESS_NAME" =~ ^[A-Za-z][A-Za-z0-9_]*$ ]] \
+    || { echo "ERROR: HARNESS_NAME must be a letter followed by letters, digits, or underscores"; exit 1; }
+  [[ "$CRED_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] \
+    || { echo "ERROR: CRED_NAME must contain only letters, digits, '_', or '-'"; exit 1; }
+  [[ "$MODEL_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._/:-]*$ && "$MODEL_ID" != *": "* ]] \
+    || { echo "ERROR: MODEL_ID contains characters that are not valid in a model id"; exit 1; }
+  [[ "$API_BASE" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$ ]] \
+    || { echo "ERROR: API_BASE must be an https:// URL without spaces, quotes, or '#'"; exit 1; }
   cat > "app/${HARNESS_NAME}/harness.yaml" <<EOF
 # Harness configuration: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness.html
 # The system prompt is in system-prompt.md next to this file.

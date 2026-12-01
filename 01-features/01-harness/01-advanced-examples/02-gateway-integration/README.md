@@ -133,6 +133,8 @@ agentcore add harness --name mygwagent \
   --tools '[{"name":"gateway","type":"agentcore_gateway","config":{"agentCoreGateway":{"gatewayArn":"'"$GATEWAY_ARN"'"}}}]'
 ```
 
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
 The tool entry is written to `app/mygwagent/harness.yaml` under `tools`. After setup:
 
 ```bash

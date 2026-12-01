@@ -82,6 +82,8 @@ agentcore add harness --name mylimitedagent \
 agentcore deploy
 ```
 
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
 The CLI sets these limits as harness defaults (`maxIterations`, `timeoutSeconds`, and `maxTokens` in `app/mylimitedagent/harness.yaml`). `agentcore invoke` has no per-invocation limit flags, so use the boto3 SDK (this tutorial) to override the limits on a single invocation.
 
 ## Clean Up

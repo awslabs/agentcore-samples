@@ -67,6 +67,8 @@ agentcore add memory --name ResearchMemory --strategies SEMANTIC
 agentcore deploy
 ```
 
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
 `agentcore add harness` writes `app/myresearchagent/harness.yaml` (the harness configuration) and `app/myresearchagent/system-prompt.md` (its instructions). Edit either file and run `agentcore deploy` to apply the change. To remove everything the project deployed, run `agentcore remove all` and then `agentcore deploy`. This deletes the project's stack and every resource in it, so run it only in a project you no longer need.
 
 The tutorials in this folder use **boto3 directly** for full visibility into every API call and parameter — the CLI abstracts these details away. Both approaches produce the same result.

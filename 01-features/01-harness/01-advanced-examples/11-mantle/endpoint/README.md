@@ -100,7 +100,7 @@ The scaffold step, showing `apiFormat` `responses` and the model block written i
 (the recording was made with an earlier CLI version, so its command flags and file name differ from
 the current `demo.sh`):
 
-![demo.sh adding a harness with --api-format responses](images/01-deploy.gif)
+![demo.sh adding a harness that uses the Mantle Responses API format](images/01-deploy.gif)
 
 > **Account safety:** the account ID is detected at runtime (used only for a git-ignored
 > `aws-targets.json`) and masked as `<ACCOUNT>`; your username/home path is masked as `<USER>`. A

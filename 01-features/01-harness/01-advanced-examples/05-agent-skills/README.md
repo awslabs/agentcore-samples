@@ -139,6 +139,8 @@ agentcore invoke --harness myskillsagent \
   --prompt "Create a 5-day Amsterdam trip budget spreadsheet with EUR/USD columns and formulas."
 ```
 
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
 Skills installation (`npx skills add`) happens programmatically via `invoke_agent_runtime_command` as shown in this tutorial.
 
 ## Clean Up

@@ -158,6 +158,8 @@ agentcore add credentials oauth --name myoauthprovider \
   --client-secret -
 ```
 
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
 After the first deploy, the provider's ARN is recorded in `agentcore/.cli/deployed-state.json`. Reference it from a tool in `app/myauthagent/harness.yaml` (for example a gateway tool's `outboundAuth.oauth.providerArn`) and deploy again. To deploy:
 
 ```bash

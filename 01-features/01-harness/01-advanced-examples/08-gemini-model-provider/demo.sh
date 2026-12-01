@@ -83,11 +83,14 @@ pause
 note "1) Create an empty project (no code-based agent)"
 WORKDIR="$(mktemp -d)"; cd "$WORKDIR"
 run "agentcore create --name ${PROJECT}"
-cd "${PROJECT}"
+cd "${PROJECT}" || exit 1
 # The CLI's generated .gitignore re-includes agentcore/.cli/deployed-state.json
 # (account ID, ARNs) and does not ignore agentcore/aws-targets.json (account ID).
 # Drop the negation and ignore the targets file so neither is ever committed.
+[[ -f .gitignore ]] || { echo "ERROR: agentcore create did not write .gitignore in $(pwd)"; exit 1; }
 sed -i.bak '/^!agentcore\/\.cli\/deployed-state\.json$/d' .gitignore && rm -f .gitignore.bak
+! grep -qxF '!agentcore/.cli/deployed-state.json' .gitignore \
+  || { echo "ERROR: could not remove the deployed-state.json re-include from .gitignore"; exit 1; }
 printf '\n# Account-specific deployment targets\nagentcore/aws-targets.json\n' >> .gitignore
 pause
 

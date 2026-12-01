@@ -113,6 +113,8 @@ agentcore add harness --name myresearchagent
 agentcore deploy
 ```
 
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
 The harness configuration lives in `app/myresearchagent/harness.yaml` and its instructions in `app/myresearchagent/system-prompt.md`. Edit them and run `agentcore deploy` again to apply changes.
 
 Invoke the harness:

@@ -133,6 +133,8 @@ agentcore invoke --harness coordinator \
   --prompt "Perform a full research report on how data shapes innovations in the tech industry."
 ```
 
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
 This tutorial sets the truncation strategy and the coordinator system prompt programmatically with `create_harness`. In the CLI project, set them in `app/coordinator/harness.yaml` (`truncation`) and `app/coordinator/system-prompt.md`, then run `agentcore deploy` again.
 
 ## Clean Up

@@ -98,6 +98,8 @@ agentcore add harness --name containeragent \
   --container-uri public.ecr.aws/docker/library/node:slim
 ```
 
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
 `--container-uri` writes `environmentArtifact.containerConfiguration.containerUri` to `app/containeragent/harness.yaml`. Use `--dockerfile <path>` instead to build the image from a local Dockerfile. After configuring:
 
 ```bash

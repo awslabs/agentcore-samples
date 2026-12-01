@@ -49,6 +49,8 @@ agentcore create --name geminiharness
 cd geminiharness
 ```
 
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
 `create` without `--template` gives you an empty project with no code-based agent,
 just the structure a harness needs. (Don't pass `--skip-install`: the CDK
 toolchain must be installed or `deploy` fails its TypeScript build.)

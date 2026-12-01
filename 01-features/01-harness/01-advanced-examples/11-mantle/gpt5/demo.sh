@@ -28,7 +28,7 @@ set -euo pipefail
 REGION="${AWS_REGION:-us-east-1}"
 RUN_ID="${RUN_ID:-$(uuidgen | tr -d '-' | tr '[:upper:]' '[:lower:]' | cut -c1-6)}"
 PROJECT_NAME="${PROJECT_NAME:-gpt54${RUN_ID}}"       # <=23 chars, alphanumeric, starts with a letter
-HARNESS_NAME="${HARNESS_NAME:-gpt54_${RUN_ID}}"      # <=48 chars, starts with a letter
+HARNESS_NAME="${HARNESS_NAME:-gpt54_${RUN_ID}}"      # starts with a letter; <project>_default_<harness> must be <=40 chars
 # Mantle: a Bedrock-hosted OpenAI model + the OpenAI-compatible Responses API.
 # GPT-5.4 supports the Responses API only (not Converse / Chat Completions), so
 # apiFormat MUST be "responses" here.
@@ -115,7 +115,7 @@ scaffold() {
   step "Step 1: Scaffold project and add a GPT-5.4 Mantle harness"
   rm -rf "$WORKDIR"; mkdir -p "$WORKDIR"; cd "$WORKDIR"
 
-  run agentcore create --name "$PROJECT_NAME"
+  run agentcore create --name "$PROJECT_NAME" --skip-git
 
   say "Generating agentcore/aws-targets.json (account detected at runtime, not committed):"
   cat > "$PROJECT_NAME/agentcore/aws-targets.json" <<EOF
@@ -130,7 +130,10 @@ EOF
   # The CLI's generated .gitignore re-includes agentcore/.cli/deployed-state.json
   # (account ID, ARNs) and does not ignore agentcore/aws-targets.json (account ID).
   # Drop the negation and ignore the targets file so neither is ever committed.
+  [[ -f .gitignore ]] || { echo "ERROR: agentcore create did not write .gitignore in $(pwd)"; exit 1; }
   sed -i.bak '/^!agentcore\/\.cli\/deployed-state\.json$/d' .gitignore && rm -f .gitignore.bak
+  ! grep -qxF '!agentcore/.cli/deployed-state.json' .gitignore \
+    || { echo "ERROR: could not remove the deployed-state.json re-include from .gitignore"; exit 1; }
   printf '\n# Account-specific deployment targets\nagentcore/aws-targets.json\n' >> .gitignore
   # apiFormat responses in --model routes a bedrock-provider model through the
   # bedrock-mantle (OpenAI-compatible) endpoint. GPT-5.4 supports the Responses

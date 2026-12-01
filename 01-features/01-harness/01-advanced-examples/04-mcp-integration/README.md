@@ -149,21 +149,26 @@ tools=[
 Configure MCP tools for a harness via the CLI:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
-agentcore create --name myresearchagent --model-provider bedrock
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+agentcore create --name myresearchagent
+cd myresearchagent
+agentcore add harness --name myresearchagent \
+  --tools '[{"name":"exa","type":"remote_mcp","config":{"remoteMcp":{"url":"https://mcp.exa.ai/mcp"}}}]'
 ```
 
-The interactive wizard lets you add remote MCP servers under **Advanced Settings → Tools**. After configuring:
+The MCP server is written to `app/myresearchagent/harness.yaml` under `tools`. `agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
+After configuring:
 
 ```bash
 agentcore deploy
 agentcore invoke --harness myresearchagent \
   --session-id "$(uuidgen)" \
-  "Search for the latest developments in quantum computing in 2024."
+  --prompt "Search for the latest developments in quantum computing in 2024."
 ```
 
 ## Clean Up
