@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Heurist Finance Agent — AgentCore Runtime entry point.
 
@@ -107,6 +106,36 @@ HEURIST_AGENT_IDS: tuple[str, ...] = (
     tuple(a.strip() for a in _raw_agent_ids.split(",") if a.strip()) if _raw_agent_ids else DEFAULT_HEURIST_AGENT_IDS
 )
 
+
+# Payment context this entrypoint reads from the payload. It must come from the app
+# backend as structured top-level fields; prompt text never supplies or overrides it.
+_PAYMENT_CONTEXT_KEYS = frozenset({"payment_manager_arn", "user_id", "payment_session_id", "payment_instrument_id"})
+
+
+def _resolve_payload(payload: object) -> dict[str, Any]:
+    """Return the structured request payload.
+
+    AgentCore CLI v1 (`agentcore invoke --payload`) and boto3 `invoke_agent_runtime` send the
+    JSON body as is. AgentCore CLI v0's positional invoke wrapped it as {"prompt": "<json>"}.
+    That legacy wrapper is unwrapped only when "prompt" is the payload's sole key and decodes
+    to a JSON object carrying payment context. Every other payload is returned unchanged, so a
+    JSON-shaped prompt in a normal request stays plain prompt text and never replaces or
+    overrides the caller's structured payment context.
+    """
+    if not isinstance(payload, dict):
+        return {}
+    raw_prompt = payload.get("prompt")
+    if set(payload) != {"prompt"} or not isinstance(raw_prompt, str):
+        return payload
+    try:
+        inner = json.loads(raw_prompt)
+    except ValueError:  # json.JSONDecodeError is a ValueError
+        return payload
+    if isinstance(inner, dict) and _PAYMENT_CONTEXT_KEYS & inner.keys():
+        return inner
+    return payload
+
+
 # ---------------------------------------------------------------------------
 # Lazy-initialized heavy dependencies.
 #
@@ -137,9 +166,9 @@ def _ensure_initialized() -> None:
             return
 
         import boto3
+        from catalog import format_catalog_for_prompt, get_tools_for_agents
         from strands_tools import http_request
         from strands_tools.code_interpreter import AgentCoreCodeInterpreter
-        from catalog import format_catalog_for_prompt, get_tools_for_agents
 
         _http_request_tool = http_request
         _CI_CLIENT = AgentCoreCodeInterpreter(region=REGION, session_name="runtime-init")
@@ -149,7 +178,11 @@ def _ensure_initialized() -> None:
             _heurist_tools = get_tools_for_agents(HEURIST_AGENT_IDS, refresh=False)
             _catalog_ref = format_catalog_for_prompt(_heurist_tools)
             logger.info("Loaded %d Heurist tools from catalog cache.", len(_heurist_tools))
-        except Exception as e:
+        # No cache file makes get_live_catalog fetch the live catalog, which calls get_config();
+        # on the Runtime that raises RuntimeError because the payment values arrive in the
+        # payload, not env vars. Also: OSError (FileNotFoundError, requests errors), ValueError
+        # (bad JSON or size check), KeyError/TypeError/AttributeError (unexpected catalog shape).
+        except (RuntimeError, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             logger.warning("Could not load Heurist catalog: %s", e)
             _catalog_ref = "(catalog unavailable — sync_registry was not run before image build)"
 
@@ -198,7 +231,9 @@ def _extract_ci_text(tool_result: dict) -> str:
     try:
         parsed = ast.literal_eval(text_blob)
         return parsed[0]["text"]
-    except Exception:
+    # Not a Python-literal list of {"text": ...} blocks: return the raw text instead.
+    # literal_eval raises RecursionError/MemoryError on deeply nested or very long input.
+    except (ValueError, SyntaxError, TypeError, KeyError, IndexError, RecursionError, MemoryError):
         return text_blob
 
 
@@ -282,7 +317,10 @@ print(json.dumps({{
 
     try:
         payload = json.loads(_extract_ci_text(ci_result))
-    except Exception as exc:
+    # ValueError covers json.JSONDecodeError and _extract_ci_text's empty-output errors;
+    # TypeError/AttributeError/KeyError cover a Code Interpreter result with an unexpected
+    # shape (e.g. a dict-valued "content", where content[0] raises KeyError).
+    except (ValueError, TypeError, AttributeError, KeyError) as exc:
         return {"error": f"Could not parse CI export output: {exc}"}
 
     if "b64" not in payload:
@@ -507,16 +545,7 @@ def handle_request(payload: dict, context=None) -> dict:
     from strands import Agent
     from strands.models import BedrockModel
 
-    # Unwrap the agentcore invoke double-wrapping:
-    # `agentcore invoke '{"key": "val"}'` → payload = {"prompt": '{"key":"val"}'}
-    raw_prompt = payload.get("prompt", "")
-    if isinstance(raw_prompt, str) and raw_prompt.strip().startswith("{"):
-        try:
-            inner = json.loads(raw_prompt)
-            if isinstance(inner, dict) and "payment_manager_arn" in inner:
-                payload = inner
-        except json.JSONDecodeError:
-            pass
+    payload = _resolve_payload(payload)
 
     prompt = payload.get("prompt", "").strip()
     payment_manager_arn = payload.get("payment_manager_arn", "").strip()

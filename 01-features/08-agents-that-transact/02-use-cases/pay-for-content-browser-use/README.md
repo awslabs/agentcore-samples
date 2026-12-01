@@ -116,7 +116,8 @@ OBSERVABILITY  (automatic)
 CLEANUP
 ─────────────────────────────────────────────────────────────────────────────────
 
-  agentcore remove all -y       — tears down runtime, ECR, log groups
+  agentcore remove all          — empties the payforcontent/ project, then
+  agentcore deploy --yes          tears down runtime, ECR, log groups
   Session expiry                — agent can no longer spend after expiry
 ```
 
@@ -154,10 +155,10 @@ CLEANUP
 ## Prerequisites
 
 - Python 3.10+
-- Node.js 20+ (for AgentCore CLI and content-provider CDK)
+- Node.js 20.12+ (for AgentCore CLI and content-provider CDK)
 - AWS CLI v2 configured with credentials
 - AWS CDK v2 installed
-- AgentCore CLI installed: `npm install -g @aws/agentcore@0.30.0`
+- AgentCore CLI 1.3.0 or later installed: `npm install -g @aws/agentcore@^1.3.0`
   > No local Docker required. Step 5 builds via CodeBuild in AWS.
 - Coinbase CDP account — `CDP_API_KEY_NAME`, `CDP_API_KEY_PRIVATE_KEY`, `CDP_WALLET_SECRET`
   from [portal.cdp.coinbase.com](https://portal.cdp.coinbase.com)
@@ -192,19 +193,19 @@ python pay_for_content_browser.py
 ## CLI Commands (runtime Deployment)
 
 ```bash
-# Install AgentCore CLI
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+# Install AgentCore CLI (1.3.0 or later)
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 
 # Deploy the agent (handled by pay_for_content_browser.py Step 5 — or run manually)
 cd payforcontent
-agentcore deploy -y
+agentcore deploy
 
-# Invoke the deployed agent directly
-agentcore invoke '{
+# Invoke the deployed agent directly (--payload is the raw request body)
+agentcore invoke --runtime PayForContentBrowserAgent --payload '{
   "prompt": "Retrieve the premium article from <PAYWALL_URL>. Pay for it using x402.",
   "paywall_url": "<PAYWALL_URL>",
   "payment_manager_arn": "<MANAGER_ARN>",
@@ -214,13 +215,15 @@ agentcore invoke '{
 }'
 
 # View observability traces
-agentcore traces list --limit 20
+agentcore traces runtime list --name PayForContentBrowserAgent --limit 20
 
 # View runtime logs
-agentcore logs
+agentcore logs runtime --name PayForContentBrowserAgent
 
-# Clean up runtime deployment
-agentcore remove all -y
+# Clean up runtime deployment: empty the project (asks for confirmation), then
+# deploy it, which deletes the project's stack and every resource in it
+agentcore remove all
+agentcore deploy --yes
 ```
 
 ## observability
@@ -285,7 +288,7 @@ Tear down in this order:
 
 ```bash
 # 1. Remove runtime deployment (AgentRuntime, ECR repo, CodeBuild project, CloudWatch logs)
-cd payforcontent && agentcore remove all -y
+cd payforcontent && agentcore remove all && agentcore deploy --yes && cd ..
 
 # 2. Remove content provider CDK stack
 cd content-provider/cdk && npx cdk destroy

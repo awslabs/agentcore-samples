@@ -2,7 +2,8 @@
 """Fetch the live Heurist catalog and refresh the local cache.
 
 Run this on the host machine (NOT inside the container) before each
-`agentcore deploy` so the catalog cache bundled into the image is fresh.
+`agentcore deploy` (AgentCore CLI 1.3.0+) so the catalog cache bundled into the
+image is fresh.
 
 Usage (from pay-for-data/):
     python agent/sync_registry.py
@@ -16,8 +17,8 @@ from pathlib import Path
 # Make sibling modules importable when running as a script
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from catalog import fetch_live_catalog, get_tools_for_agents  # noqa: E402
-from config import LIVE_CATALOG_CACHE_PATH, get_config  # noqa: E402
+from catalog import fetch_live_catalog, get_tools_for_agents
+from config import LIVE_CATALOG_CACHE_PATH, get_config
 
 
 def main() -> None:

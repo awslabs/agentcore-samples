@@ -407,31 +407,32 @@ print("\n" + "=" * 60)
 print("Deployment to AgentCore Runtime (optional)")
 print("=" * 60)
 print("""
-# Install AgentCore CLI
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \\
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\\.' \\
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+# Install AgentCore CLI (1.3.0 or later)
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \\
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \\
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 
-# Create project
-agentcore create --name PaymentOrchestrator --defaults
+# Create project (Runtime "agent"), wire in the entrypoint, add its dependencies,
+# and set PAYMENT_MANAGER_ARN / AWS_REGION in envVars -- see README.md Step 3
+agentcore create --name PaymentOrchestrator --template agent-python-minimal
+cd PaymentOrchestrator
+cp ../payment_orchestrator.py app/agent/main.py
 
 # Deploy
-cd PaymentOrchestrator
-agentcore deploy -y
+agentcore deploy
 
-# Add online evaluation
+# Add online evaluation (enabled on deploy by default)
 agentcore add online-eval \\
   --name PaymentMonitor \\
-  --runtime PaymentOrchestrator \\
-  --evaluator Builtin.GoalSuccessRate Builtin.ToolSelectionAccuracy Builtin.Helpfulness \\
-  --sampling-rate 100 \\
-  --enable-on-create
-agentcore deploy -y
+  --agent agent \\
+  --evaluators Builtin.GoalSuccessRate Builtin.ToolSelectionAccuracy Builtin.Helpfulness \\
+  --sampling-rate 100
+agentcore deploy
 
-# Invoke
-agentcore invoke '{"prompt": "Search Bazaar and call found endpoints...", \\
+# Invoke (--payload is the raw request body)
+agentcore invoke --runtime agent --payload '{"prompt": "Search Bazaar and call found endpoints...", \\
   "user_id": "test-user-001", \\
   "research_session_id": "<SESSION_A>", "research_instrument_id": "<COINBASE_INSTRUMENT>", \\
   "discovery_session_id": "<SESSION_B>", "discovery_instrument_id": "<PRIVY_INSTRUMENT>"}'
