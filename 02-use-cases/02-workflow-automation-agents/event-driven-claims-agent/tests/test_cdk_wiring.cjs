@@ -62,6 +62,11 @@ for (const [,target] of ofType('AWS::BedrockAgentCore::GatewayTarget')) {
 }
 const boundary = ofType('AWS::IAM::ManagedPolicy').find(([id]) => id.startsWith('ClaimsRuntimeBoundary'));
 assert.ok(boundary);
+const oauth = boundary[1].Properties.PolicyDocument.Statement.find(s => s.Action === 'bedrock-agentcore:GetResourceOauth2Token');
+assert.ok(oauth);
+assert.equal(oauth.Resource.length, 4);
+assert.match(JSON.stringify(oauth.Resource), /workload-identity-directory\/default\/workload-identity\/\*/);
+assert.match(JSON.stringify(oauth.Resource), /token-vault\/default/);
 const bounded = JSON.stringify(boundary[1]);
 assert.doesNotMatch(bounded, /ConfigurationBundle|GetResourceApiKey|foundation-model\/\*|logs:PutResourcePolicy/);
 assert.match(bounded, /global.anthropic.claude-sonnet-4-6/);

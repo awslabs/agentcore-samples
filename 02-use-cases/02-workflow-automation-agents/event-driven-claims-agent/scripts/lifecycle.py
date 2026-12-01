@@ -346,6 +346,7 @@ def deploy(root, state, clients, cli):
 
 def verify_residue(state, clients):
     """Check exact service-managed IDs that can outlive CFN DELETE_COMPLETE."""
+    pending = []
     for resource in state.get("resources", []):
         physical = resource.get("PhysicalResourceId")
         if not physical:
@@ -353,7 +354,9 @@ def verify_residue(state, clients):
         if resource["ResourceType"] == "AWS::KMS::Key":
             key = absent(clients("kms").describe_key, KeyId=physical, missing=("NotFoundException",))
             if key is not None:
-                raise ValueError("KMS key still exists (possibly PendingDeletion); ledger retained")
+                if key.get("KeyMetadata", {}).get("KeyState") != "PendingDeletion":
+                    raise ValueError("KMS key still exists and is not pending deletion; ledger retained")
+                pending.append(physical)
         if resource["ResourceType"] == "AWS::Logs::LogGroup":
             groups = clients("logs").describe_log_groups(logGroupNamePrefix=physical).get("logGroups", [])
             if any(group["logGroupName"] == physical for group in groups):
@@ -361,9 +364,26 @@ def verify_residue(state, clients):
     for arn in state.get("workload_identity_arns", []):
         if absent(clients("bedrock-agentcore-control").get_workload_identity, name=arn.split("/")[-1]) is not None:
             raise ValueError("Service-managed workload identity remains; exact-ID review required")
+    return pending
+
+
+def finish_cleanup(root, state, clients):
+    pending = verify_residue(state, clients)
+    secret = absent(clients("secretsmanager").describe_secret, SecretId=state["secret_arn"])
+    if secret is not None:
+        if not secret.get("DeletedDate"):
+            raise ValueError("Identity secret still exists without a scheduled deletion; ledger retained")
+        pending.append(state["secret_arn"])
+    state["pending_purge"] = pending
+    state["phase"] = "pending-purge" if pending else "deleted"
+    save(root, state)
+    if pending:
+        print("Owned resources scheduled for service purge; exact IDs retained in the ledger.")
 
 
 def cleanup(root, state, clients):
+    if state["phase"] == "pending-purge":
+        return finish_cleanup(root, state, clients)
     # No name-based recovery on uncertainty: a timed-out create can have succeeded.
     if state["phase"] not in ("deployed", "auth-ready", "deleting-stack", "deleting-auth"):
         raise ValueError("Partial setup/deploy requires exact-ID journal recovery; no sweep permitted")
@@ -437,13 +457,7 @@ def cleanup(root, state, clients):
         cognito.delete_user_pool(UserPoolId=state["pool_id"])
     if absent(cognito.describe_user_pool, UserPoolId=state["pool_id"]) is not None:
         raise ValueError("Pool deletion not yet verified; retry cleanup")
-    # Identity may retain its secret. Do not delete it by guessed ARN or claim it gone.
-    secret = absent(clients("secretsmanager").describe_secret, SecretId=state["secret_arn"])
-    if secret is not None:
-        raise ValueError("Identity secret still exists (including scheduled deletion); exact-ID follow-up required")
-    verify_residue(state, clients)
-    state["phase"] = "deleted"
-    save(root, state)  # Never erase evidence or deployment identity, even on success.
+    finish_cleanup(root, state, clients)
 
 
 def main():

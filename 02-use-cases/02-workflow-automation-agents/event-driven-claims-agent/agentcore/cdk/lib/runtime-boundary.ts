@@ -42,7 +42,11 @@ export function boundRuntime(stack: Stack, application: AgentCoreApplication, pr
         // Service-generated workload ID is unavailable before the role exists.
         `${base}:workload-identity-directory/default/workload-identity/*`,
       ]),
-      allow(['bedrock-agentcore:GetResourceOauth2Token'], [`${base}:token-vault/default`, providerArn]),
+      allow(['bedrock-agentcore:GetResourceOauth2Token'], [
+        `${base}:token-vault/default`, providerArn,
+        `${base}:workload-identity-directory/default`,
+        `${base}:workload-identity-directory/default/workload-identity/*`,
+      ]),
       allow(['secretsmanager:GetSecretValue'], [secretArn]),
       allow(['bedrock-agentcore:GetEvent', 'bedrock-agentcore:GetMemory', 'bedrock-agentcore:GetMemoryRecord',
         'bedrock-agentcore:ListActors', 'bedrock-agentcore:ListEvents', 'bedrock-agentcore:ListSessions',

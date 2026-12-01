@@ -313,11 +313,31 @@ class FreshTests(unittest.TestCase):
         self.assertTrue((self.root / "agentcore/aws-targets.json").exists())
         self.assertTrue((self.root / ".claims-v1.json").exists())
 
-    def test_scheduled_key_or_identity_is_not_cleaned_up(self):
+    def test_pending_purge_can_be_rechecked_without_deleting_resources(self):
+        state = self.configure()
+        secret_arn = "arn:aws:secretsmanager:us-west-2:111122223333:secret:owned-abcdef"
+        state.update(phase="pending-purge", secret_arn=secret_arn, resources=[])
+        clients = MagicMock()
+        clients.return_value.describe_secret.return_value = {"DeletedDate": "scheduled"}
+        lifecycle.cleanup(self.root, state, clients)
+        self.assertEqual(state["pending_purge"], [secret_arn])
+        self.assertEqual(state["phase"], "pending-purge")
+        clients.return_value.describe_secret.return_value = {}
+        with self.assertRaisesRegex(ValueError, "without a scheduled deletion"):
+            lifecycle.cleanup(self.root, state, clients)
+        clients.return_value.describe_secret.side_effect = missing()
+        lifecycle.cleanup(self.root, state, clients)
+        self.assertEqual(state["phase"], "deleted")
+        clients.return_value.delete_stack.assert_not_called()
+        clients.return_value.delete_oauth2_credential_provider.assert_not_called()
+
+    def test_scheduled_key_active_key_and_remaining_identity_are_distinguished(self):
         state = self.configure()
         state["resources"] = [{"ResourceType": "AWS::KMS::Key", "PhysicalResourceId": "owned-key"}]
         clients = MagicMock()
         clients.return_value.describe_key.return_value = {"KeyMetadata": {"KeyState": "PendingDeletion"}}
+        self.assertEqual(lifecycle.verify_residue(state, clients), ["owned-key"])
+        clients.return_value.describe_key.return_value = {"KeyMetadata": {"KeyState": "Enabled"}}
         with self.assertRaisesRegex(ValueError, "KMS key still exists"):
             lifecycle.verify_residue(state, clients)
         state["resources"] = []

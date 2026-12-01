@@ -86,7 +86,9 @@ export CLAIMS_CLI_HOME=/absolute/path/to/private-claims-cli-home
 mkdir -p "$CLAIMS_CLI_HOME/.agentcore"
 printf '%s\n' '{"disableDependencyManagement":true,"transactionSearch":false,"telemetry":{"enabled":false}}' \
   > "$CLAIMS_CLI_HOME/.agentcore/config.json"
-export AGENTCORE_CLI=/absolute/path/to/pinned-1.2.0/agentcore
+npm install --prefix .tools --no-save --ignore-scripts @aws/agentcore@1.2.0
+export AGENTCORE_CLI="$PWD/.tools/node_modules/.bin/agentcore"
+"$AGENTCORE_CLI" --version  # must print 1.2.0
 ./deploy.sh --allow-cloud
 ```
 
@@ -147,10 +149,11 @@ perform the sample helper's ownership check; use only with the reviewed target.
    `claims`/Gateway/Memory/log-name sweeps are permitted.
 3. After stack deletion, delete only the tagged recorded provider and pool/domain;
    verify provider/pool absence. Auth is not removed ahead of a live stack.
-4. An Identity secret may remain or be scheduled for deletion. The helper reports
-   this as incomplete and preserves state; do not claim absence until verified.
-   Likewise record KMS scheduled deletion and any service-created log/identity
-   residues during the coordinator's final exact-ID audit. CloudFormation deletion
+4. A KMS key in `PendingDeletion` or an Identity secret with a deletion date is
+   scheduled for service purge, not absent. The helper returns success with phase
+   `pending-purge` and records the exact IDs. Rerun cleanup after the retention
+   window to recheck those resources without another delete. An active key,
+   unscheduled secret, remaining log group or workload identity is still an error. CloudFormation deletion
    alone does not prove all asynchronous/service-managed residue is gone.
 5. Keep `.claims-v1.json`, CLI state and logs even after successful cleanup. These
    are evidence, not trash to erase in order to retry a fresh deployment.

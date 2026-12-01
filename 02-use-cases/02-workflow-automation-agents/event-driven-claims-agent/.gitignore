@@ -8,6 +8,7 @@ dist/
 build/
 
 # Node
+/.tools/
 node_modules/
 cdk.out/
 
