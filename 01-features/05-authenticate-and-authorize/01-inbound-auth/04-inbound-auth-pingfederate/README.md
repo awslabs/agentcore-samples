@@ -123,6 +123,7 @@ The `privateEndpoint` attribute on the OAuth2 credential provider tells AgentCor
 
 ```bash
 cd 01-features/05-authenticate-and-authorize/01-inbound-auth/04-inbound-auth-pingfederate
+SAMPLE_DIR="$PWD"   # Cleanup step 3 returns here
 ```
 
 Create a `.env` file:
@@ -390,7 +391,10 @@ Step 3 (`./cleanup_sample.sh`) also deletes this stack if it still exists, so yo
 
 ### 3. Destroy CDK stacks
 
+Steps 1 and 2 run from any directory, but `cleanup_sample.sh` must run from the sample directory, and step 7 of Setup left you in the agent project folder. Go back to the sample directory first:
+
 ```bash
+cd "${SAMPLE_DIR:?not set in this shell; cd to the 04-inbound-auth-pingfederate directory instead}"
 ./cleanup_sample.sh
 ```
 
