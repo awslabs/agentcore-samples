@@ -44,7 +44,7 @@ the [full workshop](DEPLOYMENT.md#step-5-add-temporal-policies-banking-tools).
 
 ## Prerequisites
 
-- Python 3.13, `uv`, and Node.js 24 LTS with npm.
+- Python 3.12 for the local control environment, `uv`, and Node.js 24 LTS with npm. The deployed Runtime uses Python 3.14. The project-private CLI home does not share an existing SSO cache; see the SSO step in [DEPLOYMENT.md](DEPLOYMENT.md).
 - A fresh checkout and a sandbox AWS identity with the permissions needed by
   the [deployment guide](DEPLOYMENT.md#prerequisites), including model access.
 - Unique resource names, an explicit account and region, and a plan for AWS

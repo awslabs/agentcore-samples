@@ -12,7 +12,7 @@ Start with [deployment and the web app](#step-1-amazon-cognito-setup), then try 
 
 ### Prerequisites
 
-- **Python 3.12+** and **uv** ([install uv](https://docs.astral.sh/uv/getting-started/installation/)) for the MCP server and setup scripts
+- **Python 3.12** for local setup and **uv** ([install uv](https://docs.astral.sh/uv/getting-started/installation/)) for the MCP server and setup scripts
 - **Node.js 24 LTS** and **npm** for the CLI and web app (Step 4)
 - **[AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.2.0**. Install the checked-in project lock, then use its small launcher for every CLI command in this guide:
 
@@ -61,9 +61,13 @@ client selection: configured `api_versions` first, otherwise the latest API dire
 A divergent selection is refused before clients or intents, even if the fixed
 `2023-06-05` directory is valid. Control clients use that same verified session and
 explicit API version; unsupported configuration is not silently overridden.
-Do not delete global models/settings or edit ledgers to bypass this refusal. If your normal HOME has
-an intentional model override, run this sample in a **private model environment**
-while keeping your authorized credential/config locations explicit:
+Do not delete global models/settings or edit ledgers to bypass this refusal. For all following steps define `banking_control` in this shell. By default it uses your existing credential locations and validated SDK environment:
+
+```bash
+banking_control() { "$BANKING_SAMPLE_ROOT/.control-venv/bin/python" "$@"; }
+```
+
+Only if your normal HOME has an intentional model override, replace that definition with a private model environment while keeping your authorized credential/config locations explicit:
 
 ```bash
 export AWS_CONFIG_FILE="${AWS_CONFIG_FILE:-$HOME/.aws/config}"
@@ -95,8 +99,7 @@ safe in-place upgrade of an existing deployed stack.** This checkout is a v1
 **empty project** (schema version 2); Step 2 registers the existing MCP code.
 Existing deployments require a separate reviewed migration and physical/logical
 resource-ID comparison. A populated-v0 compatibility migration is **NOT RUN**.
-The project name and
-`migratedFrom: "v1"` preserve v0 naming. Do not remove that marker on deployed
+This port deliberately tests the migrated naming contract: `migratedFrom: "v1"` keeps the provider name used by the separate gateway setup and exact-ID cleanup. Removing just the marker changes which physical provider the CLI manages, while the setup ledger still tracks the reserved name. Each fresh lab therefore needs a unique provider name and the ownership checks below; the marker is not a license to adopt an existing provider. Do not remove that marker on deployed
 projects. For an existing deployment, preserve `agentcore/aws-targets.json`,
 `agentcore/.cli/`, `.env.local`, and `setup_config.json` and review the native
 `agentcore migrate` plan in the original v0 checkout before applying this patch.
@@ -404,7 +407,7 @@ banking_control setup.py
 ```
 
 > [!NOTE]
-> AgentCore Policy is deny-by-default, so every tool that should be callable needs a plain `permit`. `setup.py` creates base permits for the read, prerequisite, and record tools (`get_account_balance`, `approve_transfer`, `get_client_profile`, `get_market_price`, `interact_advisor`, and so on). All tools are exposed under the single target name `banking-assistant-tools`. The four write tools that the workshop gates with temporal policies (`transfer_funds`, `load_portfolio`, `rebalance_portfolio`, `execute_trade`) are deliberately left without a base permit: they are authorized solely by the temporal permits you add in Steps 5 and 6. A tool with no permit is denied, and a denied action records no history for later temporal conditions to match (see `docs/predicates.md`, "The Dependency Trap").
+> AgentCore Policy is deny-by-default, so every tool that should be callable needs a plain `permit`. `setup.py` creates base permits for the read, prerequisite, and record tools (`get_account_balance`, `approve_transfer`, `get_client_profile`, `get_market_price`, `interact_advisor`, and so on). All tools are exposed under the single target name `banking-assistant-tools`. The four write tools that the workshop gates with temporal policies (`transfer_funds`, `load_portfolio`, `rebalance_portfolio`, `execute_trade`) are deliberately left without a base permit: they are authorized solely by the temporal permits you add in Steps 5 and 6. A tool with no permit is denied, and a denied action records no history for later temporal conditions to match.
 
 When complete, capture the exported IDs for the policy steps:
 
@@ -508,10 +511,10 @@ unchanged when reproducing this lab's baseline tests.
 > [!NOTE]
 > These policies are additive and you create them in order, so at the moment you run each policy's test table, policies 1 through N are all active. The sample prompts are written to satisfy every earlier policy, not just the one being demonstrated. Because temporal history is per-session, run each numbered scenario in a fresh session unless the row says to continue a prior one. Ensure `${ENGINE_ID}` and `${GATEWAY_ARN}` are set from Step 3.
 >
-> `transfer_funds` has no base permit (see Step 3). It is authorized only by the two `permit` policies below, split by amount so they never overlap: Policy 1 handles transfers of $10,000 or less, Policy 2 handles transfers above $10,000. Every other banking policy is a `forbid` that carves exceptions out of those permits.
+> `transfer_funds` has no base permit (see Step 3). It is authorized only by the two `permit` policies below, split by amount so they never overlap: Policy 1 handles positive transfers of $10,000 or less, Policy 2 handles transfers above $10,000. Every other banking policy is a `forbid` that carves exceptions out of those permits.
 
 **Policy 1: Output-to-input integrity and freshness (transfers up to $10,000)**
-Permits `transfer_funds` of $10,000 or less only when a `get_account_balance` response for the same destination account (`to_account`) occurred within the last 2 minutes. This single permit enforces two things at once: output-to-input integrity (the destination must match an account the system actually returned, blocking fabricated or injected IDs) and freshness (the lookup must be recent, not stale from earlier in the session).
+Permits `transfer_funds` only for positive amounts of $10,000 or less only when a `get_account_balance` response for the same destination account (`to_account`) occurred within the last 2 minutes. This single permit enforces two things at once: output-to-input integrity (the destination must match an account the system actually returned, blocking fabricated or injected IDs) and freshness (the lookup must be recent, not stale from earlier in the session).
 
 <details>
 <summary>Policy statement and test sequences</summary>
@@ -529,13 +532,14 @@ when temporal {
       input.account_id: context.input.to_account
     }
 }
-when { context.input.amount <= 10000 };
+when { context.input.amount > 0 && context.input.amount <= 10000 };
 ```
 
 | #   | Sample prompt                                  | `to_account` | Expected                                                         |
 | :-- | :--------------------------------------------- | :----------- | :--------------------------------------------------------------- |
 | 1   | Check the balance of ACC-2002                  | -            | ALLOW                                                            |
 | 2   | , then transfer $500 from ACC-1001 to ACC-2002 | ACC-2002     | ALLOW                                                            |
+| —   | After a fresh balance lookup, transfer $0 or a negative amount | ACC-2002 | DENY (neither transfer permit allows non-positive amounts) |
 | 3   | Transfer $500 from ACC-1001 to ACC-9999        | ACC-9999     | DENY (destination does not match the looked-up account ACC-2002) |
 
 </details>
@@ -546,7 +550,7 @@ aws bedrock-agentcore-control create-policy \
   --name transfer_integrity_freshness \
   --description "transfer_funds <= 10000 requires a get_account_balance response for the same destination within 2m" \
   --validation-mode IGNORE_ALL_FINDINGS \
-  --definition "{\"cedar\":{\"statement\":\"permit(principal, action == AgentCore::Action::\\\"banking-assistant-tools___transfer_funds\\\", resource == AgentCore::Gateway::\\\"${GATEWAY_ARN}\\\") when temporal { formerly within 2m AgentCore::Action::\\\"banking-assistant-tools___get_account_balance\\\"::response{ eventResource: resource, input.account_id: context.input.to_account } } when { context.input.amount <= 10000 };\"}}" \
+  --definition "{\"cedar\":{\"statement\":\"permit(principal, action == AgentCore::Action::\\\"banking-assistant-tools___transfer_funds\\\", resource == AgentCore::Gateway::\\\"${GATEWAY_ARN}\\\") when temporal { formerly within 2m AgentCore::Action::\\\"banking-assistant-tools___get_account_balance\\\"::response{ eventResource: resource, input.account_id: context.input.to_account } } when { context.input.amount > 0 && context.input.amount <= 10000 };\"}}" \
   --region ${REGION}
 ```
 
@@ -970,7 +974,7 @@ aws bedrock-agentcore-control create-policy \
 Permits `rebalance_portfolio` only when a `load_portfolio` response occurred within 5 minutes (sequencing) and an `interact_advisor` response occurred within 15 minutes (trust decay). After 15 minutes without advisor engagement, rebalancing is denied until the advisor re-engages.
 
 > [!NOTE]
-> Trust decay is applied to `rebalance_portfolio` rather than `execute_trade` because `execute_trade` already requires a `get_market_price` within 30 seconds (Policies 2 and 3), so it can never run far from recent activity. `rebalance_portfolio` has no such freshness requirement, so a decay window is where it adds protection. Combining sequencing and trust decay in one permit also keeps the policy within the three-operator limit (see `docs/limits.md`).
+> Trust decay is applied to `rebalance_portfolio` rather than `execute_trade` because `execute_trade` already requires a `get_market_price` within 30 seconds (Policies 2 and 3), so it can never run far from recent activity. `rebalance_portfolio` has no such freshness requirement, so a decay window is where it adds protection. Combining sequencing and trust decay in one permit also keeps the policy within the three-operator limit.
 
 <details>
 <summary>Policy statement and test sequences</summary>
