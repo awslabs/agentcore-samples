@@ -426,15 +426,23 @@ export RUNTIME_ID=$(cut -d/ -f2 .agent_arn)
 > **Note:** The `deploy.py` script under `evaluators/scripts/` creates the Lambda-backed evaluators by calling `bedrock-agentcore-control` directly. To register an existing evaluator Lambda from the CLI instead, use `agentcore eval evaluator code-based create --name <name> --level <SESSION|TRACE|TOOL_CALL> --lambda-arn <lambda-arn>`.
 
 **Create an online evaluation config:**
+
+Pass the evaluation role that `deploy.py` already created (`MarketTrendsEvalExecutionRole`, saved as `evaluationExecutionRoleArn` in `evaluators/scripts/.deploy_output.json`). With that role, [Cleanup Evaluators](#cleanup-evaluators) removes everything this config uses. The role can invoke only the `market-trends-eval-*` Lambdas, so use it with the code-based evaluators that `deploy.py` registers.
+
 ```bash
+export EVAL_ROLE_ARN=$(python3 -c "import json; print(json.load(open('evaluators/scripts/.deploy_output.json'))['evaluationExecutionRoleArn'])")
 agentcore eval online-eval create \
   --name "market_trends_online_code_eval_cli" \
   --agent "$RUNTIME_ID" \
   --evaluators "<evaluator-id>" \
-  --sampling-rate 100   # percentage, 0.01-100
-# Note the online evaluation config ID from the output. (deploy.py already creates
-# `market_trends_online_code_eval`; its IDs are in evaluators/scripts/.deploy_output.json.)
+  --sampling-rate 100 \
+  --role-arn "$EVAL_ROLE_ARN"
+# --sampling-rate is a percentage, 0.01-100. Note the online evaluation config ID from the
+# output. (deploy.py already creates `market_trends_online_code_eval`; its IDs are in
+# evaluators/scripts/.deploy_output.json.)
 ```
+
+> **Note:** If you omit `--role-arn`, CLI 1.3.0 creates an IAM role named `AgentCoreOnlineEval-<config name>` (here `AgentCoreOnlineEval-market_trends_online_code_eval_cli`). It attaches inline policies with hash-based names (`AgentCoreOnlineEvalExecutionPolicy-<hash>`), and `online-eval delete` doesn't remove the role. The policy grants `lambda:InvokeFunction` and `lambda:GetFunction` on **every** Lambda function in the account and Region (`function:*`), plus Bedrock model invocation. That's broader than this sample needs. If you used the auto-created role, delete it as shown at the end of [Cleanup Evaluators](#cleanup-evaluators).
 
 **Run an on-demand evaluation against a specific session:**
 ```bash
@@ -475,7 +483,8 @@ for fn in market-trends-eval-schema-validator market-trends-eval-stock-price-dri
   aws lambda delete-function --function-name $fn --region us-west-2
 done
 
-# Pause and delete the online eval config
+# Pause and delete each online eval config: the one deploy.py created
+# (onlineEvaluationConfigId in .deploy_output.json) and any you created with the CLI
 agentcore eval online-eval pause --id <online-eval-config-id>
 agentcore eval online-eval delete --id <online-eval-config-id>
 
@@ -484,6 +493,15 @@ aws iam delete-role-policy --role-name MarketTrendsEvalExecutionRole --policy-na
 aws iam delete-role --role-name MarketTrendsEvalExecutionRole
 aws iam delete-role-policy --role-name MarketTrendsEvalLambdaRole --policy-name MarketTrendsEvalLambdaPermissions
 aws iam delete-role --role-name MarketTrendsEvalLambdaRole
+
+# Only if you created an online eval config with the CLI and without --role-arn:
+# delete the role the CLI auto-created for it, after deleting the config.
+# Its inline policy names are hashes, so list them first.
+CLI_EVAL_ROLE=AgentCoreOnlineEval-market_trends_online_code_eval_cli
+for p in $(aws iam list-role-policies --role-name "$CLI_EVAL_ROLE" --query 'PolicyNames[]' --output text); do
+  aws iam delete-role-policy --role-name "$CLI_EVAL_ROLE" --policy-name "$p"
+done
+aws iam delete-role --role-name "$CLI_EVAL_ROLE"
 ```
 
 ---
