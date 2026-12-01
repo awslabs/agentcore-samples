@@ -159,7 +159,7 @@ import sys, json
 data = json.load(sys.stdin)
 print(next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'MyAgent').rsplit('/', 1)[-1])
 ")
-agentcore eval batch-evaluation evaluate --name my-batch-eval --agent "$RUNTIME_ID" \
+agentcore eval batch-evaluation evaluate --name my_batch_eval --agent "$RUNTIME_ID" \
   --evaluators Builtin.GoalSuccessRate Builtin.Helpfulness
 agentcore eval recommendation start --help   # system-prompt and tool-description recommendations
 ```

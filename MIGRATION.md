@@ -54,17 +54,34 @@ uv tool uninstall bedrock-agentcore-starter-toolkit # if installed via uv
 
 CLI v1 opens a v0 project in compatibility mode. In this mode, commands that edit or build the project (`add`, `remove`, `remove all`, `export harness`, and `build`) are blocked, and `deploy` runs `npx @aws/agentcore@0 deploy` for you. To use v1 features, migrate the project once.
 
-From the project root (the directory that contains `agentcore/`):
+From the project root (the directory that contains `agentcore/`), commit or stash your changes, then preview the plan:
 
 ```bash
-git status                  # must be clean: commit or stash first
-agentcore migrate --json    # preview: checks the project and prints the plan; changes nothing
-agentcore migrate --yes     # applies the plan
-git diff                    # review, then commit
+git status                  # must be clean
+agentcore migrate --json
+```
+
+`--json` checks the project and prints the plan without applying it. It does write the full plan to `agentcore/.cli/migrate/plan-<timestamp>.md`. A plan that isn't ready lists what to fix and exits with status 1. For a deployed project, check that the plan names the account, Region, target, and stack you expect.
+
+When the plan is what you expect, apply it:
+
+```bash
+agentcore migrate --yes
+```
+
+Review the changes and commit them:
+
+```bash
+git diff
+```
+
+Then deploy with CLI v1:
+
+```bash
 agentcore deploy
 ```
 
-In an interactive terminal, plain `agentcore migrate` prints the plan (also saved under `agentcore/.cli/migrate/`) and asks `Apply these changes? (y/N)`. Answering `y` applies it, so answer `N` or use `--json` when you only want a preview.
+In an interactive terminal, plain `agentcore migrate` prints the plan and asks `Apply these changes? (y/N)`. Answering `y` applies it, so answer `N` or use `--json` when you only want a preview. `--json` together with `--yes` applies the plan.
 
 ### Checks that block a migration
 
@@ -75,7 +92,9 @@ In an interactive terminal, plain `agentcore migrate` prints the plan (also save
 | CDK dependencies | `@aws/agentcore-cdk` in `agentcore/cdk/package.json` is an exact `0.1.0-alpha.N` pin with N of 45 or later (CLI v0.24.2+). A range such as `^0.1.0-alpha.55` or a `file:` reference fails. If the pin is older, run `npx @aws/agentcore@0 deploy` once to update it |
 | CDK app | `agentcore/cdk` is unchanged from what a v0 release generated (formatting aside). Migrating replaces the whole directory, so move or remove custom CDK code first |
 | Supported resources | no capacity providers. Projects that use them stay in compatibility mode |
-| Deployed state | if `agentcore/.cli/deployed-state.json` exists, it is valid v0 deployed state. A missing file means the project was never deployed |
+| Deployed state | if `agentcore/.cli/deployed-state.json` exists, it is valid v0 deployed state. Without this file, the CLI treats the project as undeployed |
+
+The plan picks the stacks to refactor from the targets recorded in `deployed-state.json`. A fresh clone can lack that file even when its stack is live, for example when the file is gitignored. If the project has ever been deployed, recover the matching `deployed-state.json` (from the machine or branch that deployed it) before you migrate. Without it, the migration skips the stack refactor that keeps your existing resources. Before applying, check that the plan names the account, Region, target, and stack you deployed to.
 
 ### What `agentcore migrate` changes
 
@@ -89,9 +108,9 @@ It doesn't touch your agent code, `pyproject.toml`, Dockerfiles, `.env.local`, `
 
 ## Move off the Starter Toolkit
 
-CLI v1 has no Starter Toolkit importer: the v0 `agentcore import --source .bedrock_agentcore.yaml` command was removed. You have two options.
+CLI v1 has no Starter Toolkit importer: the v0 `agentcore import --source .bedrock_agentcore.yaml` command was removed.
 
-**Recommended: recreate the project with CLI v1.** Create a project, move your agent code into `app/<name>/`, and deploy. Your existing resources aren't adopted into the new CloudFormation stack: this creates new resources, so update clients to the new runtime ARN, then delete the old Starter Toolkit resources.
+**Supported path: recreate the project with CLI v1.** Create a project, move your agent code into `app/<name>/`, and deploy. Your existing resources aren't adopted into the new CloudFormation stack: this creates new resources, so update clients to the new runtime ARN, then delete the old Starter Toolkit resources.
 
 ```bash
 agentcore create --name myproject --template agent-python-strands   # or another template; see agentcore create --help
@@ -101,19 +120,40 @@ cd myproject
 agentcore deploy
 ```
 
-**Keep your deployed resources: import with CLI v0, then migrate.** CLI v0.31.2 can still import a Starter Toolkit project into a CloudFormation-managed v0 project. CLI v1 can then migrate that project.
+**Importing with CLI v0 keeps your resources, but the project can't be migrated to v1.** CLI v0.31.2 can still import a Starter Toolkit project into a CloudFormation-managed v0 project. v0 import records each runtime and memory under the ID the Starter Toolkit gave it (for example `my_agent-AbCdEf1234`). `agentcore migrate` keeps a deployed resource only when its ID is `<project>_<name>-<10-character suffix>`, the name v0 itself would have given it. A Starter Toolkit ID never has the project prefix, so the migrate plan isn't ready and `agentcore migrate --yes` refuses to apply it. The plan reports:
+
+```text
+✖ agentcore/agentcore.json runtime my_agent: deployed as 'my_agent-AbCdEf1234', which doesn't match the name 'myproject_my_agent' v0 would have given it, so its name can't be kept safely
+```
+
+An imported project stays a v0 project: CLI v1 opens it in compatibility mode, where `agentcore deploy` runs the v0 deploy for you. To use v1 features, recreate the project as shown above. This behavior comes from the CLI 1.3.0 and 0.31.2 source and an offline migrate plan; it hasn't been verified end to end against a real Starter Toolkit deployment.
+
+To import, use AWS credentials for the account and Region of your Starter Toolkit deployment:
 
 ```bash
 npx --yes @aws/agentcore@0.31.2 create --name myproject --no-agent
 cd myproject
 npx --yes @aws/agentcore@0.31.2 import --source /path/to/your/starter-toolkit-project/.bedrock_agentcore.yaml
-npx --yes @aws/agentcore@0.31.2 deploy
-git add -A && git commit -m "Import Starter Toolkit project (CLI v0)"
-agentcore migrate --json     # preview the plan
-agentcore migrate --yes
 ```
 
-Read the migrate plan before you apply it. The import step needs AWS credentials for the account and Region of your Starter Toolkit deployment.
+Before you stage anything, decide what stays out of git. `agentcore/.cli/deployed-state.json` records your account ID, and the CLI needs it locally. If the project goes to a shared repository (including a sample for this repository), delete the `!.cli/deployed-state.json` line from `agentcore/.gitignore` so the file stays on disk but untracked. `agentcore/aws-targets.json` also records your account ID and Region; leave it out of a sample. Then stage and check the file list before you commit:
+
+```bash
+git add -A
+git diff --cached --name-only
+```
+
+Commit only when the list doesn't include `agentcore/.cli/deployed-state.json` or an `agentcore/aws-targets.json` you don't mean to share:
+
+```bash
+git commit -m "Import Starter Toolkit project (CLI v0)"
+```
+
+Deploy the imported project with CLI v0:
+
+```bash
+npx --yes @aws/agentcore@0.31.2 deploy
+```
 
 ## Contributing a sample to this repository
 
