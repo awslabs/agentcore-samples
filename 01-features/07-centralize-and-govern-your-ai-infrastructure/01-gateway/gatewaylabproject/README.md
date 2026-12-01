@@ -41,10 +41,12 @@ The project starts empty. Each tutorial adds its runtime, gateway, and credentia
 ### Build and deploy
 
 ```bash
-agentcore build     # validate agentcore.json, package runtimes, and synthesize the CDK app (no AWS credentials needed)
+agentcore build     # validate agentcore.json, package runtimes, and synthesize the CDK app
 agentcore deploy    # deploy to the account and region of your AWS credentials
 agentcore status --json
 ```
+
+`agentcore build` needs no AWS credentials while the project declares no credentials. Once a tutorial adds a credential provider (`agentcore add credentials`), `build` only works after the first `agentcore deploy` has created it.
 
 ## Commands
 

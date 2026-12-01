@@ -8,8 +8,8 @@ Attach a pre-existing MCP server to AgentCore gateway using OAuth 2.0 client cre
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) installed
-- Node.js >= 22.7.5
-- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally (requires Node.js 20.12+):
+- Node.js 20.12+
+- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally:
 
   ```bash
   npm install -g @aws/agentcore@^1.3.0
@@ -20,7 +20,7 @@ Attach a pre-existing MCP server to AgentCore gateway using OAuth 2.0 client cre
   ```
 
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured with credentials (`aws configure`)
-- [IAM permissions](https://github.com/aws/agentcore-cli/blob/main/docs/PERMISSIONS.md)
+- AWS credentials allowed to deploy the project's CloudFormation stack (AgentCore, IAM, and CloudFormation permissions)
 - Bedrock model access for `global.anthropic.claude-haiku-4-5-20251001-v1:0` (if using Strands demo)
 
 ## Deployment Steps
@@ -120,6 +120,7 @@ export GATEWAY_AUTHORIZER=$(printf '{"customJwtAuthorizer":{"discoveryUrl":"%s",
 
 agentcore add gateway \
   --name client-creds-gateway \
+  --protocol-type MCP \
   --authorizer-type CUSTOM_JWT \
   --authorizer-configuration "$GATEWAY_AUTHORIZER" \
   --exception-level debug
@@ -130,7 +131,7 @@ agentcore add gateway \
 Deploy the MCP server and gateway:
 
 ```bash
-agentcore deploy --yes
+agentcore deploy
 ```
 
 Capture the MCP server URL, gateway ID, and gateway URL:
@@ -140,6 +141,7 @@ export MCP_SERVER_URL=$(agentcore status --json | python3 -c "
 import sys, json, urllib.parse
 data = json.load(sys.stdin)
 arn = next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'labmcp')
+# Commercial AWS Regions only (amazonaws.com); China Regions use amazonaws.com.cn.
 print('https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/' + urllib.parse.quote(arn, safe='') + '/invocations')
 ")
 
@@ -175,7 +177,7 @@ agentcore add gateway-target \
 ### Step 6: Deploy gateway Target (AgentCore CLI)
 
 ```bash
-agentcore deploy --yes
+agentcore deploy
 ```
 
 Verify everything is running:
@@ -242,6 +244,9 @@ Deploy to apply all removals. The deploy also deletes the `labmcp-oauth` credent
 ```bash
 agentcore deploy --yes
 ```
+
+> [!NOTE]
+> All tutorials share one CDK stack for `gatewaylabproject`. When cleanup removes the last resource from `agentcore/agentcore.json`, `agentcore deploy --yes` deletes that whole stack; `--yes` confirms the deletion.
 
 Delete the Cognito stack (if no longer needed by other tutorials):
 

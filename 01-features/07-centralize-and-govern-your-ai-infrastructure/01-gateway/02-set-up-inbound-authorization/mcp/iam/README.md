@@ -34,10 +34,19 @@ In this scenrio, the MCP client or Agent calling the AgentCore gateway should ha
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) installed
-- Node.js >= 22.7.5
-- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore): `npm install -g @aws/agentcore@0.30.0`
+- Node.js 20.12+
+- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally:
+
+  ```bash
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+  ```
+
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured with credentials (`aws configure`)
-- [IAM permissions](https://github.com/aws/agentcore-cli/blob/main/docs/PERMISSIONS.md)
+- AWS credentials allowed to deploy the project's CloudFormation stack (AgentCore, IAM, and CloudFormation permissions)
 
 ## Deployment Steps
 
@@ -83,10 +92,11 @@ From the [`gatewaylabproject/`](../../../gatewaylabproject/) directory, create a
 ```bash
 agentcore add gateway \
   --name lambda-iam-gateway \
+  --protocol-type MCP \
   --authorizer-type AWS_IAM \
-  --exception-level DEBUG
+  --exception-level debug
 
-agentcore deploy --yes
+agentcore deploy
 ```
 
 Capture the gateway ID and URL:
@@ -94,8 +104,8 @@ Capture the gateway ID and URL:
 ```bash
 export GATEWAY_ID=$(agentcore status --json | python3 -c "
 import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())
-print(next(r['identifier'] for r in data['resources'] if r['name'] == 'lambda-iam-gateway'))
+data = json.load(sys.stdin)
+print(next(r['arn'] for r in data['resources'] if r['resourceType'] == 'gateway' and r['name'] == 'lambda-iam-gateway').rsplit('/', 1)[-1])
 ")
 echo "gateway ID: $GATEWAY_ID"
 
@@ -111,13 +121,10 @@ Attach the Lambda function as a gateway target:
 
 ```bash
 agentcore add gateway-target \
-  --name lambda-iam-target \
-  --type lambda-function-arn \
-  --lambda-arn $LAMBDA_ARN \
-  --tool-schema-file tool-schemas/lambda-order-tools.json \
-  --gateway lambda-iam-gateway
+  --gateway lambda-iam-gateway \
+  --target-configuration "{\"name\":\"lambda-iam-target\",\"targetType\":\"lambdaFunctionArn\",\"lambdaFunctionArn\":{\"lambdaArn\":\"$LAMBDA_ARN\",\"toolSchemaFile\":\"tool-schemas/lambda-order-tools.json\"}}"
 
-agentcore deploy --yes
+agentcore deploy
 ```
 
 ### Step 4: Verify Deployment
@@ -161,10 +168,13 @@ AWS IAM authentication is supported for inbound requests to AgentCore gateway. C
 From the [`gatewaylabproject/`](../../../gatewaylabproject/) directory:
 
 ```bash
-agentcore remove gateway-target --name lambda-iam-target -y
-agentcore remove gateway --name lambda-iam-gateway -y
+agentcore remove gateway-target --name lambda-iam-target --gateway lambda-iam-gateway
+agentcore remove gateway --name lambda-iam-gateway
 agentcore deploy --yes
 ```
+
+> [!NOTE]
+> All tutorials share one CDK stack for `gatewaylabproject`. When cleanup removes the last resource from `agentcore/agentcore.json`, `agentcore deploy --yes` deletes that whole stack; `--yes` confirms the deletion.
 
 Delete the Lambda stack:
 

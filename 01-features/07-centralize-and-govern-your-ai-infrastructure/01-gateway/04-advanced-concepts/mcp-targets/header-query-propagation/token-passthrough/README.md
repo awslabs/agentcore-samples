@@ -59,8 +59,8 @@ Two target types are demonstrated:
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) installed
-- Node.js >= 22.7.5
-- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally (requires Node.js 20.12+):
+- Node.js 20.12+
+- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally:
 
   ```bash
   npm install -g @aws/agentcore@^1.3.0
@@ -71,19 +71,19 @@ Two target types are demonstrated:
   ```
 
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured with credentials (`aws configure`)
-- [IAM permissions](https://github.com/aws/agentcore-cli/blob/main/docs/PERMISSIONS.md)
+- AWS credentials allowed to deploy the project's CloudFormation stack (AgentCore, IAM, and CloudFormation permissions)
 
 ## Deployment Steps
 
 > [!IMPORTANT]
-> All commands in this tutorial run from the [`gatewaylabproject/`](../../../gatewaylabproject/) directory. Navigate there before proceeding.
+> All commands in this tutorial run from the [`gatewaylabproject/`](../../../../gatewaylabproject/) directory. Navigate there before proceeding.
 
 ### Step 1 (optional): Deploy Amazon Cognito
 
 > [!NOTE]
-> Amazon Cognito is **not required** for AgentCore gateway. This tutorial uses it to keep the focus on gateway patterns. For your enterprise workloads, you can configure any OAuth 2.0 compliant identity provider (e.g., Entra ID, Auth0, Okta). See the [Optional Setup guide](../../../00-optional-setup/) for full details.
+> Amazon Cognito is **not required** for AgentCore gateway. This tutorial uses it to keep the focus on gateway patterns. For your enterprise workloads, you can configure any OAuth 2.0 compliant identity provider (e.g., Entra ID, Auth0, Okta). See the [Optional Setup guide](../../../../00-optional-setup/) for full details.
 
-If you haven't deployed the Cognito stack yet, follow the instructions in [00-optional-setup](../../../00-optional-setup/).
+If you haven't deployed the Cognito stack yet, follow the instructions in [00-optional-setup](../../../../00-optional-setup/).
 
 Once deployed, capture the outputs:
 
@@ -116,7 +116,7 @@ export MCP_CLIENT_SECRET=$(aws cognito-idp describe-user-pool-client \
 
 Deploy the token-passthrough interceptor Lambda and an echo tool Lambda:
 
-From the [`gatewaylabproject/`](../../../gatewaylabproject/) directory:
+From the [`gatewaylabproject/`](../../../../gatewaylabproject/) directory:
 
 ```bash
 export LAMBDA_STACK_NAME="agentcore-token-passthrough-lambdas"
@@ -160,7 +160,7 @@ agentcore add runtime \
   --authorizer-type CUSTOM_JWT \
   --authorizer-configuration "$RUNTIME_AUTHORIZER"
 
-agentcore deploy --yes
+agentcore deploy
 ```
 
 Capture the MCP server URL:
@@ -170,6 +170,7 @@ export MCP_SERVER_URL=$(agentcore status --json | python3 -c "
 import sys, json, urllib.parse
 data = json.load(sys.stdin)
 arn = next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'token_passthrough_mcp')
+# Commercial AWS Regions only (amazonaws.com); China Regions use amazonaws.com.cn.
 print('https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/' + urllib.parse.quote(arn, safe='') + '/invocations')
 ")
 echo "MCP Server URL: $MCP_SERVER_URL"
@@ -200,9 +201,9 @@ echo "gateway URL: $GATEWAY_URL"
 ## Demo
 
 > [!TIP]
-> Instead of running these scripts, you can use the [AgentCore gateway MCP Inspector](../../../05-community/gateway-mcp-inspector/) to test token passthrough interactively.
+> Instead of running these scripts, you can use the [AgentCore gateway MCP Inspector](../../../../05-community/gateway-mcp-inspector/) to test token passthrough interactively.
 
-From the [`gatewaylabproject/`](../../../gatewaylabproject/) directory:
+From the [`gatewaylabproject/`](../../../../gatewaylabproject/) directory:
 
 ```bash
 uv sync
@@ -224,7 +225,7 @@ uv run python scripts/header-query-propagation/token-passthrough/invoke.py
 > [!IMPORTANT]
 > Clean up this tutorial before starting another. Leftover resources can cause conflicts with other tutorials.
 
-From the [`gatewaylabproject/`](../../../gatewaylabproject/) directory:
+From the [`gatewaylabproject/`](../../../../gatewaylabproject/) directory:
 
 ```bash
 uv run python scripts/header-query-propagation/token-passthrough/cleanup.py
@@ -244,6 +245,9 @@ Remove the runtime:
 agentcore remove runtime --name token_passthrough_mcp
 agentcore deploy --yes
 ```
+
+> [!NOTE]
+> All tutorials share one CDK stack for `gatewaylabproject`. When cleanup removes the last resource from `agentcore/agentcore.json`, `agentcore deploy --yes` deletes that whole stack; `--yes` confirms the deletion.
 
 Delete the CloudFormation stack:
 

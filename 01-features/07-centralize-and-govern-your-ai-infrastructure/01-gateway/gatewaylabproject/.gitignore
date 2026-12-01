@@ -22,8 +22,11 @@ agentcore/.cache/
 agentcore/cdk/cdk.out/
 agentcore/cdk/dist/
 
-# Runtime docs that `agentcore add runtime` writes into app/<name>/ when missing
+# Runtime docs that `agentcore add runtime` writes into app/<name>/ when missing.
+# Tracked files are unaffected; the labsession README is re-included explicitly.
 app/*/AGENTS.md
+app/*/README.md
+!app/labsession/README.md
 
 # Keep the vended CDK app and its lockfile: parent .gitignore files ignore
 # lib/ and package-lock.json.

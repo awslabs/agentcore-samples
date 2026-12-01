@@ -159,7 +159,14 @@ Tutorials use AgentCore CLI **1.3.0 or later 1.x**, installed globally with `npm
 ### Runtime and gateway names
 
 - `agentcore add runtime --name <name>` registers the code in `app/<name>/`, so the runtime name is the folder name. The folder must not belong to another runtime. `add runtime` keeps existing code and only writes `README.md`/`AGENTS.md` notes where they are missing. The entrypoint is `main.py` unless `pyproject.toml` sets `[tool.agentcore] entrypoint`.
-- Deployed names include the project and target: `gatewaylabproject_default_<runtime>` (max 48 characters) and `gatewaylabproject-default-<gateway>` (max 48 characters). Keep runtime and gateway names to 22 characters or fewer.
+- Deployed names include the project and the deployment target (`default` unless you add others). Both deployed names are limited to 48 characters, which leaves 22 characters for your name:
+
+| Resource | Deployed name | Limit (deployed) | Longest name you can use | Example |
+| :-- | :-- | :-- | :-- | :-- |
+| Runtime | `gatewaylabproject_default_<runtime>` | 48 | 22 | `labmcp` → `gatewaylabproject_default_labmcp` (32) |
+| Gateway | `gatewaylabproject-default-<gateway>` | 48 | 22 | `sync-gateway` → `gatewaylabproject-default-sync-gateway` (38) |
+
+  `agentcore add runtime` enforces the runtime limit. CLI 1.3.0 checks gateway names against 100 characters, but the CDK rejects deployed gateway names over 48 at synth, so check gateway names yourself.
 
 ### Credentials
 
@@ -184,6 +191,7 @@ export MCP_SERVER_URL=$(agentcore status --json | python3 -c "
 import sys, json, urllib.parse
 data = json.load(sys.stdin)
 arn = next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == '<runtime-name>')
+# Commercial AWS Regions only (amazonaws.com); China Regions use amazonaws.com.cn.
 print('https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/' + urllib.parse.quote(arn, safe='') + '/invocations')
 ")
 ```
@@ -315,8 +323,8 @@ Brief description of what this tutorial demonstrates.
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) installed
-- Node.js >= 22.7.5
-- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally (requires Node.js 20.12+):
+- Node.js 20.12+
+- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally:
 
   ` ` `bash
   npm install -g @aws/agentcore@^1.3.0
@@ -327,7 +335,7 @@ Brief description of what this tutorial demonstrates.
   ` ` `
 
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured with credentials (`aws configure`)
-- [IAM permissions](https://github.com/aws/agentcore-cli/blob/main/docs/PERMISSIONS.md)
+- AWS credentials allowed to deploy the project's CloudFormation stack (AgentCore, IAM, and CloudFormation permissions)
 - Bedrock model access for `global.anthropic.claude-haiku-4-5-20251001-v1:0` (if using Strands demo)
 
 ## Deployment Steps
@@ -410,6 +418,7 @@ export GATEWAY_AUTHORIZER=$(printf '{"customJwtAuthorizer":{"discoveryUrl":"%s",
 
 agentcore add gateway \
   --name agentcore-gateway \
+  --protocol-type MCP \
   --authorizer-type CUSTOM_JWT \
   --authorizer-configuration "$GATEWAY_AUTHORIZER" \
   --exception-level debug
@@ -418,7 +427,7 @@ agentcore add gateway \
 ### Step 4: Deploy MCP Server and Gateway (AgentCore CLI)
 
 ` ` `bash
-agentcore deploy --yes
+agentcore deploy
 ` ` `
 
 Capture the MCP server URL and gateway URL:
@@ -428,6 +437,7 @@ export MCP_SERVER_URL=$(agentcore status --json | python3 -c "
 import sys, json, urllib.parse
 data = json.load(sys.stdin)
 arn = next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == '<runtime_name>')
+# Commercial AWS Regions only (amazonaws.com); China Regions use amazonaws.com.cn.
 print('https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/' + urllib.parse.quote(arn, safe='') + '/invocations')
 ")
 
@@ -462,7 +472,7 @@ agentcore add gateway-target \
 ### Step 6: Deploy Gateway Target (AgentCore CLI)
 
 ` ` `bash
-agentcore deploy --yes
+agentcore deploy
 ` ` `
 
 Verify:
@@ -546,7 +556,7 @@ agentcore remove runtime --name <runtime_name>
 agentcore remove credential --name <runtime_name>-oauth
 ` ` `
 
-Deploy to apply all removals (this also deletes the credential provider):
+Deploy to apply all removals (this also deletes the credential provider). Once the last resource is removed, `agentcore deploy --yes` deletes the whole shared `gatewaylabproject` stack; `--yes` confirms that:
 
 ` ` `bash
 agentcore deploy --yes

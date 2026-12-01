@@ -121,15 +121,21 @@ def control_client():
     )
 
 
-def wait_for_target(client, gateway_id, target_id, timeout=300):
-    """Poll until the target is READY; exit on a failed status or timeout."""
+def wait_for_target(client, gateway_id, target_id, timeout=300, updated_after=None):
+    """Poll until the target is READY; exit on a failed status or timeout.
+
+    With ``updated_after`` (the target's ``updatedAt`` before an update call),
+    READY only counts once ``updatedAt`` has changed, so a READY status read
+    before the update starts is not mistaken for the finished update.
+    """
     deadline = time.time() + timeout
     while time.time() < deadline:
         target = client.get_gateway_target(
             gatewayIdentifier=gateway_id, targetId=target_id
         )
         status = target["status"]
-        if status == "READY":
+        updated = updated_after is None or target["updatedAt"] != updated_after
+        if status == "READY" and updated:
             return target
         if status in ("FAILED", "UPDATE_UNSUCCESSFUL", "SYNCHRONIZE_UNSUCCESSFUL"):
             print(
@@ -168,7 +174,7 @@ def cmd_implicit_sync():
         update["metadataConfiguration"] = target["metadataConfiguration"]
     print(f"--- Calling UpdateGatewayTarget on {target['name']} ---")
     client.update_gateway_target(**update)
-    wait_for_target(client, gateway_id, target_id)
+    wait_for_target(client, gateway_id, target_id, updated_after=target["updatedAt"])
     print("Target updated; the gateway re-read the MCP server catalog.")
 
 

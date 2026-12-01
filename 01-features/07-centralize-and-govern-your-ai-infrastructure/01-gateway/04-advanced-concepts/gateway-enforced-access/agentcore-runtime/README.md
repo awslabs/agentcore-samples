@@ -38,7 +38,7 @@ The AgentCore CLI does not expose this field, so the lab applies it with a small
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) installed
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured with credentials (`aws configure`)
-- [IAM permissions](https://github.com/aws/agentcore-cli/blob/main/docs/PERMISSIONS.md)
+- AWS credentials allowed to deploy the project's CloudFormation stack (AgentCore, IAM, and CloudFormation permissions)
 - The [A2A agent on AgentCore Runtime](../../../01-attach-targets/http/agents/a2a-agents/agentcore-runtime/) lab deployed end to end (the gateway, the runtime, and the OBO target). This tutorial reuses that lab's `scripts/a2a-runtime-target/.env` and its Entra ID app registrations. It mints its own tokens with that lab's callback server, so no token needs to carry over.
 
 ## Deployment Steps
@@ -97,6 +97,7 @@ export RUNTIME_URL=$(agentcore status --json | python3 -c "
 import sys, json, urllib.parse
 data = json.load(sys.stdin)
 arn = next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'monitoring_a2a_agent')
+# Commercial AWS Regions only (amazonaws.com); China Regions use amazonaws.com.cn.
 print('https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/' + urllib.parse.quote(arn, safe='') + '/invocations')
 ")
 export SESSION_ID=$(python3 -c "import uuid; print((uuid.uuid4().hex + uuid.uuid4().hex)[:40])")

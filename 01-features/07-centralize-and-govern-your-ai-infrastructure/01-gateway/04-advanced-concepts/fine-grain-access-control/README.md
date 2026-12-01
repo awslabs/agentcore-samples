@@ -50,8 +50,8 @@ The interceptor Lambda source is inline in the CloudFormation template: [`cloudf
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) installed
-- Node.js >= 22.7.5
-- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally (requires Node.js 20.12+):
+- Node.js 20.12+
+- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally:
 
   ```bash
   npm install -g @aws/agentcore@^1.3.0
@@ -62,7 +62,7 @@ The interceptor Lambda source is inline in the CloudFormation template: [`cloudf
   ```
 
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured with credentials (`aws configure`)
-- [IAM permissions](https://github.com/aws/agentcore-cli/blob/main/docs/PERMISSIONS.md)
+- AWS credentials allowed to deploy the project's CloudFormation stack (AgentCore, IAM, and CloudFormation permissions)
 
 ## Deployment Steps
 
@@ -169,7 +169,7 @@ agentcore add runtime \
   --authorizer-type CUSTOM_JWT \
   --authorizer-configuration "$RUNTIME_AUTHORIZER"
 
-agentcore deploy --yes
+agentcore deploy
 ```
 
 Capture the MCP server URL:
@@ -179,6 +179,7 @@ export MCP_SERVER_URL=$(agentcore status --json | python3 -c "
 import sys, json, urllib.parse
 data = json.load(sys.stdin)
 arn = next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'fgac_mcp_server')
+# Commercial AWS Regions only (amazonaws.com); China Regions use amazonaws.com.cn.
 print('https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/' + urllib.parse.quote(arn, safe='') + '/invocations')
 ")
 echo "MCP Server URL: $MCP_SERVER_URL"
@@ -256,6 +257,9 @@ Remove the runtime:
 agentcore remove runtime --name fgac_mcp_server
 agentcore deploy --yes
 ```
+
+> [!NOTE]
+> All tutorials share one CDK stack for `gatewaylabproject`. When cleanup removes the last resource from `agentcore/agentcore.json`, `agentcore deploy --yes` deletes that whole stack; `--yes` confirms the deletion.
 
 Delete the CloudFormation stacks:
 

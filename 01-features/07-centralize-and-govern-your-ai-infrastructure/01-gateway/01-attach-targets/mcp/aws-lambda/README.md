@@ -14,10 +14,19 @@ In this example, we will demonstrate OAuth for inbound authorization and IAM rol
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) installed
-- Node.js >= 22.7.5
-- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore): `npm install -g @aws/agentcore@0.30.0`
+- Node.js 20.12+
+- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally:
+
+  ```bash
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+  ```
+
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured with credentials (`aws configure`)
-- [IAM permissions](https://github.com/aws/agentcore-cli/blob/main/docs/PERMISSIONS.md)
+- AWS credentials allowed to deploy the project's CloudFormation stack (AgentCore, IAM, and CloudFormation permissions)
 - Bedrock model access for `us.amazon.nova-pro-v1:0` (if using Strands demo)
 
 ## Deployment Steps
@@ -94,12 +103,10 @@ All tutorials share a single AgentCore CLI project at [`gatewaylabproject/`](../
 ```bash
 agentcore add gateway \
   --name lambda-oauth-gateway \
+  --protocol-type MCP \
   --authorizer-type CUSTOM_JWT \
-  --discovery-url $DISCOVERY_URL \
-  --allowed-clients $GATEWAY_CLIENT_ID \
-  --client-id $GATEWAY_CLIENT_ID \
-  --client-secret $GATEWAY_CLIENT_SECRET \
-  --exception-level DEBUG
+  --authorizer-configuration "{\"customJwtAuthorizer\":{\"discoveryUrl\":\"$DISCOVERY_URL\",\"allowedClients\":[\"$GATEWAY_CLIENT_ID\"]}}" \
+  --exception-level debug
 ```
 
 ### Step 4: Create Lambda Target (AgentCore CLI)
@@ -108,17 +115,14 @@ The tool schema at [`tool-schemas/lambda-order-tools.json`](../../../gatewaylabp
 
 ```bash
 agentcore add gateway-target \
-  --name lambda-order-tools \
-  --type lambda-function-arn \
-  --lambda-arn $LAMBDA_ARN \
-  --tool-schema-file tool-schemas/lambda-order-tools.json \
-  --gateway lambda-oauth-gateway
+  --gateway lambda-oauth-gateway \
+  --target-configuration "{\"name\":\"lambda-order-tools\",\"targetType\":\"lambdaFunctionArn\",\"lambdaFunctionArn\":{\"lambdaArn\":\"$LAMBDA_ARN\",\"toolSchemaFile\":\"tool-schemas/lambda-order-tools.json\"}}"
 ```
 
 ### Step 5: Deploy (AgentCore CLI)
 
 ```bash
-agentcore deploy --yes
+agentcore deploy
 ```
 
 Capture the gateway ID and URL:
@@ -126,8 +130,8 @@ Capture the gateway ID and URL:
 ```bash
 export GATEWAY_ID=$(agentcore status --json | python3 -c "
 import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())
-print(next(r['identifier'] for r in data['resources'] if r['name'] == 'lambda-oauth-gateway'))
+data = json.load(sys.stdin)
+print(next(r['arn'] for r in data['resources'] if r['resourceType'] == 'gateway' and r['name'] == 'lambda-oauth-gateway').rsplit('/', 1)[-1])
 ")
 
 export GATEWAY_URL=$(aws bedrock-agentcore-control get-gateway \
@@ -219,13 +223,13 @@ async with streamablehttp_client(
 From the [`gatewaylabproject/`](../../../gatewaylabproject/) directory, remove resources in reverse order:
 
 ```bash
-agentcore remove gateway-target --name lambda-order-tools -y
-agentcore remove gateway --name lambda-oauth-gateway -y
+agentcore remove gateway-target --name lambda-order-tools --gateway lambda-oauth-gateway
+agentcore remove gateway --name lambda-oauth-gateway
 agentcore deploy --yes
 ```
 
 > [!NOTE]
-> The auto-created credentials are CLI-managed. Remove them by running `agentcore remove all --yes` or manually from `agentcore/agentcore.json`, then run `agentcore deploy --yes`.
+> All tutorials share one CDK stack for `gatewaylabproject`. When cleanup removes the last resource from `agentcore/agentcore.json`, `agentcore deploy --yes` deletes that whole stack; `--yes` confirms the deletion.
 
 Delete the Lambda stack:
 
