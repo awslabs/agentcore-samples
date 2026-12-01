@@ -26,10 +26,13 @@ Outputs:
 """
 
 import argparse
+import contextlib
 import json
 import os
+import tempfile
 
 from boto3.session import Session
+from botocore.exceptions import ClientError
 
 try:
     from dotenv import load_dotenv
@@ -174,24 +177,25 @@ def create_google_3lo_provider(identity_client: IdentityClient) -> dict:
     return {"name": "Google3LOProvider", "callback_url": callback_url, "created": created}
 
 
-def created_provider_names(results: dict, previous: dict) -> list:
-    """Names of the providers this sample created, by this run or by an earlier one.
-
-    Earlier runs' records are kept so a re-run that reuses (or skips) a provider the
-    sample created before still cleans it up. A provider that already existed before
-    the sample first ran is never listed, so --cleanup leaves it alone.
-    """
-    names = list(previous.get("created_providers", []))
-    names += [r["name"] for r in results.values() if r.get("created") and r["name"] not in names]
-    return names
-
-
 def load_saved_record() -> dict:
     try:
         with open(OAUTH_CONFIG_PATH) as f:
             return json.load(f)
     except FileNotFoundError:
         return {}
+
+
+def save_record(record: dict) -> None:
+    """Write oauth_config.json atomically, so an interrupt never leaves a half-written record."""
+    fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(OAUTH_CONFIG_PATH)), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(record, f, indent=2)
+        os.replace(tmp_path, OAUTH_CONFIG_PATH)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(tmp_path)
+        raise
 
 
 def cleanup(cp_client) -> list:
@@ -202,7 +206,11 @@ def cleanup(cp_client) -> list:
         print("Delete any providers you created by hand with:")
         print("  aws bedrock-agentcore-control delete-oauth2-credential-provider --name <name>")
         return []
-    names = config["created_providers"]
+    names = list(config["created_providers"])
+    # A setup run that stopped mid-create may have made this one before it could record it.
+    pending = config.get("pending_provider")
+    if pending and pending not in names:
+        names.append(pending)
     if not names:
         print("This sample created no credential providers: nothing deleted.")
     deleted = []
@@ -217,8 +225,8 @@ def cleanup(cp_client) -> list:
     if reused:
         print(f"Left in place (existed before this sample ran): {', '.join(reused)}")
     config["created_providers"] = [n for n in names if n not in deleted]
-    with open(OAUTH_CONFIG_PATH, "w") as f:
-        json.dump(config, f, indent=2)
+    config.pop("pending_provider", None)
+    save_record(config)
     return deleted
 
 
@@ -239,34 +247,46 @@ def main(argv=None):
 
     identity_client = IdentityClient(region=session.region_name)
 
+    # The record is saved before and after each create call, so a failure or Ctrl-C partway
+    # through still leaves a record of every provider this sample made. Earlier runs' entries
+    # are kept, so a retry that finds one of them existing still counts it as the sample's own.
+    record = load_saved_record()
+    # Set when the last run stopped during a create call: that provider may exist without being recorded.
+    interrupted = record.pop("pending_provider", None)
+    created = list(record.get("created_providers", []))
+    reused = [n for n in record.get("reused_providers", []) if n not in created]
+    record.update(region=session.region_name, created_providers=created, reused_providers=reused)
+
+    steps = [
+        ("m2m", "M2MProvider", "M2M Credential Provider (Cognito client credentials)", create_m2m_provider, None),
+        ("github_3lo", "GitHub3LOProvider", "GitHub 3LO Credential Provider", create_github_3lo_provider, "github"),
+        ("google_3lo", "Google3LOProvider", "Google 3LO Credential Provider", create_google_3lo_provider, "google"),
+    ]
     results = {}
-
-    print("=== M2M Credential Provider (Cognito client credentials) ===")
-    results["m2m"] = create_m2m_provider(identity_client)
-
-    print("\n=== GitHub 3LO Credential Provider ===")
-    results["github_3lo"] = create_github_3lo_provider(identity_client)
-
-    print("\n=== Google 3LO Credential Provider ===")
-    results["google_3lo"] = create_google_3lo_provider(identity_client)
-
-    created = created_provider_names(results, load_saved_record())
-    reused = [r["name"] for r in results.values() if r.get("created") is False and r["name"] not in created]
-    with open(OAUTH_CONFIG_PATH, "w") as f:
-        json.dump(
-            {
-                "region": session.region_name,
-                "created_providers": created,
-                "reused_providers": reused,
-                "m2m_provider_name": results["m2m"]["name"],
-                "github_3lo_provider_name": results["github_3lo"]["name"],
-                "github_callback_url": results["github_3lo"].get("callback_url", ""),
-                "google_3lo_provider_name": results["google_3lo"]["name"],
-                "google_callback_url": results["google_3lo"].get("callback_url", ""),
-            },
-            f,
-            indent=2,
-        )
+    for key, name, title, create, url_prefix in steps:
+        print(f"\n=== {title} ===")
+        record["pending_provider"] = name
+        save_record(record)
+        try:
+            result = results[key] = create(identity_client)
+        except ClientError:
+            # The service answered with an error, so nothing was created. Any other exit
+            # (Ctrl-C, timeout) leaves pending_provider set for the next run or --cleanup.
+            del record["pending_provider"]
+            save_record(record)
+            raise
+        if result.get("created") or (result.get("created") is False and name == interrupted):
+            if name not in created:
+                created.append(name)
+            if name in reused:
+                reused.remove(name)
+        elif result.get("created") is False and name not in created and name not in reused:
+            reused.append(name)
+        del record["pending_provider"]
+        record[f"{key}_provider_name"] = name
+        if url_prefix:
+            record[f"{url_prefix}_callback_url"] = result.get("callback_url", "")
+        save_record(record)
 
     print(f"\nOAuth provider configuration saved to {OAUTH_CONFIG_PATH}")
     print(f"  Created by this sample (deleted by --cleanup): {', '.join(created) or 'none'}")

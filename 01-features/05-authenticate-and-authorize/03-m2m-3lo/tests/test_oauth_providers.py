@@ -21,6 +21,7 @@ from pathlib import Path
 from unittest import mock
 
 import boto3
+from botocore.exceptions import ClientError
 from botocore.stub import Stubber
 
 SAMPLE_DIR = Path(__file__).resolve().parent.parent
@@ -48,8 +49,9 @@ class AlreadyExists(Exception):
 class FakeIdentityClient:
     """Creates providers, except those in `existing`, which raise "already exists" like the service."""
 
-    def __init__(self, existing):
+    def __init__(self, existing, failing=()):
         self.existing = set(existing)
+        self.failing = set(failing)
         self.created = []
         self.cp_client = mock.Mock()
         self.cp_client.get_oauth2_credential_provider.side_effect = lambda name: {
@@ -57,6 +59,10 @@ class FakeIdentityClient:
         }
 
     def create_oauth2_credential_provider(self, req):
+        if req["name"] in self.failing:
+            raise ClientError(
+                {"Error": {"Code": "ValidationException", "Message": "bad"}}, "CreateOauth2CredentialProvider"
+            )
         if req["name"] in self.existing:
             raise AlreadyExists(f"Credential provider {req['name']} already exists")
         self.created.append(req["name"])
@@ -89,15 +95,20 @@ class OAuthProviderRecordTests(unittest.TestCase):
         for var in ("AWS_PROFILE", "AWS_DEFAULT_PROFILE"):  # keep boto3 off any local profile
             os.environ.pop(var, None)
 
-    def setup_run(self, existing=()):
-        fake = FakeIdentityClient(existing)
+    def setup_run(self, existing=(), failing=(), raises=None):
+        """Run setup; with `raises`, expect it to stop with that exception and return the record left on disk."""
+        fake = FakeIdentityClient(existing, failing)
         session = mock.Mock(region_name="us-east-1")
         with (
             mock.patch.object(setup_oauth_providers, "Session", return_value=session),
             mock.patch.object(setup_oauth_providers, "IdentityClient", return_value=fake),
             redirect_stdout(io.StringIO()),
         ):
-            setup_oauth_providers.main([])
+            if raises:
+                with self.assertRaises(raises):
+                    setup_oauth_providers.main([])
+            else:
+                setup_oauth_providers.main([])
         with open("oauth_config.json") as f:
             return fake, json.load(f)
 
@@ -178,6 +189,78 @@ class OAuthProviderRecordTests(unittest.TestCase):
         )
         with stubber, redirect_stdout(io.StringIO()):
             self.assertEqual(setup_oauth_providers.cleanup(client), ["Google3LOProvider"])
+
+    def test_partial_run_records_what_it_created(self):
+        # M2M is created, then the GitHub call fails: M2M must already be on disk as created.
+        _, record = self.setup_run(failing=["GitHub3LOProvider"], raises=ClientError)
+        self.assertEqual(record["created_providers"], ["M2MProvider"])
+        self.assertNotIn("pending_provider", record)  # the service refused, so nothing to reconcile
+        # The retry finds M2M existing and keeps it as the sample's own.
+        _, record = self.setup_run(existing=["M2MProvider"])
+        self.assertEqual(record["created_providers"], ALL)
+        self.assertEqual(record["reused_providers"], [])
+        self.cleanup_run(ALL)
+
+    def test_reused_github_stays_reused_after_partial_run(self):
+        _, record = self.setup_run(existing=["GitHub3LOProvider"], failing=["Google3LOProvider"], raises=ClientError)
+        self.assertEqual(record["created_providers"], ["M2MProvider"])
+        self.assertEqual(record["reused_providers"], ["GitHub3LOProvider"])
+        _, record = self.setup_run(existing=["M2MProvider", "GitHub3LOProvider"])
+        self.assertEqual(record["created_providers"], ["M2MProvider", "Google3LOProvider"])
+        self.assertEqual(record["reused_providers"], ["GitHub3LOProvider"])
+        self.cleanup_run(["M2MProvider", "Google3LOProvider"])
+
+    @staticmethod
+    def _crash_on(n):
+        """A save_record stand-in that raises KeyboardInterrupt on its n-th call, as if the user hit Ctrl-C."""
+        real_save = setup_oauth_providers.save_record
+        calls = []
+
+        def save(record):
+            calls.append(record)
+            if len(calls) == n:
+                raise KeyboardInterrupt
+            real_save(record)
+
+        return save
+
+    def test_crash_between_create_and_save_loses_nothing(self):
+        # 1st save marks M2M pending; the 2nd, which would record it as created, never happens.
+        with mock.patch.object(setup_oauth_providers, "save_record", side_effect=self._crash_on(2)):
+            fake, record = self.setup_run(raises=KeyboardInterrupt)
+        self.assertEqual(fake.created, ["M2MProvider"])
+        self.assertEqual(record["pending_provider"], "M2MProvider")
+        self.assertEqual(sorted(os.listdir(".")), ["cognito_config.json", "oauth_config.json"])  # no temp files
+        # --cleanup straight after the crash deletes the pending provider too.
+        self.cleanup_run(["M2MProvider"])
+
+    def test_retry_after_crash_reconciles_pending_provider(self):
+        with mock.patch.object(setup_oauth_providers, "save_record", side_effect=self._crash_on(2)):
+            self.setup_run(raises=KeyboardInterrupt)
+        _, record = self.setup_run(existing=["M2MProvider"])
+        self.assertNotIn("pending_provider", record)
+        self.assertEqual(record["created_providers"], ALL)
+        self.cleanup_run(ALL)
+
+    def test_record_holds_no_secrets(self):
+        self.setup_run()
+        with open("oauth_config.json") as f:
+            text = f.read()
+        for value in ("not-a-secret", "placeholder", '"id"'):
+            self.assertNotIn(value, text)
+        self.assertEqual(
+            set(json.loads(text)),
+            {
+                "region",
+                "created_providers",
+                "reused_providers",
+                "m2m_provider_name",
+                "github_3lo_provider_name",
+                "github_callback_url",
+                "google_3lo_provider_name",
+                "google_callback_url",
+            },
+        )
 
 
 if __name__ == "__main__":
