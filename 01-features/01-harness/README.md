@@ -44,7 +44,7 @@ agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit 
 ```
 
 ```bash
-# Create a project and add a harness (or run `agentcore create` with no flags and pick Harness in the wizard)
+# Create a project and add a harness (or run `agentcore create` with no flags and pick `config-based` in the wizard)
 agentcore create --name myresearchagent
 cd myresearchagent
 agentcore add harness --name myresearchagent

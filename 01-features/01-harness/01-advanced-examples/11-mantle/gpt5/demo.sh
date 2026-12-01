@@ -26,6 +26,9 @@ set -euo pipefail
 
 # ── Configuration ──────────────────────────────────────────────────────────────
 REGION="${AWS_REGION:-us-east-1}"
+# The AgentCore CLI reads AWS_REGION before AWS_DEFAULT_REGION; export both so every
+# CLI and aws call uses the region printed in the banner.
+export AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION"
 RUN_ID="${RUN_ID:-$(uuidgen | tr -d '-' | tr '[:upper:]' '[:lower:]' | cut -c1-6)}"
 PROJECT_NAME="${PROJECT_NAME:-gpt54${RUN_ID}}"       # <=23 chars, alphanumeric, starts with a letter
 HARNESS_NAME="${HARNESS_NAME:-gpt54_${RUN_ID}}"      # starts with a letter; <project>_default_<harness> must be <=40 chars
@@ -253,6 +256,19 @@ self_test() {
   echo "PASS: masking + files + API_FORMAT (${API_FORMAT}) valid."
 }
 
+# On a failed step (set -e exits the script), say where the workspace is so the
+# reader can inspect it or tear it down. Ctrl-C in the Agent Inspector is not a failure.
+REACHED_INSPECT=""
+on_exit() {
+  local rc=$?
+  if (( rc != 0 )) && [[ -z "$REACHED_INSPECT" && -d "$WORKDIR" ]]; then
+    echo
+    echo "${YELLOW}demo.sh stopped on a failed step (exit ${rc}). Workspace: ${WORKDIR}${RESET}" | mask
+    echo "${YELLOW}Inspect it there, or tear down whatever was created with: ./cleanup.sh${RESET}"
+  fi
+}
+trap on_exit EXIT
+
 # ── main ───────────────────────────────────────────────────────────────────────
 DEMO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ "${1:-}" == "--self-test" ]]; then self_test; exit 0; fi
@@ -289,4 +305,5 @@ scaffold
 deploy
 invoke
 verify
+REACHED_INSPECT=1
 inspect

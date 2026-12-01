@@ -111,9 +111,29 @@ agentcore invoke --harness containeragent \
 
 ## Clean Up
 
+Clean up with the same path you used to create the resources.
+
+### CLI project (`containeragent`)
+
+Run these from the `containeragent` project directory that created the resources. They remove only this project's harness:
+
+```bash
+cd containeragent
+agentcore remove harness --name containeragent
+agentcore deploy --yes
+```
+
+> **Warning:** once nothing is left in the project, `agentcore deploy --yes` deletes the project's CloudFormation stack. Run it only in the project you want to tear down.
+
+### Python/boto3 helper (`custom_container.py`)
+
+`custom_container.py` deletes its harness and IAM role when it finishes. If you ran it with `--skip-cleanup`, delete them with the harness ID it printed (run from `01-features/01-harness/` so `utils` imports):
+
 ```python
-control.delete_harness(harnessId=harness_id)
+from utils.client import get_agentcore_control_client
 from utils.iam import delete_harness_role
+
+get_agentcore_control_client().delete_harness(harnessId="<harness-id>")
 delete_harness_role()
 ```
 

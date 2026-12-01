@@ -23,8 +23,10 @@
 set -uo pipefail
 
 # ── Config ──────────────────────────────────────────────────────────────────
-REGION="${AWS_DEFAULT_REGION:-us-west-2}"
-export AWS_DEFAULT_REGION="$REGION"
+# The AgentCore CLI reads AWS_REGION before AWS_DEFAULT_REGION. Resolve the region
+# the same way and export both, so the region printed below is the one deployed to.
+REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-us-west-2}}"
+export AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION"
 MODEL_ID="gemini-2.5-flash"
 
 # Gemini API key resolution
@@ -79,11 +81,32 @@ run "agentcore --version"
 note "Region: ${REGION}   Account: <ACCOUNT>   Model: ${MODEL_ID}"
 pause
 
+# Print the scoped teardown for this run's project.
+print_cleanup() {
+  printf '   cd %s/%s\n' "$WORKDIR" "$PROJECT"
+  printf '   agentcore remove harness --name %s\n' "$HARNESS"
+  printf '   agentcore remove credential --name %s\n' "$CRED"
+  printf '   agentcore deploy --yes\n'
+}
+# Stop on a failed step: say which, and where the project is, so it can be
+# inspected or torn down (a failed deploy can leave a partial stack).
+fail() {
+  printf '\n%sERROR: %s failed. Stopping.%s\n' "$C_NOTE" "$1" "$C_OFF"
+  if [ -n "${WORKDIR:-}" ]; then
+    printf 'Workspace: %s\n' "$WORKDIR"
+    if [ -d "${WORKDIR}/${PROJECT}" ]; then
+      printf 'If anything was deployed, clean up with:\n'
+      print_cleanup
+    fi
+  fi
+  exit 1
+}
+
 # ── 1. Create an empty harness project ──────────────────────────────────────
 note "1) Create an empty project (no code-based agent)"
 WORKDIR="$(mktemp -d)"; cd "$WORKDIR"
-run "agentcore create --name ${PROJECT}"
-cd "${PROJECT}" || exit 1
+run "agentcore create --name ${PROJECT}" || fail "agentcore create"
+cd "${PROJECT}" || fail "cd ${PROJECT}"
 # The CLI's generated .gitignore re-includes agentcore/.cli/deployed-state.json
 # (account ID, ARNs) and does not ignore agentcore/aws-targets.json (account ID).
 # Drop the negation and ignore the targets file so neither is ever committed.
@@ -99,36 +122,35 @@ pause
 # keeps it encrypted in agentcore/.env.local (gitignored); deploy provisions it.
 note "2) Store the Gemini API key in AgentCore Identity (key value hidden)"
 printf '\n%s$ printf %%s "$GEMINI_API_KEY" | agentcore add credentials api-key --name %s --api-key -%s\n' "$C_CMD" "$CRED" "$C_OFF"
-printf '%s' "$GEMINI_API_KEY" | agentcore add credentials api-key --name "$CRED" --api-key - 2>&1 | redact
+printf '%s' "$GEMINI_API_KEY" | agentcore add credentials api-key --name "$CRED" --api-key - 2>&1 | redact \
+  || fail "agentcore add credentials"
 pause
 
 # ── 3. Add the Gemini harness (credential referenced by name) ───────────────
 note "3) Add the harness — provider gemini, credential by name"
-run "agentcore add harness --name ${HARNESS} --model '{\"provider\":\"gemini\",\"modelId\":\"${MODEL_ID}\",\"apiKeyCredentialName\":\"${CRED}\"}' --memory '{\"mode\":\"disabled\"}'"
-run "cat app/${HARNESS}/harness.yaml"
+run "agentcore add harness --name ${HARNESS} --model '{\"provider\":\"gemini\",\"modelId\":\"${MODEL_ID}\",\"apiKeyCredentialName\":\"${CRED}\"}' --memory '{\"mode\":\"disabled\"}'" || fail "agentcore add harness"
+run "cat app/${HARNESS}/harness.yaml" || fail "reading harness.yaml"
 pause
 
 # ── 4. Deploy ───────────────────────────────────────────────────────────────
 # The first deploy creates the default target (agentcore/aws-targets.json) from
 # the current AWS account and region.
 note "4) Deploy to AWS"
-run "agentcore deploy"
+run "agentcore deploy" || fail "agentcore deploy"
 pause
 
 # ── 5. Invoke ───────────────────────────────────────────────────────────────
 note "5) Invoke the harness (live Gemini call)"
 SID="$(uuidgen)"
-run "agentcore invoke --harness ${HARNESS} --session-id ${SID} --prompt \"In one short sentence, what model are you and who trained you?\""
+run "agentcore invoke --harness ${HARNESS} --session-id ${SID} --prompt \"In one short sentence, what model are you and who trained you?\"" \
+  || fail "agentcore invoke"
 pause
 
 # ── 6. Status ───────────────────────────────────────────────────────────────
 note "6) Show deployed resources"
-run_wrap "agentcore status"
+run_wrap "agentcore status" || fail "agentcore status"
 
 # ── Done ────────────────────────────────────────────────────────────────────
 printf '\n%s✓ Gemini harness demo complete.%s\n' "$C_OK" "$C_OFF"
 note "Resources left running. To clean up (deletes this demo project's stack and credential provider):"
-printf '   cd %s/%s\n' "$WORKDIR" "$PROJECT"
-printf '   agentcore remove harness --name %s\n' "$HARNESS"
-printf '   agentcore remove credential --name %s\n' "$CRED"
-printf '   agentcore deploy --yes\n'
+print_cleanup

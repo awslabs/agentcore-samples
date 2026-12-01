@@ -151,11 +151,14 @@ agentcore add harness --name myauthagent \
   --authorizer-type CUSTOM_JWT \
   --authorizer-configuration '{"customJwtAuthorizer":{"discoveryUrl":"https://cognito-idp.<region>.amazonaws.com/<user-pool-id>/.well-known/openid-configuration","allowedClients":["<client-id>"]}}'
 # Outbound: an OAuth2 credential provider. `--client-secret -` reads the secret from stdin
-# (`file://path` reads it from a file); inline values are rejected, so it stays out of shell history
-agentcore add credentials oauth --name myoauthprovider \
+# (`file://path` reads it from a file); inline values are rejected, so it stays out of shell history.
+# `read -rs` prompts without echoing the secret.
+printf 'OAuth client secret (hidden): '; read -rs SECRET; printf '\n'
+printf '%s' "$SECRET" | agentcore add credentials oauth --name myoauthprovider \
   --client-id "<client-id>" \
   --discovery-url "https://cognito-idp.<region>.amazonaws.com/<user-pool-id>/.well-known/openid-configuration" \
   --client-secret -
+unset SECRET
 ```
 
 `agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
@@ -176,6 +179,25 @@ printf '%s' "$JWT" | agentcore invoke --harness myauthagent \
 For programmatic control (as in this tutorial), use the boto3 SDK directly with a pre-fetched bearer token.
 
 ## Clean Up
+
+Clean up with the same path you used to create the resources.
+
+### CLI project (`myauthagent`)
+
+Run these from the `myauthagent` project directory that created the resources. They remove only this project's harness and OAuth credential:
+
+```bash
+cd myauthagent
+agentcore remove harness --name myauthagent
+agentcore remove credential --name myoauthprovider
+agentcore deploy --yes
+```
+
+> **Warning:** once nothing is left in the project, `agentcore deploy --yes` deletes the project's CloudFormation stack and the credential providers it deployed. Run it only in the project you want to tear down.
+
+### Python/boto3 helper (`harness-oauth-demo`)
+
+If you ran `oauth_gateway.py` (see below) with `--skip-cleanup`, remove what it created:
 
 ```python
 from utils.setup_helpers import cleanup_all

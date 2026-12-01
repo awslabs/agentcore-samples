@@ -36,7 +36,7 @@ uses the `bedrock` model provider — auth is handled by the harness execution r
 - **AWS credentials** for a harness preview region: `us-east-1`, `us-west-2`,
   `ap-southeast-2`, or `eu-central-1`.
   ```bash
-  export AWS_DEFAULT_REGION=us-west-2
+  export AWS_REGION=us-west-2 AWS_DEFAULT_REGION=us-west-2   # the CLI reads AWS_REGION first
   ```
 - **Bedrock model access** enabled for the OpenAI GPT-OSS models in your account.
   Check what's available:
@@ -57,8 +57,7 @@ cd openaiharness
 `agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
 
 `create` without `--template` gives you an empty project with no code-based agent,
-just the structure a harness needs. (Don't pass `--skip-install`: the CDK toolchain must be installed
-or `deploy` fails its TypeScript build.)
+just the structure a harness needs.
 
 ### 2. Add the harness
 

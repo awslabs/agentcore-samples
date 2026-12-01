@@ -103,7 +103,7 @@ agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit 
 Create and deploy a harness project:
 
 ```bash
-# Interactive wizard (select "Harness" as project type when prompted)
+# Interactive wizard (answer "what kind of agent to start with?" with `config-based`)
 agentcore create
 
 # Or non-interactive
