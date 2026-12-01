@@ -17,7 +17,7 @@ Usage:
 Prerequisites:
     - bash setup_roles.sh        (creates the four IAM roles — once per account)
     - cp .env.sample .env        (fill in CDP credentials, role ARNs, CONTENT_DISTRIBUTION_URL)
-    - npm install -g @aws/agentcore@0.30.0
+    - npm install -g @aws/agentcore@^1.3.0   (AgentCore CLI 1.3.0 or later)
     - AWS CDK v2 installed
     - Content provider deployed: cd content-provider && PAY_TO=0x<wallet> bash deploy.sh
       then set CONTENT_DISTRIBUTION_URL in .env to the printed CloudFront URL
@@ -428,70 +428,65 @@ def run_cmd(cmd, cwd=None):
 # 5a. Scaffold the project (idempotent)
 if not os.path.isdir(RUNTIME_DIR):
     print(f"Scaffolding {RUNTIME_DIR}/ ...")
+    # Empty project (no Runtime yet); Step 5e installs the CDK deps.
     run_cmd(
         [
             "agentcore",
             "create",
             "--name",
-            AGENT_NAME,
-            "--project-name",
             PROJECT_NAME,
-            "--defaults",
-            "--no-agent",
             "--skip-git",
-            "--skip-python-setup",
             "--skip-install",
-            "--json",
         ]
     )
 
-    # Add the agent as a Container build
+    # The generated .gitignore re-includes agentcore/.cli/deployed-state.json
+    # (account ID, ARNs). Drop that line so the deployed state is never committed.
+    gitignore_path = os.path.join(RUNTIME_DIR, ".gitignore")
+    with open(gitignore_path) as f:
+        gitignore_lines = f.read().splitlines()
+    with open(gitignore_path, "w") as f:
+        f.write(
+            "\n".join(line for line in gitignore_lines if line.strip() != "!agentcore/.cli/deployed-state.json") + "\n"
+        )
+
+    # Add the agent Runtime. `add runtime` writes only docs to app/<name>/; the
+    # code, pyproject.toml, and Dockerfile are copied in Step 5b. The Dockerfile in
+    # app/<name>/ switches the Runtime to a Container build on deploy.
     run_cmd(
         [
             "agentcore",
             "add",
-            "agent",
-            "--type",
-            "byo",
+            "runtime",
             "--name",
             AGENT_NAME,
-            "--build",
-            "Container",
             "--language",
-            "Python",
-            "--framework",
-            "Strands",
-            "--model-provider",
-            "Bedrock",
-            "--code-location",
-            f"app/{AGENT_NAME}",
-            "--entrypoint",
-            "main.py",
-            "--network-mode",
-            "PUBLIC",
+            "python",
             "--protocol",
             "HTTP",
-            "--idle-timeout",
-            "600",
-            "--max-lifetime",
-            "1800",
-            "--json",
+            "--network-mode",
+            "PUBLIC",
+            "--lifecycle-configuration",
+            json.dumps({"idleRuntimeSessionTimeout": 600, "maxLifetime": 1800}),
         ],
         cwd=RUNTIME_DIR,
     )
 
-# 5b. Copy the agent code, requirements, and Dockerfile into the scaffold
+# 5b. Copy the agent code, pyproject.toml, requirements, and Dockerfile into the scaffold
 # Container build: Playwright bundles a Node.js driver binary that needs its
 # executable bit preserved — requires Container build, not CodeZip.
 agent_dst = os.path.join(RUNTIME_DIR, "app", AGENT_NAME)
 os.makedirs(agent_dst, exist_ok=True)
 shutil.copy("agent/payment_agent.py", os.path.join(agent_dst, "main.py"))
+shutil.copy("agent/pyproject.toml", os.path.join(agent_dst, "pyproject.toml"))
 shutil.copy("agent/requirements.txt", os.path.join(agent_dst, "requirements.txt"))
 shutil.copy("agent/Dockerfile", os.path.join(agent_dst, "Dockerfile"))
 print(f"Copied agent + Dockerfile into {agent_dst}/")
 
 # 5c. Pin executionRoleArn + Python 3.13 in the runtime config
-# Python 3.13: Strands + anyio hits a weakref.NoneType bug on 3.14.
+# Python 3.13: Strands + anyio hits a weakref.NoneType bug on 3.14. For this
+# Container build the Dockerfile's python:3.13 base image sets the version; the
+# AgentCore CLI drops runtimeVersion from Container runtimes on deploy.
 config_path = os.path.join(RUNTIME_DIR, "agentcore", "agentcore.json")
 with open(config_path) as f:
     project_config = json.load(f)
@@ -540,9 +535,10 @@ print("Deploying to AgentCore Runtime — this can take 5-10 minutes (CodeBuild)
 run_cmd(["agentcore", "deploy", "--yes"], cwd=RUNTIME_DIR)
 print("Agent deployed")
 
-# Capture the deployed agent runtime ARN
+# Capture the deployed agent runtime ARN (`agentcore status` prints JSON:
+# {"projectName", "target", "region", "resources": [{"resourceType", "name", "arn", ...}]})
 status_proc = subprocess.run(
-    ["agentcore", "status", "--type", "agent", "--json"],
+    ["agentcore", "status"],
     cwd=RUNTIME_DIR,
     capture_output=True,
     text=True,
@@ -563,7 +559,7 @@ entries = status if isinstance(status, list) else status.get("resources", [])
 AGENT_RUNTIME_ARN = None
 for entry in entries:
     name = entry.get("name") or entry.get("agentName")
-    if name == AGENT_NAME:
+    if entry.get("resourceType", "runtime") == "runtime" and name == AGENT_NAME:
         AGENT_RUNTIME_ARN = (
             entry.get("identifier") or entry.get("agentRuntimeArn") or entry.get("runtimeArn") or entry.get("arn")
         )
@@ -620,4 +616,4 @@ if "availableLimits" in session_data:
 
 print()
 print("Done. View the trace at: https://console.aws.amazon.com/cloudwatch/home#gen-ai-observability:agent-core")
-print(f"Cleanup: cd {RUNTIME_DIR} && agentcore remove all -y")
+print(f"Cleanup: cd {RUNTIME_DIR} && agentcore remove all && agentcore deploy --yes")

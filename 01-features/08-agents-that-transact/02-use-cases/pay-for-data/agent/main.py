@@ -507,8 +507,10 @@ def handle_request(payload: dict, context=None) -> dict:
     from strands import Agent
     from strands.models import BedrockModel
 
-    # Unwrap the agentcore invoke double-wrapping:
-    # `agentcore invoke '{"key": "val"}'` → payload = {"prompt": '{"key":"val"}'}
+    # Accept both payload shapes. AgentCore CLI v0's positional invoke double-wrapped
+    # the JSON: `agentcore invoke '{"key": "val"}'` → payload = {"prompt": '{"key":"val"}'}
+    # (unwrap it). v1's `agentcore invoke --payload` and boto3 invoke_agent_runtime
+    # send the JSON body as is.
     raw_prompt = payload.get("prompt", "")
     if isinstance(raw_prompt, str) and raw_prompt.strip().startswith("{"):
         try:

@@ -253,13 +253,13 @@ maximum `uint256` value as a string grants an unlimited allowance instead.
   ```bash
   pip install -r requirements.txt
   ```
-- **AgentCore CLI (optional)** — only for the inspect step. Requires Node.js 20+:
+- **AgentCore CLI 1.3.0 or later (optional)** — only for the inspect step. Requires Node.js 20.12+:
   ```bash
-  npm install -g @aws/agentcore@0.30.0
-  node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-    || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-  agentcore --version | grep -q '^0\.' \
-    || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
   ```
 
 ## Walkthrough
@@ -376,9 +376,18 @@ curl -s https://api.surplusintelligence.ai/v1/models | jq -r '.data[].id'
 ## Inspect / verify
 
 ```bash
-# Live view of managers, connectors, and payment status (requires the AgentCore CLI), run from the
-# Tutorial 00 project dir because `status --type payment` reads a scaffolded project's config:
-cd ../00-setup-agentcore-payments/PaymentSetup && agentcore status --type payment
+# Deployed manager and connector (requires the AgentCore CLI), run from the Tutorial 00 project
+# dir because `agentcore status` reads a scaffolded project's config:
+cd ../00-setup-agentcore-payments/PaymentSetup
+agentcore status | python3 -c '
+import json, sys
+for r in json.load(sys.stdin)["resources"]:
+    if r["resourceType"] == "payment-manager":
+        print("manager  ", r["name"], r.get("arn", "(not deployed)"))
+        for c in r.get("children", []):
+            print("connector", c["name"], c.get("id", "(not deployed)"))
+'
+cd -
 ```
 
 Read the session's remaining authorization limit, which is what the script prints between steps:

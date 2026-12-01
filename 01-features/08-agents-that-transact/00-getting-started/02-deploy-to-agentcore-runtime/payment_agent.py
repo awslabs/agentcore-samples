@@ -16,9 +16,9 @@ The agent does not read payment config from environment variables.
 This keeps the agent stateless and enforces that the app backend
 controls what the agent can access.
 
-Deployment:
-    agentcore create --name PaymentAgent --framework Strands --protocol HTTP \
-      --model-provider Bedrock --memory none
+Deployment (AgentCore CLI 1.3.0+, see README.md):
+    agentcore create --name PaymentAgent --template agent-python-minimal
+    cp payment_agent.py PaymentAgent/app/agent/main.py
     agentcore deploy
 """
 
@@ -67,7 +67,9 @@ def handle_request(payload, context=None):
     The agent runs under ProcessPaymentRole and can only spend within
     the session budget. It cannot create sessions or instruments.
     """
-    # agentcore invoke wraps the JSON arg as {"prompt": "<json-string>"}
+    # Accept both payload shapes: AgentCore CLI v0's positional invoke wrapped the JSON
+    # arg as {"prompt": "<json-string>"}, while v1's `invoke --payload` (and boto3
+    # invoke_agent_runtime) send the JSON body as is.
     raw_prompt = payload.get("prompt", "")
     if isinstance(raw_prompt, str) and raw_prompt.strip().startswith("{"):
         try:

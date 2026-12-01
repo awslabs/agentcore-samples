@@ -99,8 +99,8 @@ Backend                     End User UI (WalletHub / Privy frontend)
   ```bash
   pip install -r requirements.txt
   ```
-- **AgentCore CLI** (used only to inspect the shared stack from Tutorial 00's project dir) —
-  `npm install -g @aws/agentcore@0.30.0`.
+- **AgentCore CLI 1.3.0 or later** (used only to inspect the shared stack from Tutorial 00's project dir) —
+  `npm install -g @aws/agentcore@^1.3.0`.
 
 ## Walkthrough
 
@@ -114,11 +114,18 @@ run all of them at once? `python user_onboarding.py` does the same operations en
 
 The `agentcore status` command reads a scaffolded project's config, so run it from Tutorial 00's
 project directory, where that config lives. This confirms the manager and connector you'll build on
-are live.
+are deployed.
 
 ```bash
 cd ../00-setup-agentcore-payments/PaymentSetup
-agentcore status --type payment
+agentcore status | python3 -c '
+import json, sys
+for r in json.load(sys.stdin)["resources"]:
+    if r["resourceType"] == "payment-manager":
+        print("manager  ", r["name"], r.get("arn", "(not deployed)"))
+        for c in r.get("children", []):
+            print("connector", c["name"], c.get("id", "(not deployed)"))
+'
 cd -            # back to the tutorial-03 folder
 ```
 
@@ -243,8 +250,8 @@ Before the agent can sign transactions, the end user grants permission once per 
 
 ## Inspect / verify
 
-To confirm the managers, connectors, and live payment status, re-run the
-`agentcore status --type payment` check from [Step 1](#step-1--confirm-the-shared-stack-from-tutorial-00).
+To confirm the deployed manager and connectors, re-run the
+`agentcore status` check from [Step 1](#step-1--confirm-the-shared-stack-from-tutorial-00).
 The script prints each new instrument id, wallet address, session id, and remaining budget as it runs.
 
 ## Troubleshooting
@@ -256,7 +263,7 @@ The script prints each new instrument id, wallet address, session id, and remain
 | `list_payment_instruments` returns empty | Wrong `payment_connector_id` | Instruments are scoped to a connector — pass `PAYMENT_CONNECTOR_ID` from `.env` |
 | `ProcessPayment` fails with a signing error (in a later tutorial) | Delegation not completed | Coinbase: CDP Portal → Wallets → Embedded Wallet → Policies. Privy: complete **Connect agent → Give access** |
 | `ImportError: PaymentManager` | Wrong import path | Import from `bedrock_agentcore.payments` (not `...payments.manager`) |
-| `agentcore: command not found` | CLI not installed (inspection step only) | `npm install -g @aws/agentcore@0.30.0` |
+| `agentcore: command not found` | CLI not installed (inspection step only) | `npm install -g @aws/agentcore@^1.3.0` |
 
 ## Clean Up
 
@@ -281,10 +288,10 @@ Then remove the shared stack with the AgentCore CLI:
 ```bash
 cd ../00-setup-agentcore-payments/PaymentSetup
 
-agentcore remove payment-connector --manager MyPaymentManager --name MyCoinbaseConnector -y   # or MyPrivyConnector
-agentcore remove payment-manager --name MyPaymentManager -y
-agentcore deploy -y            # applies the removal in AWS
-agentcore remove all -y        # removes the scaffolded runtime project
+agentcore remove payment-connector --manager MyPaymentManager --name MyCoinbaseConnector   # or MyPrivyConnector
+agentcore remove payment-manager --name MyPaymentManager
+agentcore remove credential --name MyCoinbaseCredential   # skip for Quick create
+agentcore deploy --yes            # deletes the emptied project's stack in AWS
 ```
 
 ## Next steps

@@ -72,8 +72,8 @@ PaymentConnector. Only the `.env` values differ.
   populated with `PAYMENT_MANAGER_ARN`, `USER_ID`, `INSTRUMENT_ID`, and region.
 - **Funded wallet with delegated signing** — the instrument must be `ACTIVE` (funded with testnet
   USDC and delegated-signing granted in Tutorial 00 or Tutorial 03). The script asserts this.
-- **AgentCore CLI** (this tutorial provisions the Gateway with it): `npm install -g @aws/agentcore@0.30.0`
-  (Node.js 20+).
+- **AgentCore CLI 1.3.0 or later** (this tutorial provisions the Gateway with it): `npm install -g @aws/agentcore@^1.3.0`
+  (Node.js 20.12+).
 - **AWS CLI configured**: `aws sts get-caller-identity`.
 - **Region** — the SDK reads the region from the `AWS_REGION` env var (default `us-west-2`). Set
   `AWS_REGION` (in your shell or the shared `.env`) to your Tutorial 00 stack region so
@@ -88,31 +88,32 @@ PaymentConnector. Only the `.env` values differ.
 ### Step 1 — Provision the Gateway + Bazaar target with the CLI
 
 Scaffold a small project to hold the Gateway, add the Gateway and the Coinbase x402 Bazaar as an
-`mcp-server` target, deploy, then fetch the Gateway URL and auth. Run these from this tutorial folder;
-`agentcore create` drops you into a new `BazaarAgent/` project directory.
+MCP server target, deploy, then look up the Gateway URL. Run these from this tutorial folder; then
+`cd` into the new `BazaarAgent/` project directory.
 
 ```bash
-# Scaffold a project to hold the Gateway
-agentcore create --name BazaarAgent --framework Strands --protocol HTTP --model-provider Bedrock --memory none
+# Scaffold an empty project (no Runtime) to hold the Gateway
+agentcore create --name BazaarAgent
 cd BazaarAgent
 
-# Add the Gateway and the Coinbase x402 Bazaar as an mcp-server target
+# Add the Gateway and the Coinbase x402 Bazaar as an MCP server target
 agentcore add gateway --name BazaarGateway
 agentcore add gateway-target \
+  --gateway BazaarGateway \
   --name CoinbaseBazaar \
-  --type mcp-server \
-  --endpoint https://api.cdp.coinbase.com/platform/v2/x402/discovery/mcp \
-  --gateway BazaarGateway
+  --endpoint https://api.cdp.coinbase.com/platform/v2/x402/discovery/mcp
 
-# Deploy the Gateway, then fetch its URL + auth
-agentcore deploy -y
-agentcore fetch access --name BazaarGateway --type gateway
+# Deploy the Gateway, then look up its URL (`agentcore status` prints JSON)
+agentcore deploy
+GATEWAY_ID=$(agentcore status | python3 -c 'import json, sys; print(next(r["arn"] for r in json.load(sys.stdin)["resources"] if r["resourceType"] == "gateway").rsplit("/", 1)[-1])')
+agentcore gateway get --id "$GATEWAY_ID"
 ```
 
-The `fetch access` output includes the Gateway URL you'll use in Step 2. For a `CUSTOM_JWT`
-gateway it also prints a ready-to-use bearer token (and its expiry); the `CLIENT_ID`,
-`CLIENT_SECRET`, and `TOKEN_URL` the scripts need in Step 2 come from your OIDC provider, not from
-`fetch access` — see the note below.
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
+The `gateway get` output includes the Gateway URL you'll use in Step 2. The `CLIENT_ID`,
+`CLIENT_SECRET`, and `TOKEN_URL` the scripts need for a `CUSTOM_JWT` gateway come from your OIDC
+provider — see the note below.
 
 > **Enabling `CUSTOM_JWT` inbound auth (optional; the more secure choice for anything beyond local
 > experimentation).** The Gateway defaults to `NONE` inbound auth. To require a JWT instead, supply
@@ -122,14 +123,12 @@ gateway it also prints a ready-to-use bearer token (and its expiry); the `CLIENT
 > agentcore add gateway --name BazaarGateway \
 >   --protocol-type MCP \
 >   --authorizer-type CUSTOM_JWT \
->   --discovery-url https://<issuer>/.well-known/openid-configuration \
->   --allowed-clients <client-id> \
->   --client-id <client-id> --client-secret <client-secret>
+>   --authorizer-configuration '{"customJwtAuthorizer":{"discoveryUrl":"https://<issuer>/.well-known/openid-configuration","allowedClients":["<client-id>"]}}'
 > ```
 > Any OIDC provider works — for example an Amazon Cognito user pool with a machine-to-machine
 > (`client_credentials`) app client. Use that provider's values for `CLIENT_ID`, `CLIENT_SECRET`,
-> and `TOKEN_URL` in Step 2; the scripts auto-detect them and attach the bearer token. (The
-> `--client-id`/`--client-secret` passed here let the CLI mint tokens for `fetch access`.)
+> and `TOKEN_URL` in Step 2; the scripts auto-detect them and attach the bearer token. The client
+> secret is never passed to the CLI.
 
 > **Prefer the Console?** Gateway → Create Gateway → Add Target → target type **Integrations** →
 > **Coinbase x402 Bazaar** (no outbound auth needed) configures the same Bazaar MCP server — the
@@ -137,7 +136,7 @@ gateway it also prints a ready-to-use bearer token (and its expiry); the `CLIENT
 
 ### Step 2 — Put the Gateway URL in `.env`
 
-Take the URL from `agentcore fetch access` and add it to the shared `.env`
+Take the URL from `agentcore gateway get` and add it to the shared `.env`
 (`00-getting-started/.env`):
 
 ```
@@ -182,7 +181,8 @@ The discover → call → 402 → pay → retry sequence across the Gateway and 
 
 - Confirm the Gateway deployed: `agentcore status` (run from the `BazaarAgent/` project dir created in
   Step 1).
-- Inspect payment resources: `agentcore status --type payment` (from the same project dir).
+- Inspect payment resources: run `agentcore status` from the Tutorial 00 `PaymentSetup/` project dir,
+  which declares the payment manager and connector.
 - Confirm `.env` has `GATEWAY_URL` set (and `CLIENT_ID`/`CLIENT_SECRET`/`TOKEN_URL` if `CUSTOM_JWT`).
 - The script itself prints per-session spend and remaining budget after the Bazaar calls.
 
@@ -219,7 +219,7 @@ python validate_endpoint_example.py https://api.example.com/your-endpoint GET
 | Symptom | Cause | Fix |
 |---|---|---|
 | `GATEWAY_URL not set in .env` | Gateway URL missing | Complete Step 1, then add `GATEWAY_URL=<url>` to the shared `.env` (Step 2) |
-| `agentcore: command not found` | AgentCore CLI not installed | `npm install -g @aws/agentcore@0.30.0` |
+| `agentcore: command not found` | AgentCore CLI not installed | `npm install -g @aws/agentcore@^1.3.0` |
 | MCP connection fails / 401 / 403 | Gateway not deployed, or wrong/missing auth | `agentcore status` to confirm deploy; for `CUSTOM_JWT`, set `CLIENT_ID`/`CLIENT_SECRET`/`TOKEN_URL` from your OIDC provider (README Step 1) |
 | `ModuleNotFoundError: No module named 'requests'` | Older install predating the `requests` dependency | `pip install -r requirements.txt` (needed for the `CUSTOM_JWT` OAuth token fetch) |
 | `AssertionError: Instrument is ... — fund and delegate` | Instrument not `ACTIVE` | Fund the wallet with testnet USDC and grant delegated signing (Tutorial 00 or Tutorial 03) |
@@ -231,24 +231,23 @@ python validate_endpoint_example.py https://api.example.com/your-endpoint GET
 
 Payment **sessions expire automatically** (60 min).
 
-> **Note:** `agentcore create --name BazaarAgent` scaffolds an agent **project**, so `agentcore
-> deploy -y` provisions a billable **AgentCore Runtime** alongside the Gateway — even though this
-> tutorial runs the agent **locally** (`python bazaar_gateway_agent.py`) and never invokes that
-> Runtime. `agentcore remove all -y` reclaims the scaffolded Runtime **and** the Gateway in one step.
+> **Note:** `agentcore create --name BazaarAgent` (without `--template`) scaffolds an empty
+> project, so `agentcore deploy` provisions only the Gateway and its target — the agent runs
+> **locally** (`python bazaar_gateway_agent.py`). Removing the Gateway from the project and
+> deploying again deletes it.
 
 ```bash
 cd BazaarAgent
 
-# Reclaim all AgentCore project resources (the scaffolded Runtime + the Gateway)
-agentcore remove all -y
-
-# Granular option — remove only the Gateway, keep the rest
-agentcore remove gateway --name BazaarGateway -y
+# Remove the Gateway (and its target) from the project, then deploy the empty project.
+# With nothing left, `deploy --yes` deletes the project's stack and every resource in it.
+agentcore remove gateway --name BazaarGateway
+agentcore deploy --yes
 ```
 
 The payment manager, connector, and instrument are shared across tutorials — tear them down with the
 Clean Up section in **Tutorial 00** (SDK instrument delete, then `agentcore remove payment-connector`
-/ `remove payment-manager` / `deploy -y`).
+/ `remove payment-manager` / `deploy --yes`).
 
 ## Next steps
 

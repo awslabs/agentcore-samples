@@ -50,7 +50,7 @@ Developer machine                        AgentCore CLI                    AWS
   │ agentcore add payment-manager ────────────►│                            │
   │ agentcore add payment-connector ──────────►│  (patches project locally, │
   │                                            │   stores creds in .env.local)│
-  │ agentcore deploy -y ──────────────────────►│───────────────────────────►│ Creates:
+  │ agentcore deploy ─────────────────────────►│───────────────────────────►│ Creates:
   │                                            │                            │  - ProcessPaymentRole
   │                                            │                            │  - ResourceRetrievalRole
   │                                            │                            │  - PaymentCredentialProvider
@@ -78,14 +78,15 @@ Management / ProcessPayment / ResourceRetrieval **4-role separation**, see the b
   ```bash
   pip install -r requirements.txt
   ```
-- **AgentCore CLI** (Node.js 20+) — this tutorial runs `agentcore` commands. These tutorials were
-  validated against the 1.0.0-preview line and have not been re-verified on `0.30.0`; run `agentcore --version` to check yours:
+- **AgentCore CLI 1.3.0 or later (1.x)** (Node.js 20.12+) — this tutorial runs `agentcore` commands. These
+  tutorials were validated against the 1.0.0-preview line and have not been re-verified end to end on 1.3.0;
+  run `agentcore --version` to check yours:
   ```bash
-  npm install -g @aws/agentcore@0.30.0
-  node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-    || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-  agentcore --version | grep -q '^0\.' \
-    || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
   ```
 - **Wallet-provider credentials in `../.env`** — captured in Step 1 by running one of the
   `providers/*_account_setup.py` scripts. Coinbase CDP needs `COINBASE_API_KEY_ID`,
@@ -127,17 +128,19 @@ deploy. Because the manager and connector are added *before* `agentcore deploy`,
 execution role with `ProcessPayment` permissions already attached — no separate IAM patch step.
 
 ```bash
-# 1. Scaffold a project to hold the payment configuration
-agentcore create --name PaymentSetup --framework Strands --protocol HTTP --model-provider Bedrock --memory none
+# 1. Scaffold an empty project (no Runtime) to hold the payment configuration
+agentcore create --name PaymentSetup
 cd PaymentSetup
 
-# 2. Add a payment manager
-agentcore add payment-manager --name MyPaymentManager --auto-payment true --default-spend-limit 1.00
+# 2. Add a payment manager (auto-payment is on by default)
+agentcore add payment-manager --name MyPaymentManager --default-spend-limit 1.00
 ```
 
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
 > **`add payment-manager` defaults to auto-payment ON with a $10.00 spend cap.** If you omit
-> `--auto-payment` and `--default-spend-limit`, the CLI defaults to `--auto-payment true` and
-> `--default-spend-limit 10.00`. This command explicitly lowers that cap to `1.00` for the tutorial —
+> `--default-spend-limit`, the CLI records `10.00`; pass `--no-auto-payment` to require manual approval
+> instead of automatic settlement. This command explicitly lowers that cap to `1.00` for the tutorial —
 > when adapting this command for your own project, set `--default-spend-limit` deliberately rather
 > than relying on the $10 default.
 
@@ -148,55 +151,77 @@ Add a payment connector for the provider you chose in Step 1 — run **one** of 
 agentcore add payment-connector \
   --manager MyPaymentManager \
   --name MyCoinbaseConnector \
-  --provider CoinbaseCDP \
-  --provision-mode QUICK_CREATE
+  --quick-create
 ```
 
+With your own credentials, first store them as a payment credential, then add a connector that uses
+it. The CLI rejects secret values typed inline: each secret is read from stdin (`-`) or a file
+(`file://`), so it never appears in your shell history or process list. The CLI keeps the values in
+`agentcore/.env.local` (gitignored) and creates the credential provider on deploy.
+
 ```bash
-# Coinbase CDP — existing credentials: paste the keys captured in Step 1
+# Read one key from the shared ../../.env (00-getting-started/.env) without putting its value
+# on a command line. Secrets go to the CLI on stdin (-) or as file:// process substitution.
+envval() { python3 -c 'import sys; from dotenv import dotenv_values; print(dotenv_values("../../.env")[sys.argv[1]], end="")' "$1"; }
+
+# Coinbase CDP — existing credentials captured in Step 1
+envval COINBASE_API_KEY_SECRET | agentcore add credentials payment \
+  --name MyCoinbaseCredential \
+  --provider CoinbaseCDP \
+  --api-key-id "$(envval COINBASE_API_KEY_ID)" \
+  --api-key-secret - \
+  --wallet-secret file://<(envval COINBASE_WALLET_SECRET)
 agentcore add payment-connector \
   --manager MyPaymentManager \
   --name MyCoinbaseConnector \
-  --provider CoinbaseCDP \
-  --api-key-id <YOUR_CDP_API_KEY_ID> \
-  --api-key-secret <YOUR_CDP_API_KEY_SECRET> \
-  --wallet-secret <YOUR_CDP_WALLET_SECRET>
+  --credential MyCoinbaseCredential
 ```
 
 ```bash
-# OR Stripe/Privy:
+# OR Stripe/Privy (define envval as above first):
+envval PRIVY_APP_SECRET | agentcore add credentials payment \
+  --name MyPrivyCredential \
+  --provider StripePrivy \
+  --app-id "$(envval PRIVY_APP_ID)" \
+  --app-secret - \
+  --authorization-id "$(envval PRIVY_AUTHORIZATION_ID)" \
+  --authorization-private-key file://<(envval PRIVY_AUTHORIZATION_PRIVATE_KEY)
 agentcore add payment-connector \
   --manager MyPaymentManager \
   --name MyPrivyConnector \
-  --provider StripePrivy \
-  --app-id <YOUR_PRIVY_APP_ID> \
-  --app-secret <YOUR_PRIVY_APP_SECRET> \
-  --authorization-id <YOUR_PRIVY_AUTHORIZATION_ID> \
-  --authorization-private-key <YOUR_PRIVY_PRIVATE_KEY_BASE64>
+  --credential MyPrivyCredential
 ```
 
-Validate the payment configuration, then deploy. `validate` catches a missing or bad credential value
-early instead of letting deploy fail partway through. `deploy` provisions the IAM roles, credential
-provider, manager, and connector.
+Deploy, then read back what was created. `add` checks each credential's format when you run it, and
+`deploy` validates the whole project before it changes anything in AWS. `deploy` provisions the IAM
+roles, credential provider, manager, and connector.
 
 ```bash
-# 3. Sanity-check the payment config, then deploy
-agentcore validate
-agentcore deploy -y
+# 3. Deploy (the first deploy creates the default target from your AWS account and region)
+agentcore deploy
 
-# 4. Read back the created resource ARNs/IDs
-agentcore status --type payment
+# 4. Read back the created resource ARNs (agentcore status prints JSON)
+agentcore status | python3 -c '
+import json, sys
+for r in json.load(sys.stdin)["resources"]:
+    if r["resourceType"] == "payment-manager":
+        print("manager  ", r["name"], r.get("arn", "(not deployed)"))
+        for c in r.get("children", []):
+            print("connector", c["name"], c.get("id", "(not deployed)"))
+'
 ```
 
 > **Using Coinbase Quick create?** `agentcore deploy` creates the connector in `PENDING_AUTHENTICATION`
 > and prints an `authorizationUrl`. Open it, sign in to Coinbase, and grant access — the connector then
 > moves to `READY`. The link is single-use and short-lived; if it expires before you finish, re-run
-> `agentcore deploy` to issue a fresh one. Re-run `agentcore status --type payment` and confirm `READY` before continuing to Step 3.
+> `agentcore deploy` to issue a fresh one. Check the connector with
+> `agentcore payment connector get --manager-id <PAYMENT_MANAGER_ID> --connector-id <PAYMENT_CONNECTOR_ID>`
+> and confirm `READY` before continuing to Step 3.
 > Quick create requires an active [Coinbase Wallets for AgentCore Payments Marketplace subscription](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/payments-marketplace-subscription.html);
 > without it, deploy fails with `SubscriptionRequiredException` (HTTP 403) and the error message includes the listing URL to subscribe.
 
-From the `agentcore status --type payment` output, copy the **Payment Manager ARN** and **Payment
-Connector ID** and export them (you'll pass them to the commands in Step 3):
+From the `agentcore status` output, copy the **Payment Manager ARN** and the **Payment Connector ID**
+and export them (you'll pass them to the commands in Step 3):
 
 ```bash
 export PAYMENT_MANAGER_ARN="arn:aws:bedrock-agentcore:...:payment-manager/..."
@@ -206,9 +231,10 @@ export PAYMENT_CONNECTOR_ID="payment-connector-..."
 Also write `PAYMENT_MANAGER_ARN`, `PAYMENT_MANAGER_ID` (the ARN's last path segment), and
 `PAYMENT_CONNECTOR_ID` to `../.env` — downstream tutorials read them from there.
 
-> `--default-spend-limit 1.00` applies **only** to `agentcore invoke --auto-session`, where the CLI
-> mints a session from the manager's default. In Step 3 you create an explicit budgeted session so
-> you have a `SESSION_ID` the downstream tutorials can use.
+> CLI 1.3.0 records `--default-spend-limit 1.00` in `agentcore/agentcore.json`, but no 1.3.0 command
+> creates sessions from it (`agentcore invoke` has no `--auto-session`). The budget that is enforced is
+> the one on each payment session: in Step 3 you create an explicit budgeted session so you have a
+> `SESSION_ID` the downstream tutorials can use.
 
 ### Step 3 — Create the per-user wallet and session with the AgentCore SDK
 
@@ -289,9 +315,18 @@ connector, wallet, and session with no changes.
 ## Inspect / verify
 
 ```bash
-# Run from inside PaymentSetup/ — lists managers, connectors, and live status
+# Run from inside PaymentSetup/ — lists the deployed manager and connector ARNs
 cd PaymentSetup
-agentcore status --type payment
+agentcore status | python3 -c '
+import json, sys
+for r in json.load(sys.stdin)["resources"]:
+    if r["resourceType"] == "payment-manager":
+        print("manager  ", r["name"], r.get("arn", "(not deployed)"))
+        for c in r.get("children", []):
+            print("connector", c["name"], c.get("id", "(not deployed)"))
+'
+# Live connector status (READY, PENDING_AUTHENTICATION, ...)
+agentcore payment connector get --manager-id "$PAYMENT_MANAGER_ID" --connector-id "$PAYMENT_CONNECTOR_ID"
 ```
 
 Confirm `../.env` now contains `PAYMENT_MANAGER_ARN`, `PAYMENT_MANAGER_ID`, `PAYMENT_CONNECTOR_ID`,
@@ -342,8 +377,8 @@ print(f"balance: {micro / 1_000_000:.2f} USDC")
 
 | Error | Cause | Fix |
 |---|---|---|
-| `agentcore: command not found` | CLI not installed | `npm install -g @aws/agentcore@0.30.0` |
-| `add payment-connector` fails on a missing credential | Required provider flag not provided | Re-check the credential keys in `../.env`; re-run with all flags |
+| `agentcore: command not found` | CLI not installed | `npm install -g @aws/agentcore@^1.3.0` |
+| `add credentials payment` rejects a value | Missing flag, or a secret that is not the expected base64 key | Re-check the credential keys in `../.env`; re-run with all flags |
 | Payment Manager stuck in `CREATING` | IAM propagation | Wait ~2 min; if `CREATE_FAILED`, check the service role |
 | Instrument status stays `CREATING` | Wallet provisioning is async | Ensure `LINKED_EMAIL` is a real address; keep polling |
 | `Delegated signing grant is not active` | Consent step not completed | Do Step 4 (funding + signing) |
@@ -370,20 +405,20 @@ manager.delete_payment_instrument(
 )
 ```
 
-2. Remove the connector + manager from the CLI project, then deploy to tear down in AWS:
+2. Remove the connector + manager (and the credential, if you added one) from the CLI project, then
+   deploy to tear down in AWS. With nothing left in the project, `deploy --yes` deletes the project's
+   stack and the credential providers it created:
 
 ```bash
 cd PaymentSetup
-agentcore remove payment-connector --manager MyPaymentManager --name MyCoinbaseConnector -y   # or MyPrivyConnector
-agentcore remove payment-manager --name MyPaymentManager -y
-agentcore deploy -y            # `remove` only updates local config; deploy tears down the AWS resources
+agentcore remove payment-connector --manager MyPaymentManager --name MyCoinbaseConnector   # or MyPrivyConnector
+agentcore remove payment-manager --name MyPaymentManager
+agentcore remove credential --name MyCoinbaseCredential   # or MyPrivyCredential; skip for Quick create
+agentcore deploy --yes         # `remove` only updates local config; deploy tears down the AWS resources
 ```
 
-3. Remove the scaffolded runtime project:
-
-```bash
-agentcore remove all -y
-```
+3. If anything else is left in the project, `agentcore remove all` empties it (it asks for
+   confirmation), and the next `agentcore deploy --yes` deletes what remains. Run it only in this project.
 
 Payment sessions expire automatically. If you used the boto3 `setup_agentcore_payments.py` path
 instead, run its cleanup section and delete the four IAM roles + `/aws/vendedlogs/bedrock-agentcore/*`

@@ -84,7 +84,9 @@ def handle_request(payload, context=None):
             payment_instrument_id  — wallet to pay from
         context: AgentCore Runtime context (provides session_id, etc.)
     """
-    # `agentcore invoke` wraps a JSON arg as {"prompt": "<json-string>"}; unwrap it.
+    # Accept both payload shapes: AgentCore CLI v0's positional invoke wrapped a JSON
+    # arg as {"prompt": "<json-string>"} (unwrap it), while v1's `invoke --payload` and
+    # boto3 invoke_agent_runtime send the JSON body as is.
     raw_prompt = payload.get("prompt", "")
     if isinstance(raw_prompt, str) and raw_prompt.strip().startswith("{"):
         try:

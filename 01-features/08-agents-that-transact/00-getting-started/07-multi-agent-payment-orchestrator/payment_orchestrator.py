@@ -10,8 +10,9 @@ The app backend passes two session IDs and two instrument IDs via the
 invocation payload. Each specialist gets its own plugin with its own
 budget. The orchestrator cannot spend — structural enforcement.
 
-Deployment:
-    agentcore create --name PaymentOrchestrator --defaults
+Deployment (AgentCore CLI 1.3.0+, see README.md Step 3):
+    agentcore create --name PaymentOrchestrator --template agent-python-minimal
+    cp payment_orchestrator.py PaymentOrchestrator/app/agent/main.py
     agentcore deploy
 """
 
@@ -51,7 +52,9 @@ def handle_request(payload, context=None):
             - discovery_session_id: Session B (discovery agent budget)
             - discovery_instrument_id: Privy instrument
     """
-    # agentcore invoke wraps the JSON arg as {"prompt": "<json-string>"} — unwrap it.
+    # Accept both payload shapes: AgentCore CLI v0's positional invoke wrapped the JSON
+    # arg as {"prompt": "<json-string>"} (unwrap it), while v1's `invoke --payload` and
+    # boto3 invoke_agent_runtime send the JSON body as is.
     raw_prompt = payload.get("prompt", "")
     if isinstance(raw_prompt, str) and raw_prompt.strip().startswith("{"):
         try:
