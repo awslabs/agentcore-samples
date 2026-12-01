@@ -290,7 +290,7 @@ cd ../00-setup-agentcore-payments/PaymentSetup
 
 agentcore remove payment-connector --manager MyPaymentManager --name MyCoinbaseConnector   # or MyPrivyConnector
 agentcore remove payment-manager --name MyPaymentManager
-agentcore remove credential --name MyCoinbaseCredential   # skip for Quick create
+agentcore remove credential --name MyCoinbaseCredential   # or MyPrivyCredential; skip for Quick create
 agentcore deploy --yes            # deletes the emptied project's stack in AWS
 ```
 

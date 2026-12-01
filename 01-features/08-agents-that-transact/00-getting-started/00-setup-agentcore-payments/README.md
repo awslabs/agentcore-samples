@@ -138,11 +138,12 @@ agentcore add payment-manager --name MyPaymentManager --default-spend-limit 1.00
 
 `agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
 
-> **`add payment-manager` defaults to auto-payment ON with a $10.00 spend cap.** If you omit
-> `--default-spend-limit`, the CLI records `10.00`; pass `--no-auto-payment` to require manual approval
-> instead of automatic settlement. This command explicitly lowers that cap to `1.00` for the tutorial —
-> when adapting this command for your own project, set `--default-spend-limit` deliberately rather
-> than relying on the $10 default.
+> **`--default-spend-limit` is recorded only; CLI 1.3.0 does not enforce it.** The value is written to
+> `agentcore.json` (default `10.00`), but nothing in the CLI or its CDK library applies it, so it is not a
+> spending cap. The enforced limit is the session budget (`maxSpendAmount`) you set when you create a
+> payment session through the SDK. `--no-auto-payment` only sets an `AGENTCORE_PAYMENT_*_AUTO_PAYMENT`
+> environment variable on Runtimes in the same project; it does not require manual approval for payments
+> made by other code. Set session budgets deliberately when adapting these samples.
 
 Add a payment connector for the provider you chose in Step 1 — run **one** of these:
 
@@ -162,7 +163,7 @@ it. The CLI rejects secret values typed inline: each secret is read from stdin (
 ```bash
 # Read one key from the shared ../../.env (00-getting-started/.env) without putting its value
 # on a command line. Secrets go to the CLI on stdin (-) or as file:// process substitution.
-envval() { python3 -c 'import sys; from dotenv import dotenv_values; print(dotenv_values("../../.env")[sys.argv[1]], end="")' "$1"; }
+envval() { python3 -c 'import sys; from dotenv import dotenv_values; v = dotenv_values("../../.env").get(sys.argv[1]); sys.exit(sys.argv[1] + " is missing or empty in ../../.env") if not v else print(v, end="")' "$1"; }
 
 # Coinbase CDP — existing credentials captured in Step 1
 envval COINBASE_API_KEY_SECRET | agentcore add credentials payment \

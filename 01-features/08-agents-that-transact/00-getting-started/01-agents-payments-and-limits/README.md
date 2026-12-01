@@ -292,7 +292,7 @@ Tutorial 00 (delete the per-user instrument with the SDK first — see Tutorial 
 cd ../00-setup-agentcore-payments/PaymentSetup
 agentcore remove payment-connector --manager MyPaymentManager --name MyCoinbaseConnector
 agentcore remove payment-manager --name MyPaymentManager
-agentcore remove credential --name MyCoinbaseCredential   # skip for Quick create
+agentcore remove credential --name MyCoinbaseCredential   # or MyPrivyCredential; skip for Quick create
 agentcore deploy --yes        # deletes the emptied project's stack in AWS
 ```
 
