@@ -26,7 +26,7 @@ import re
 import sys
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -396,7 +396,7 @@ def _build_skill_trajectory(session_id: str, invoked_skill: str | None, skill_co
         Trace,
     )
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     spans: list[Any] = []
     if invoked_skill and invoked_skill != "N/A" and skill_content and skill_content != "N/A":
         spans.append(
@@ -517,7 +517,7 @@ def main() -> int:
     for scenario in scenarios:
         session_id = f"skill-eval-{uuid.uuid4()}"
         print(f"\n  [{scenario['name']}] session={session_id}")
-        start = datetime.now(timezone.utc)
+        start = datetime.now(UTC)
         response = _invoke_agent(agentcore_client, config["agent_arn"], session_id, scenario["prompt"])
         print(f"  Response: {response[:180]}")
         sessions.append({**scenario, "session_id": session_id, "start": start, "response": response})
@@ -561,7 +561,7 @@ def main() -> int:
     failures: list[str] = []
 
     for session in sessions:
-        end_time = datetime.now(timezone.utc)
+        end_time = datetime.now(UTC)
         print(f"\n  --- {session['name']} ---")
 
         # Query the unified runtime log group once and pull the skills-span signal

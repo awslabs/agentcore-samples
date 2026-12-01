@@ -266,7 +266,7 @@ to `recommended_prompt.txt`, then build each bundle's components with
 
 ```bash
 bundle_components() {  # usage: bundle_components <prompt-file>
-  python3 -c 'import json, sys; print(json.dumps({"{{runtime:agent}}": {"configuration": {"systemPrompt": open(sys.argv[1]).read()}}}))' "$1"
+  python3 -c 'import json, sys; print(json.dumps({"{{runtime:agent}}": {"configuration": {"system_prompt": open(sys.argv[1]).read()}}}))' "$1"
 }
 
 # Create control bundle (original prompt)
@@ -316,6 +316,11 @@ agentcore eval ab-test config-based run \
 # Monitor results
 agentcore eval ab-test get --id <bundle-ab-test-id>
 ```
+
+> **Warning:** Without `--role-arn`, each `ab-test ... run` auto-creates a broad IAM role
+> (`AgentCoreABTest-<test-name>-<hash>`) that can create, update, and delete Gateway rules on any
+> AgentCore resource in the account and Region. `ab-test delete` does not remove it, so Step 7 deletes
+> it. To avoid it, pass `--role-arn` with your own least-privilege role.
 
 ### Step 6b: A/B Test -- Target-Based Routing (Phased Rollout)
 
@@ -367,6 +372,12 @@ agentcore eval ab-test delete --id <bundle-ab-test-id>
 agentcore eval ab-test delete --id <target-ab-test-id>
 agentcore remove all --yes
 agentcore deploy --yes
+
+# ab-test delete keeps the execution roles the CLI auto-created; the names are derived from the test names
+for role in AgentCoreABTest-HRBundleABTest-68fff743 AgentCoreABTest-HRTargetABTest-0d2b01d2; do
+  aws iam delete-role-policy --role-name "$role" --policy-name ABTestExecutionPolicy
+  aws iam delete-role --role-name "$role"
+done
 ```
 
 ## Continuous Insights workflow
@@ -468,7 +479,11 @@ agentcore --region "$AWS_REGION" --json eval online-eval create \
 ```
 
 The CLI derives the telemetry source from the Runtime ID and auto-provisions
-the Online Evaluation execution role. Save the returned ID:
+the Online Evaluation execution role, `AgentCoreOnlineEval-<config-name>`.
+That role is broad (for example, it can invoke any Lambda function in the
+account and Region), and `online-eval delete` does not remove it, so step 9
+deletes it. To avoid it, pass `--role-arn` with your own least-privilege role.
+Save the returned ID:
 
 ```bash
 export ONLINE_EVALUATION_CONFIG_ID="<online-evaluation-config-id>"
@@ -679,6 +694,15 @@ agentcore --region "$AWS_REGION" eval online-eval pause \
 
 agentcore --region "$AWS_REGION" eval online-eval delete \
   --id "$FIXED_ONLINE_EVALUATION_CONFIG_ID"
+
+# online-eval delete keeps the auto-created execution roles; delete their inline policies, then the roles
+for role in "AgentCoreOnlineEval-continuous_insights_${RUNTIME_NAME}" \
+            "AgentCoreOnlineEval-continuous_insights_${FIXED_RUNTIME_NAME}"; do
+  for policy in $(aws iam list-role-policies --role-name "$role" --query PolicyNames --output text); do
+    aws iam delete-role-policy --role-name "$role" --policy-name "$policy"
+  done
+  aws iam delete-role --role-name "$role"
+done
 ```
 
 Then run `cleanup.py` once for each Runtime name. Preserve the account-level

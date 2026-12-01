@@ -62,7 +62,7 @@ def _safe(fn, label):
             print(f"  - {label} (already deleted)")
         else:
             print(f"  ✗ {label}: {e}")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - best-effort teardown, report and continue
         print(f"  ✗ {label}: {e}")
 
 

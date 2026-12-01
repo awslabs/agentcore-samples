@@ -258,6 +258,19 @@ agentcore eval online-eval create \
   --sampling-rate 100
 ```
 
+> **Warning:** Without `--role-arn`, `eval online-eval create` auto-creates a broad execution role,
+> `AgentCoreOnlineEval-<config-name>` (it can, for example, invoke any Lambda function in the account and
+> Region), and `eval online-eval delete` does not remove it. Pass your own least-privilege `--role-arn`, or
+> delete the role when you're done:
+>
+> ```bash
+> role=AgentCoreOnlineEval-HROnlineEval
+> for policy in $(aws iam list-role-policies --role-name "$role" --query PolicyNames --output text); do
+>   aws iam delete-role-policy --role-name "$role" --policy-name "$policy"
+> done
+> aws iam delete-role --role-name "$role"
+> ```
+
 See [`03-optimize/README.md`](03-optimize/README.md) for the full optimization workflow including
 configuration bundles and A/B testing.
 

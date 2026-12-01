@@ -201,7 +201,19 @@ agentcore eval online-eval create \
   --sampling-rate 100
 ```
 
-Delete it when you're done with `agentcore eval online-eval delete --id <online-eval-config-id>`.
+Without `--role-arn`, the CLI auto-creates a broad execution role, `AgentCoreOnlineEval-HRSkillsProductionEval`
+(it can, for example, invoke any Lambda function in the account and Region), and `online-eval delete` does not
+remove it. Pass your own least-privilege `--role-arn`, or delete the config and then the role when you're done:
+
+```bash
+agentcore eval online-eval delete --id <online-eval-config-id>
+
+role=AgentCoreOnlineEval-HRSkillsProductionEval
+for policy in $(aws iam list-role-policies --role-name "$role" --query PolicyNames --output text); do
+  aws iam delete-role-policy --role-name "$role" --policy-name "$policy"
+done
+aws iam delete-role --role-name "$role"
+```
 
 > **Note:** Both skill evaluators score at the tool-call level, so a session with no skill invocation (like the no-skill pay-stub control) returns zero results and is scored as an expected skip.
 
