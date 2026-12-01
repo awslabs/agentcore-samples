@@ -29,19 +29,17 @@ Prerequisites:
 - **uv** for Python agents ([install](https://docs.astral.sh/uv/getting-started/installation/))
 - **Git** (`agentcore migrate` requires the project to be committed)
 
-Install a 1.x release (1.3.0 or later) into its own directory, so your global installation isn't replaced:
+Install a 1.x release (1.3.0 or later) globally:
 
 ```bash
-npm install --prefix "$HOME/.agentcore-cli-v1" --no-save --ignore-scripts '@aws/agentcore@^1.3.0'
-# Repeat this export in each shell so subprocesses use the same CLI.
-export PATH="$HOME/.agentcore-cli-v1/node_modules/.bin:$PATH"
-node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>20||(a===20&&b>=12)?0:1)' \
-  || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -Eq '^1\.([3-9]|[1-9][0-9])\.' \
-  || { echo "ERROR: these samples need AgentCore CLI 1.3.0 or a later 1.x release"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ```
 
-Keep the CLI outside your project directory. Untracked files inside the project block `agentcore migrate`. To install it globally instead, run `npm install -g '@aws/agentcore@^1.3.0'`.
+Install the CLI globally (or anywhere outside your project directory). Untracked files inside the project block `agentcore migrate`.
 
 Both the Python-based Starter Toolkit and the AgentCore CLI provide an `agentcore` command. If the Starter Toolkit is installed, uninstall it:
 

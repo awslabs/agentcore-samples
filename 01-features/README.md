@@ -91,11 +91,11 @@ data = boto3.client('bedrock-agentcore', region_name='us-west-2')
 The AgentCore CLI is an alternative to boto3 for creating, deploying, and managing AgentCore resources. These samples target **AgentCore CLI v1, version 1.3.0 or a later 1.x release**. Install it:
 
 ```bash
-npm install -g '@aws/agentcore@^1.3.0'
-node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>20||(a===20&&b>=12)?0:1)' \
-  || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -Eq '^1\.([3-9]|[1-9][0-9])\.' \
-  || { echo "ERROR: these samples need AgentCore CLI 1.3.0 or a later 1.x release. Run: npm install -g '@aws/agentcore@^1.3.0'"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ```
 
 Moving an existing CLI v0 project? See the [migration guide](../MIGRATION.md).
