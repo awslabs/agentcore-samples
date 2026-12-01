@@ -136,18 +136,27 @@ cd myproject
 npx --yes @aws/agentcore@0.31.2 import --source /path/to/your/starter-toolkit-project/.bedrock_agentcore.yaml
 ```
 
-Before you stage anything, decide what stays out of git. `agentcore/.cli/deployed-state.json` records your account ID, and the CLI needs it locally. If the project goes to a shared repository (including a sample for this repository), delete the `!.cli/deployed-state.json` line from `agentcore/.gitignore` so the file stays on disk but untracked. `agentcore/aws-targets.json` also records your account ID and Region; leave it out of a sample. Then stage and check the file list before you commit:
+Before you stage anything, decide what stays out of git. `agentcore/.cli/deployed-state.json` records your account ID, and `agentcore/aws-targets.json` records your account ID and Region. The CLI needs both locally. v0 `create` already committed both files in its initial commit, so an ignore rule alone doesn't untrack them. If the project goes to a shared repository (including a sample for this repository), keep them on disk but take them out of git:
 
-```bash
-git add -A
-git diff --cached --name-only
-```
+1. In `agentcore/.gitignore`, delete the `!.cli/deployed-state.json` line, and add an `aws-targets.json` line.
+2. Untrack both files and stage the rest:
 
-Commit only when the list doesn't include `agentcore/.cli/deployed-state.json` or an `agentcore/aws-targets.json` you don't mean to share:
+   ```bash
+   git rm --cached agentcore/.cli/deployed-state.json agentcore/aws-targets.json
+   git add -A
+   git diff --cached --name-status
+   git ls-files agentcore/.cli/deployed-state.json agentcore/aws-targets.json
+   ```
+
+   `git diff --cached --name-status` lists both files as `D` (removed from git, still on disk). `git ls-files` prints nothing when neither file is tracked.
+
+Commit only when `git ls-files` printed nothing:
 
 ```bash
 git commit -m "Import Starter Toolkit project (CLI v0)"
 ```
+
+If you already pushed a commit that contains either file, untracking it doesn't remove it from history. Anyone who can read the repository can still see your account ID and the ARNs in that file. These files hold no credentials, so there's nothing to rotate. Treat the account ID as public, and rewrite the history only if your organization's policy calls for it.
 
 Deploy the imported project with CLI v0:
 
@@ -162,7 +171,18 @@ Deployed state must stay out of this repository. `agentcore/.cli/deployed-state.
 - A v1 project's root `.gitignore` (written by `agentcore create`) has `!agentcore/.cli/deployed-state.json`.
 - A v0 project's `agentcore/.gitignore` has `!.cli/deployed-state.json`. `agentcore migrate` leaves this file as it is, so migrated projects keep the rule.
 
-Delete those lines before you commit a sample.
+Deleting the line alone isn't enough when the file is already tracked. v0 `create` commits `deployed-state.json` and `aws-targets.json` in its initial commit, and `agentcore migrate` runs only on a committed project, so a migrated project always tracks them. v1 `create` runs `git init` without committing, but a v1 project tracks the file from your first commit after a deploy. `agentcore/aws-targets.json` records your account ID too. This repository's root `.gitignore` ignores it, but that rule doesn't apply to a file that's already tracked. Before you commit a sample:
+
+1. Delete the re-include line: `!agentcore/.cli/deployed-state.json` from the root `.gitignore` of a v1 project, or `!.cli/deployed-state.json` from `agentcore/.gitignore` of a v0 or migrated project.
+2. Untrack both files. They stay on disk for the CLI, and `--ignore-unmatch` skips a file that isn't tracked:
+
+   ```bash
+   git rm --cached --ignore-unmatch agentcore/.cli/deployed-state.json agentcore/aws-targets.json
+   git add -A
+   git ls-files agentcore/.cli/deployed-state.json agentcore/aws-targets.json
+   ```
+
+Commit only when `git ls-files` prints nothing. If either file was already pushed in an earlier commit, it stays in history: treat the account ID as public, and rewrite the history only if your organization's policy calls for it.
 
 ## Further Reading
 
