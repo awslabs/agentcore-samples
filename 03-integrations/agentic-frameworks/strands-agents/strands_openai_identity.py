@@ -11,7 +11,7 @@ from openai import AsyncOpenAI
 from starlette.exceptions import HTTPException
 from strands import Agent, tool
 from strands.hooks import BeforeModelCallEvent
-from strands.models.openai import OpenAIModel
+from strands.models.openai_responses import OpenAIResponsesModel
 
 app = BedrockAgentCoreApp()
 # Streaming/parser diagnostics can include prompts or partial tool arguments.
@@ -48,10 +48,11 @@ async def text_events(prompt, key):
             asyncio.timeout(60),
             AsyncOpenAI(api_key=key, base_url="https://api.openai.com/v1", max_retries=0) as client,
         ):
-            model = OpenAIModel(
+            model = OpenAIResponsesModel(
                 client=client,
                 model_id=os.getenv("OPENAI_MODEL_ID", "gpt-6.1-terra"),
-                params={"max_completion_tokens": 2048},
+                stateful=False,
+                params={"max_output_tokens": 2048},
             )
             agent = Agent(
                 model=model,

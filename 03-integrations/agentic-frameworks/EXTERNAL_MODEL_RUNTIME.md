@@ -36,7 +36,7 @@ cd "$project"; pwd
 if [[ $runtime == pydantic ]]; then value=${BEDROCK_MODEL_ID:?}; else value=${PROVIDER_NAME:?}; fi
 # Optional shell variables (no export needed). Unset or empty keeps the sample default.
 # ADK needs Gemini Search. Both OpenAI samples default to gpt-6.1-terra; overrides
-# must support Responses + web search (handoff) or streamed Chat Completions tools (Strands).
+# must support the Responses API with web search (handoff) or streamed function calls (Strands).
 env_pairs=("$provider_var" "$value")
 case "$runtime" in
   adk) if [[ -n ${GEMINI_MODEL_ID:-} ]]; then env_pairs+=(GEMINI_MODEL_ID "$GEMINI_MODEL_ID"); fi ;;

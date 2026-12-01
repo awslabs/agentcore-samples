@@ -12,15 +12,9 @@ import strands_openai_identity as app
 from openai import AsyncOpenAI
 
 
-def frame(delta, finish=None):
-    chunk = {
-        "id": "fixture",
-        "object": "chat.completion.chunk",
-        "created": 1,
-        "model": "fixture-model",
-        "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
-    }
-    return ("data: " + json.dumps(chunk) + "\n\n").encode()
+def frame(kind, **fields):
+    event = {"type": kind, **fields}
+    return f"event: {kind}\ndata: {json.dumps(event)}\n\n".encode()
 
 
 class StreamingTests(unittest.IsolatedAsyncioTestCase):
@@ -37,32 +31,36 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
 
         class TextStream(httpx2.AsyncByteStream):
             async def __aiter__(self):
-                yield frame({"role": "assistant", "content": "Demo: "})
+                yield frame("response.output_text.delta", delta="Demo: ")
                 if not await asyncio.to_thread(release.wait, 5):
                     raise TimeoutError("Consumer did not receive first chunk")
-                yield frame({"content": "sunny."}) + frame({}, "stop") + b"data: [DONE]\n\n"
+                yield frame("response.output_text.delta", delta="sunny.") + frame("response.completed", response={})
 
         def respond(request):
             self.assertEqual(request.url.host, "api.openai.com")
             self.assertEqual(request.headers["authorization"], "Bearer fixture-key")
             body = json.loads(request.content)
             self.assertEqual(body["model"], override or "gpt-6.1-terra")
-            self.assertEqual(body["max_completion_tokens"], 2048)
+            self.assertEqual(request.url.path, "/v1/responses")
+            self.assertIs(body["stream"], True)
+            self.assertIs(body["store"], False)
+            self.assertEqual(body["max_output_tokens"], 2048)
             requests.append(body)
             if len(requests) == 1:
-                self.assertEqual([t["function"]["name"] for t in body["tools"]], ["weather"])
-                tool = {
-                    "index": 0,
-                    "id": "call_demo",
-                    "type": "function",
-                    "function": {"name": "weather", "arguments": '{"city":"Seattle"}'},
-                }
+                self.assertEqual([(t["type"], t["name"]) for t in body["tools"]], [("function", "weather")])
+                tool = {"type": "function_call", "id": "fc_demo", "call_id": "call_demo", "name": "weather"}
                 return httpx2.Response(
                     200,
                     headers={"Content-Type": "text/event-stream"},
-                    content=frame({"role": "assistant", "tool_calls": [tool]}, "tool_calls") + b"data: [DONE]\n\n",
+                    content=(
+                        frame("response.output_item.added", item=tool)
+                        + frame("response.function_call_arguments.done", item_id="fc_demo", arguments='{"city":"Seattle"}')
+                        + frame("response.completed", response={})
+                    ),
                 )
-            self.assertIn("Demo forecast for Seattle: sunny.", json.dumps(body["messages"]))
+            outputs = [item for item in body["input"] if item.get("type") == "function_call_output"]
+            self.assertEqual([item["call_id"] for item in outputs], ["call_demo"])
+            self.assertIn("Demo forecast for Seattle: sunny.", json.dumps(outputs[0]["output"]))
             return httpx2.Response(200, headers={"Content-Type": "text/event-stream"}, stream=TextStream())
 
         def create_client(**kwargs):

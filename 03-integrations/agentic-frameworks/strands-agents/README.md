@@ -1,6 +1,6 @@
 # Stream a Strands agent’s response on AgentCore Runtime
 
-Use Strands with an OpenAI model and a small, simulated weather tool. Each invocation gets its own client and agent. In a deployed Runtime, AgentCore Identity supplies the API key for that request. The key never enters the deploy command or a global SDK client.
+Use Strands with the OpenAI Responses API and a small, simulated weather tool. The default model, [`gpt-6.1-terra`](https://developers.openai.com/api/docs/models/gpt-6.1-terra), requires the Responses API for tool calling. To override it, set `OPENAI_MODEL_ID` to a model that supports streamed function calls on that API. Each invocation gets its own client and agent. In a deployed Runtime, AgentCore Identity supplies the API key for that request. The key never enters the deploy command or a global SDK client.
 
 The endpoint accepts `{"prompt":"What is the demo forecast for Seattle?"}`. On success it returns **server-sent events**, not a single JSON response. Each `data:` line holds a JSON string containing a text delta. Tool arguments, raw framework events and request context are not streamed. Invalid input or missing credentials fail before streaming starts; if the model fails after text has started, the final event is a JSON object with an `error` field. Don't treat partial text as a completed answer. This replaces the old calculator stream and single-message Identity example; it is not their identical wire format.
 
