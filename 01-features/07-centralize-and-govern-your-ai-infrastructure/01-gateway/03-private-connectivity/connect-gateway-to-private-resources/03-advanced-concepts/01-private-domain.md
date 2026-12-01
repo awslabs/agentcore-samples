@@ -67,7 +67,6 @@ export ALB_SG_ID=$(python3 -c "import json; print(json.load(open('pd-outputs.jso
 export API_KEY_VALUE=$(python3 -c "import json; print(json.load(open('pd-outputs.json'))['PrivateDomain']['ApiKey'])")
 
 echo "ALB SG:    $ALB_SG_ID"
-echo "API Key:   ${API_KEY_VALUE:0:10}..."
 ```
 
 ### Step 3: Create API Key Credential Provider — from `vpcegress/`
@@ -76,7 +75,6 @@ echo "API Key:   ${API_KEY_VALUE:0:10}..."
 python3 scripts/create_credential.py \
   --name private-domain-api-key \
   --type api-key \
-  --api-key-value $API_KEY_VALUE \
   --header-name x-api-key
 ```
 

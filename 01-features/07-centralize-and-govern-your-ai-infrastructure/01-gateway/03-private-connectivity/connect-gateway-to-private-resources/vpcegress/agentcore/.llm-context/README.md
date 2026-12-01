@@ -16,7 +16,7 @@ Use `agentcore add runtime --help`, `agentcore add gateway --help` and
 configuration does not create an outbound OAuth provider. Declare only the
 outbound credentials a tutorial actually needs. Do not put secrets in JSON.
 
-`migratedFrom: "v1"` means the **old schema version**, not CLI v1. Keep it:
-it preserves v0 resource naming, including the long runtime names in these labs.
-Do not clear real deployment state or remove this marker on deployed copies.
+This fresh project uses target-scoped naming. In a separate, previously deployed
+project, `migratedFrom: "v1"` preserves old schema naming: do not remove that
+mark or clear deployment state to make it match this fresh sample.
 Do not drop SDK-managed features to make a config pass the CLI schema.

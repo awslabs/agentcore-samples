@@ -67,7 +67,6 @@ echo "Target endpoint: $TARGET_ENDPOINT"
 export API_KEY_VALUE=$(aws apigateway get-api-key \
   --api-key $PEERING_API_KEY_ID --include-value --region us-east-1 \
   --query 'value' --output text)
-echo "API Key: ${API_KEY_VALUE:0:10}..."
 ```
 
 ### Step 3: Create security group for the Resource Gateway — from project root
@@ -91,7 +90,6 @@ echo "Resource Gateway SG: $RG_SG_ID"
 python3 scripts/create_credential.py \
   --name peering-apigw-api-key \
   --type api-key \
-  --api-key-value $API_KEY_VALUE \
   --header-name x-api-key
 ```
 

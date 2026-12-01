@@ -12,6 +12,8 @@ From `vpcegress/`, use a local CLI installation, not a global replacement:
 npm install --prefix .tools --no-save --ignore-scripts @aws/agentcore@1.0.3
 export PATH="$PWD/.tools/node_modules/.bin:$PATH"
 agentcore --version
+# Initialize account-specific target state locally; never overwrite an existing target.
+(test -e agentcore/aws-targets.json || (set -C; printf '[]\n' > agentcore/aws-targets.json))
 npm --prefix agentcore/cdk ci
 npm --prefix agentcore/cdk test
 
@@ -83,7 +85,7 @@ agentcore deploy --yes --skip-bootstrap
 Repeat `--credential` for **all** still-needed providers. This writes the complete
 desired grant set, not an accumulating allowlist. Optional Lambda targets use
 `--lambda-arn` with exact function ARNs. The CDK app validates the grant account,
-region and resource type, rejects wildcards, and uses the provider's exact secret
+region and resource type, rejects wildcards in caller-supplied ARNs, and uses the provider's exact secret
 ARN. Only Gateway workload-identity permissions use the service-required local
 identity pattern. No model invocation, configuration-bundle mutation or EC2 ENI
 creation grant is added by this wiring. Managed VPC ENIs use the service-linked
@@ -109,9 +111,8 @@ Restoration does not certify every optional stack for production:
   import permission scoped to this account/region. They are isolated lab resources,
   not production auth examples. Public health endpoints are for ALB checks; item
   routes retain their original checks where implemented.
-- Historical internal-ALB listeners can add default-open 0.0.0.0/0:443 rules despite
-  CIDR-only comments. Internal is not the same as CIDR-only enforcement; review
-  those optional listeners before cloud use. This port does not redesign them.
+- The three internal HTTPS listeners disable CDK's automatic public ingress rule.
+  The parent synthesis test checks the resulting security groups. This port does not redesign them.
 - Retained SGs, EKS manifests, DNS records and CA resources require explicit cleanup.
   The VPC's pre-delete Lambda now **only reports remaining groups** and never
   deletes other stacks' resources. Never use `cdk deploy --all` or `destroy --all`.
@@ -135,7 +136,7 @@ and shared-role provisioning are separate platform-owner tasks.
 
 The original tracked configs/targets/state were empty. The missing nested scaffold
 was rebuilt from pinned v1 assets; native migration rejected its old CDK pin.
-Keep `migratedFrom: "v1"` for legacy naming. **Do not overwrite a deployed v0 copy
+This fresh project uses target-scoped names, not legacy v0 names. **Do not overwrite a deployed v0 copy
 with this empty scaffold or erase real state.** Existing deployments need their
 own reviewed templates, resource-ID/ownership comparison and rollback plan.
 

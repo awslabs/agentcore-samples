@@ -30,12 +30,12 @@ function synth(config, vpcPermissions) {
 test('checked-in scaffold validates and synthesizes without resources', () => {
   assert.equal(AgentCoreProjectSpecSchema.safeParse(spec).success, true);
   assert.deepEqual(synth(spec).Resources ?? {}, {});
-  assert.equal(spec.migratedFrom, 'v1');
+  assert.equal(spec.migratedFrom, undefined);
   const stacks = resolveTargetStacks({ projectName: spec.name, targets: [target] });
   assert.equal(stacks[0].stackName, `AgentCore-${spec.name}-default`);
 });
 
-test('JWT gateway retains its name, authorizer and Lambda target contract', () => {
+test('JWT gateway uses a target-scoped name and retains its authorizer and Lambda target contract', () => {
   // Use a local fixture schema, never a real Lambda or a network lookup.
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'gateway-tools-'));
   const toolSchemaFile = path.join(fixture, 'tools.json');
@@ -57,7 +57,7 @@ test('JWT gateway retains its name, authorizer and Lambda target contract', () =
     }] });
     const resources = Object.values(template.Resources);
     const gateway = resources.find(r => r.Type === 'AWS::BedrockAgentCore::Gateway').Properties;
-    assert.equal(gateway.Name, `${spec.name}-lambda-oauth-gateway`);
+    assert.equal(gateway.Name, `${spec.name}-default-lambda-oauth-gateway`);
     assert.equal(gateway.AuthorizerType, 'CUSTOM_JWT');
     assert.deepEqual(gateway.AuthorizerConfiguration.CustomJWTAuthorizer.AllowedClients, ['gateway-client']);
     assert.equal(gateway.ProtocolType, 'MCP');

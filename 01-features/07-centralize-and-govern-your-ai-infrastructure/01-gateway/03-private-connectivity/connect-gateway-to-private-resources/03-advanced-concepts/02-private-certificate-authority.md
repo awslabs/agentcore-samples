@@ -93,7 +93,6 @@ echo "Proxy ALB DNS (routingDomain): $PROXY_ALB_DNS"
 python3 scripts/create_credential.py \
   --name private-ca-api-key \
   --type api-key \
-  --api-key-value $API_KEY_VALUE \
   --header-name x-api-key
 ```
 

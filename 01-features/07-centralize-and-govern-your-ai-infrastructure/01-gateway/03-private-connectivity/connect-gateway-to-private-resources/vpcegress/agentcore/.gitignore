@@ -12,3 +12,4 @@ cdk/node_modules/
 .cache/*
 
 # Deployment state can contain identity metadata; keep it local.
+/aws-targets.json

@@ -56,6 +56,14 @@ test('parent synthesizes all retained branches and preserves private resource co
     assert.equal(guards.length, 1);
     assert.ok(!guards[0].Properties.Code.ZipFile.includes('delete_security_group'));
     assert.ok(!JSON.stringify(vpc).includes('ec2:DeleteSecurityGroup'));
+    for (const name of ['McpEcs', 'PrivateDomain', 'Test7-PrivateDnsPrivateCert']) {
+      const resources = Object.values(template(name).Resources);
+      const ingress = resources.flatMap(r => r.Type === 'AWS::EC2::SecurityGroupIngress'
+        ? [r.Properties] : r.Properties?.SecurityGroupIngress ?? []);
+      const https = ingress.filter(r => r.IpProtocol === 'tcp' && r.FromPort <= 443 && r.ToPort >= 443);
+      assert.ok(https.length, `${name}: expected scoped HTTPS ingress`);
+      assert.ok(!https.some(r => r.CidrIp === '0.0.0.0/0' || r.CidrIpv6 === '::/0'), `${name}: public HTTPS ingress`);
+    }
     const ecs = template('McpEcs');
     const balancer = Object.values(ecs.Resources).find(r => r.Type === 'AWS::ElasticLoadBalancingV2::LoadBalancer');
     assert.equal(balancer.Properties.Scheme, 'internal');

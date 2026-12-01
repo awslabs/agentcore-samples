@@ -107,7 +107,6 @@ echo "RAM share accepted. RC ARN: $RC_ARN"
 python3 scripts/create_credential.py \
   --name cross-account-apigw-api-key \
   --type api-key \
-  --api-key-value $API_KEY_VALUE \
   --header-name x-api-key
 ```
 

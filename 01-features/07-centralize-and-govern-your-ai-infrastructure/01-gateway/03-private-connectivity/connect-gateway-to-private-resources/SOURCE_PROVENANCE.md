@@ -1,6 +1,6 @@
 # Restored parent infrastructure
 
-The 15 modules under `lib/` were recovered from **awslabs/agentcore-samples**,
+The 14 modules retained under `lib/` were recovered from **awslabs/agentcore-samples**,
 commit [`639165a94d14359f820505072696acf17b5a739f`](https://github.com/awslabs/agentcore-samples/tree/639165a94d14359f820505072696acf17b5a739f/01-tutorials/02-AgentCore-gateway/16-vpc-egress/lib),
 original directory `01-tutorials/02-AgentCore-gateway/16-vpc-egress/lib/`.
 The importing `bin/vpcegress.ts` was byte-identical to that revision. These are
@@ -20,7 +20,7 @@ Restored modules:
 - `test4-private-apigw-stack.ts`, `test5-private-api-public-cert-stack.ts`
 - `test6-public-dns-private-cert-stack.ts`, `test7-private-dns-private-cert-stack.ts`
 - `private-domain-stack.ts`, `private-cert-backend-stack.ts`
-- `shared/agentcore-gateway-stack.ts`, `shared/eks-cluster-stack.ts`
+- `shared/eks-cluster-stack.ts`
 - `shared/private-ca-stack.ts`, `shared/short-lived-ca-stack.ts`
 
 The parent `package-lock.json` comes from the same revision (original SHA-256
@@ -41,6 +41,7 @@ Registry URLs and integrity hashes are recorded in both locks.
 - The legacy test-7 backend also exposes `/health` for the ALB while retaining
   item-route API-key checks. The shared EKS stack now exports its actual cluster
   name for consumers; no cluster/resource naming is changed.
+- The three internal HTTPS listeners retain their explicit security-group rules without CDK adding a public ingress rule.
 - Other restored modules retain their original infrastructure. Their historical
   IAM/retention limitations are documented in `vpcegress/README.md`; restoration
   and synthesis are not a cloud or security certification.
@@ -60,7 +61,7 @@ than UPSERT, and journals owned changes instead of adopting a first name-match.
 
 The two new Dockerfiles package the **current existing** `server.py` files;
 neither asset context had a Dockerfile in the recovered history. They do not
-introduce a new application. `docker/requirements.in` selects FastMCP 2.14.7;
+introduce a new application. `docker/requirements.in` selects FastMCP 4.2.5;
 both generated requirements files pin the full PyPI graph with SHA-256 hashes.
 The Docker base is the official Python **3.12.16 slim Bookworm Linux AMD64**
 manifest `sha256:0f086103b026048cc50cb5da25ec435c023c5241a83fc44daea593377abc61c4`.
@@ -74,7 +75,7 @@ The initial host-specific hash lock omitted Linux-only keyring dependencies.
 to every existing pin. Published metadata for keyring 25.7.0 requires
 `SecretStorage>=3.2` and `jeepney>=0.4.2` on Linux; the resolved pins are 3.5.0 and
 0.9.0. Four Windows-conditional packages are also retained by universal
-resolution. No existing package version (including FastMCP 2.14.7) was changed.
+resolution. That earlier lock repair preserved the then-current pins; use the checked-in locks for current versions.
 Both contexts contain identical complete hash locks with platform markers. PyPI
 artifact hashes are in those files; installation still requires hashes and
 binary wheels rather than running source builds.

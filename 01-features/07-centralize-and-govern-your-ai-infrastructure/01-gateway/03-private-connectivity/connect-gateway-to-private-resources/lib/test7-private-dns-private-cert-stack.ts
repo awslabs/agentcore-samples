@@ -171,6 +171,7 @@ export class PrivateDnsPrivateCertStack extends cdk.Stack {
 
     // HTTPS listener with public cert — terminates TLS and forwards HTTP to EC2
     const httpsListener = alb.addListener("HttpsListener", {
+      open: false,
       port: 443,
       protocol: elbv2.ApplicationProtocol.HTTPS,
       certificates: [publicCert],

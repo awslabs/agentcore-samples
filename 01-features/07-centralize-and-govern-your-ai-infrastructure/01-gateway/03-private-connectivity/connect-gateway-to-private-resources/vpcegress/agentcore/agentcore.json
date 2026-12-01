@@ -1,7 +1,6 @@
 {
   "name": "vpcegress",
   "version": 2,
-  "migratedFrom": "v1",
   "managedBy": "CDK",
   "tags": {
     "agentcore:created-by": "agentcore-cli",

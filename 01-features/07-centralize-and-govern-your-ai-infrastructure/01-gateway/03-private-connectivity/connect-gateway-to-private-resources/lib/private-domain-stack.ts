@@ -151,6 +151,7 @@ export class PrivateDomainStack extends cdk.Stack {
 		alb.logAccessLogs(accessLogBucket, "alb-logs");
 
 		const httpsListener = alb.addListener("HttpsListener", {
+			open: false,
 			port: 443,
 			protocol: elbv2.ApplicationProtocol.HTTPS,
 			certificates: [publicCert],

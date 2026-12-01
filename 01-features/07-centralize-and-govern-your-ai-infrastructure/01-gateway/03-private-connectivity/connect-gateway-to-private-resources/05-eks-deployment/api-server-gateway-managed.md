@@ -78,7 +78,6 @@ endpoint cleanup removes the dedicated group after target/ENI release.
 python3 scripts/create_credential.py \
   --name eks-api-key \
   --type api-key \
-  --api-key-value $API_KEY_VALUE \
   --header-name x-api-key
 ```
 

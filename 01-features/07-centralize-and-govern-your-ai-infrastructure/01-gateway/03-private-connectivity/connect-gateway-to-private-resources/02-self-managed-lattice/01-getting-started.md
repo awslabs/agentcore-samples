@@ -54,7 +54,6 @@ echo "Target endpoint: $TARGET_ENDPOINT"
 
 ```bash
 export API_KEY_VALUE=$(aws apigateway get-api-key --api-key $API_KEY_ID --include-value --query 'value' --output text)
-echo "API Key: ${API_KEY_VALUE:0:10}..."
 ```
 
 ### Step 3: Create VPC Lattice Resource Gateway — from project root
@@ -91,7 +90,6 @@ export RESOURCE_CONFIG_ARN=$(python3 -c "import json; print(json.load(open('vpce
 python3 scripts/create_credential.py \
   --name self-managed-apigw-api-key \
   --type api-key \
-  --api-key-value $API_KEY_VALUE \
   --header-name x-api-key
 ```
 

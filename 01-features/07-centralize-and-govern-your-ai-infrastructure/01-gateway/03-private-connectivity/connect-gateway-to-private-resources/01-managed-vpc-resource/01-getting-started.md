@@ -49,7 +49,6 @@ echo "Target endpoint: $TARGET_ENDPOINT"
 
 ```bash
 export API_KEY_VALUE=$(aws apigateway get-api-key --api-key $API_KEY_ID --include-value --query 'value' --output text)
-echo "API Key: ${API_KEY_VALUE:0:10}..."
 ```
 
 ### Step 3: Create API Key Credential Provider — from `vpcegress/`
@@ -60,7 +59,6 @@ AgentCore Gateway needs to authenticate to the API Gateway using an API key. Cre
 python3 scripts/create_credential.py \
   --name private-apigw-api-key \
   --type api-key \
-  --api-key-value $API_KEY_VALUE \
   --header-name x-api-key
 ```
 

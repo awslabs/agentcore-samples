@@ -104,6 +104,7 @@ export class McpEcsStack extends cdk.Stack {
 
 		// HTTPS listener with public cert
 		const httpsListener = alb.addListener("HttpsListener", {
+			open: false,
 			port: 443,
 			protocol: elbv2.ApplicationProtocol.HTTPS,
 			certificates: [certificate],

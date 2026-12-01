@@ -52,8 +52,6 @@ node --version
 npm --version
 aws --version
 docker --version
-cdk --version
-agentcore --version
 ```
 
 ### Step 2: Install project dependencies
@@ -61,8 +59,11 @@ agentcore --version
 ```bash
 npm ci
 export PATH="$PWD/node_modules/.bin:$PATH"
+cdk --version
 npm test
 ```
+
+Install and verify the nested AgentCore CLI separately using the [local setup](../vpcegress/README.md#local-setup-and-checks).
 
 Use `set -euo pipefail` in Bash, stop on errors and keep all output/ownership
 files. The parent tests use fake context; they do not deploy anything.
