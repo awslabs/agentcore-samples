@@ -21,7 +21,7 @@ From this sample directory, in a private terminal, set `AWS_PROFILE`, `AWS_REGIO
 
 ```bash
 sample=$PWD
-project=$(mktemp -d) && cd "$project" && pwd  # keep this path and the receipt until cleanup has succeeded
+project=$(mktemp -d "$HOME/claude-gateway.XXXXXXXX") && cd "$project" && pwd  # keep this path and the receipt until cleanup has succeeded
 test "$PWD" = "$project" && python3 -m venv .venv &&
   .venv/bin/python -m pip install -r "$sample/requirements.txt" &&
   .venv/bin/python "$sample/gateway.py" create

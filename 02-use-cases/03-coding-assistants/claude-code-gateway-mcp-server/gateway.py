@@ -23,6 +23,18 @@ KB_URL = "https://knowledge-mcp.global.api.aws"
 TOKEN_VAR = "CLAUDE_GATEWAY_ACCESS_TOKEN"  # Only this reference goes into .mcp.json.
 
 
+class SampleError(Exception):
+    """Operator-facing diagnostic; never include SDK messages or request data."""
+
+
+class ConfigurationError(SampleError, ValueError):
+    pass
+
+
+class OperationError(SampleError, RuntimeError):
+    pass
+
+
 @contextmanager
 def exclusive():
     lock = STATE.with_suffix(".lock")
@@ -50,7 +62,7 @@ def wait_for(get, until_deleted=False):
         if not until_deleted and item["status"] == "READY":
             return item
         if item["status"] in {"FAILED", "UPDATE_UNSUCCESSFUL", "SYNCHRONIZE_UNSUCCESSFUL"}:
-            raise RuntimeError("Service operation failed; keep the receipt for cleanup.")
+            raise OperationError("Service operation failed; keep the receipt for cleanup.")
         time.sleep(5)
     raise TimeoutError("Service operation not confirmed; keep the receipt and check resource status.")
 
@@ -65,7 +77,7 @@ def checked_url(url, region, gateway_id):
         or parsed.query
         or parsed.fragment
     ):
-        raise ValueError("Unexpected Gateway URL; refusing to configure an authorization header.")
+        raise ConfigurationError("Unexpected Gateway URL; refusing to configure an authorization header.")
     return url
 
 
@@ -74,14 +86,14 @@ def target_config(kind, region, account):
     if kind == "knowledge":
         return {"name": "aws-knowledge", "targetConfiguration": {"mcp": {"mcpServer": {"endpoint": KB_URL}}}}
     if kind != "dynatrace":
-        raise ValueError("Unsupported target")
+        raise ConfigurationError("Unsupported target")
     tenant = os.environ["DYNATRACE_TENANT_ID"]
     provider = os.environ["DYNATRACE_PROVIDER_ARN"]
     if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", tenant):
-        raise ValueError("Enter a Dynatrace .apps.dynatrace.com tenant label, not a URL.")
+        raise ConfigurationError("Enter a Dynatrace .apps.dynatrace.com tenant label, not a URL.")
     prefix = f"arn:aws:bedrock-agentcore:{region}:{account}:token-vault/"
     if not re.fullmatch(re.escape(prefix) + r"[A-Za-z0-9_.-]+/oauth2credentialprovider/[A-Za-z0-9_.-]+", provider):
-        raise ValueError("Use an approved Identity OAuth provider in this account and Region.")
+        raise ConfigurationError("Use an approved Identity OAuth provider in this account and Region.")
     endpoint = f"https://{tenant}.apps.dynatrace.com/platform-reserved/mcp-gateway/v0.1/servers/dynatrace-mcp/mcp"
     return {
         "name": "dynatrace-tools",
@@ -107,9 +119,9 @@ def create(session, role_arn, pool, client, scope, kind="knowledge"):
     if not re.fullmatch(r"[a-z]{2}-[a-z0-9-]+-\d+", region or "") or not re.fullmatch(
         re.escape(region) + r"_[A-Za-z0-9]+", pool
     ):
-        raise ValueError("Use a Cognito pool in the selected commercial AWS Region.")
+        raise ConfigurationError("Use a Cognito pool in the selected commercial AWS Region.")
     if not role_arn.startswith(f"arn:aws:iam::{account}:role/") or not scope or len(scope.split()) != 1:
-        raise ValueError("Use a Gateway service role in the selected account and one authorized scope.")
+        raise ConfigurationError("Use a Gateway service role in the selected account and one authorized scope.")
     if MCP_CONFIG.exists():
         raise FileExistsError("Use a fresh directory; .mcp.json already exists.")
     control = session.client("bedrock-agentcore-control")
@@ -140,7 +152,27 @@ def create(session, role_arn, pool, client, scope, kind="knowledge"):
     url = checked_url(ready["gatewayUrl"], region, gid)
     state["pending"] = "target"
     save(state)
-    target = control.create_gateway_target(gatewayIdentifier=gid, **target_options)
+    try:
+        target = control.create_gateway_target(gatewayIdentifier=gid, **target_options)
+    except ClientError as exc:
+        # A rejection after a retry does not establish what happened on the first attempt.
+        meta = exc.response.get("ResponseMetadata", {})
+        rejected = exc.response.get("Error", {}).get("Code") in {
+            "AccessDeniedException",
+            "ValidationException",
+            "ResourceNotFoundException",
+            "ThrottlingException",
+            "ServiceQuotaExceededException",
+        }
+        if rejected and 400 <= meta.get("HTTPStatusCode", 0) < 500 and meta.get("RetryAttempts") == 0:
+            del state["pending"]
+            save(state)
+            raise OperationError(
+                "Target creation was rejected. Run cleanup from this directory to remove the recorded Gateway."
+            ) from None
+        raise OperationError(
+            "Target creation was not confirmed. Keep the receipt and reconcile the target before cleanup."
+        ) from None
     state["target_id"] = target["targetId"]
     del state["pending"]
     save(state)
@@ -155,9 +187,9 @@ def create(session, role_arn, pool, client, scope, kind="knowledge"):
 
 def token(region, domain, client, scope):
     if not re.fullmatch(r"[a-z0-9-]+", domain) or not re.fullmatch(r"[a-z]{2}-[a-z0-9-]+-\d+", region):
-        raise ValueError("Expected a Cognito domain prefix and AWS Region, not a URL.")
+        raise ConfigurationError("Expected a Cognito domain prefix and AWS Region, not a URL.")
     if not sys.stdin.isatty() or sys.stdout.isatty():
-        raise ValueError("Run the documented shell substitution in a private interactive terminal.")
+        raise ConfigurationError("Run the documented shell substitution in a private interactive terminal.")
     secret = getpass("Cognito app client secret: ")
     response = requests.post(
         f"https://{domain}.auth.{region}.amazoncognito.com/oauth2/token",
@@ -167,18 +199,18 @@ def token(region, domain, client, scope):
         allow_redirects=False,
     )
     if response.status_code != 200:
-        raise RuntimeError(f"Cognito refused the token request (HTTP {response.status_code}).")
+        raise OperationError(f"Cognito refused the token request (HTTP {response.status_code}).")
     key = response.json()["access_token"]
     if not isinstance(key, str) or not key or any(c.isspace() for c in key):
-        raise ValueError("Cognito returned no usable access token.")
+        raise ConfigurationError("Cognito returned no usable access token.")
     return key
 
 
 def cleanup(state, session):
     if state.get("pending") or not state.get("id"):
-        raise RuntimeError("Unconfirmed create; reconcile the recorded operation manually. Nothing deleted.")
+        raise OperationError("Unconfirmed create; reconcile the recorded operation manually. Nothing deleted.")
     if session.client("sts").get_caller_identity()["Account"] != state["account"]:
-        raise RuntimeError("Wrong account; nothing deleted.")
+        raise OperationError("Wrong account; nothing deleted.")
     control = session.client("bedrock-agentcore-control")
     params = {"gatewayIdentifier": state["id"]}
     try:
@@ -187,11 +219,11 @@ def cleanup(state, session):
         STATE.unlink()
         return
     if current["gatewayArn"] != state["arn"] or current["name"] != state["name"]:
-        raise RuntimeError("Gateway receipt mismatch; nothing deleted.")
+        raise OperationError("Gateway receipt mismatch; nothing deleted.")
     # Never delete extra targets that someone added to this Gateway.
     targets = control.list_gateway_targets(**params)
     if targets.get("nextToken") or any(t["targetId"] != state.get("target_id") for t in targets["items"]):
-        raise RuntimeError("Gateway contains unrecorded targets; stopping cleanup.")
+        raise OperationError("Gateway contains unrecorded targets; stopping cleanup.")
     if "target_id" in state:
         tp = dict(params, targetId=state["target_id"])
         try:
@@ -244,6 +276,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except SampleError as error:
+        raise SystemExit(str(error)) from None
     except (
         BotoCoreError,
         ClientError,

@@ -74,7 +74,7 @@ class GatewayTests(unittest.TestCase):
             region_name=REGION, client={"sts": self.sts, "bedrock-agentcore-control": client}.__getitem__
         )
 
-    def provision(self):
+    def stub_gateway(self):
         self.stub.add_response(
             "create_gateway",
             G,
@@ -88,6 +88,9 @@ class GatewayTests(unittest.TestCase):
             },
         )
         self.stub.add_response("get_gateway", G, {"gatewayIdentifier": GID})
+
+    def provision(self):
+        self.stub_gateway()
         self.stub.add_response(
             "create_gateway_target",
             T,
@@ -97,6 +100,39 @@ class GatewayTests(unittest.TestCase):
         gateway.create(self.session, ROLE, POOL, "fixtureclient", SCOPE)
         self.stub.assert_no_pending_responses()
         return json.loads(gateway.STATE.read_text())
+
+    def test_explicit_target_rejection_permits_owned_gateway_cleanup(self):
+        self.stub_gateway()
+        self.stub.add_client_error(
+            "create_gateway_target", "AccessDeniedException", "private detail", 403, response_meta={"RetryAttempts": 0}
+        )
+        with self.assertRaisesRegex(gateway.OperationError, "Run cleanup"):
+            gateway.create(self.session, ROLE, POOL, "fixtureclient", SCOPE)
+        state = json.loads(gateway.STATE.read_text())
+        self.assertNotIn("pending", state)
+        self.stub.add_response("get_gateway", G)
+        self.stub.add_response("list_gateway_targets", {"items": []})
+        self.stub.add_response("delete_gateway", {"gatewayId": GID, "status": "DELETING"}, {"gatewayIdentifier": GID})
+        self.stub.add_client_error("get_gateway", "ResourceNotFoundException")
+        gateway.cleanup(state, self.session)
+        self.stub.assert_no_pending_responses()
+        self.assertFalse(gateway.STATE.exists())
+
+    def test_uncertain_target_outcome_keeps_receipt(self):
+        for code, status, retries in [("InternalServerException", 500, 0), ("ThrottlingException", 429, 1)]:
+            with self.subTest(code=code):
+                self.stub_gateway()
+                self.stub.add_client_error(
+                    "create_gateway_target", code, "private detail", status, response_meta={"RetryAttempts": retries}
+                )
+                with self.assertRaisesRegex(gateway.OperationError, "not confirmed"):
+                    gateway.create(self.session, ROLE, POOL, "fixtureclient", SCOPE)
+                state = json.loads(gateway.STATE.read_text())
+                self.assertEqual(state["pending"], "target")
+                with self.assertRaisesRegex(RuntimeError, "Unconfirmed"):
+                    gateway.cleanup(state, self.session)
+                gateway.STATE.unlink()  # isolate test fixtures
+        self.stub.assert_no_pending_responses()
 
     def test_create_and_cleanup(self):
         state = self.provision()
