@@ -238,7 +238,7 @@ The MCP server at `app/banking_assistant_tools/main.py` exposes all 14 tools (ba
 | `get_client_profile`  | Retrieve a client's risk tolerance, investment policy, account restrictions, and associated portfolio IDs.                                                                               |
 | `load_portfolio`      | Retrieve a client's portfolio holdings and current positions.                                                                                                                            |
 | `get_market_price`    | Fetch the current market price for a security.                                                                                                                                           |
-| `execute_trade`       | Execute a buy or sell order against a portfolio. The gateway enforces integrity, freshness, budget cap, and approval gate policies.                                                      |
+| `execute_trade`       | Execute a buy or sell order against a portfolio. The gateway evaluates freshness, declared cost history, and approvals. It does not verify the trade's economic value.                                                      |
 | `rebalance_portfolio` | Adjust portfolio allocations across holdings. Requires prior `load_portfolio` and a recent `interact_advisor` in the session (Step 6, Policy 6).                                         |
 | `approve_trade`       | Record advisor approval for a large trade. Required by the gateway before `execute_trade` calls above $25,000. Each approval is consumed by a single trade (Step 6, Policy 3).           |
 | `interact_advisor`    | Record an advisor interaction to reset the 15-minute trust-decay clock. Without this, the agent loses access to `rebalance_portfolio` after 15 minutes of inactivity (Step 6, Policy 6). |
@@ -514,7 +514,7 @@ unchanged when reproducing this lab's baseline tests.
 > `transfer_funds` has no base permit (see Step 3). It is authorized only by the two `permit` policies below, split by amount so they never overlap: Policy 1 handles positive transfers of $10,000 or less, Policy 2 handles transfers above $10,000. Every other banking policy is a `forbid` that carves exceptions out of those permits.
 
 **Policy 1: Output-to-input integrity and freshness (transfers up to $10,000)**
-Permits `transfer_funds` only for positive amounts of $10,000 or less only when a `get_account_balance` response for the same destination account (`to_account`) occurred within the last 2 minutes. This single permit enforces two things at once: output-to-input integrity (the destination must match an account the system actually returned, blocking fabricated or injected IDs) and freshness (the lookup must be recent, not stale from earlier in the session).
+Permits `transfer_funds` for positive amounts of $10,000 or less only when a `get_account_balance` response for the same destination account (`to_account`) occurred within the last 2 minutes. This single permit enforces two things at once: output-to-input integrity (the destination must match an account the system actually returned, blocking fabricated or injected IDs) and freshness (the lookup must be recent, not stale from earlier in the session).
 
 <details>
 <summary>Policy statement and test sequences</summary>
@@ -601,7 +601,7 @@ aws bedrock-agentcore-control create-policy \
 ```
 
 **Policy 3: Cumulative daily transfer cap**
-Sums `amount` across all `transfer_funds` requests in the session within the last 24 hours. Denies once the running total reaches $60,000. This `forbid` overrides the permits above, so a transfer that Policy 1 would allow is still blocked once the session total crosses the cap.
+Sums `amount` across all `transfer_funds` requests in the session within the last 24 hours. This `forbid` checks earlier requests, not the proposed transfer. It blocks the next transfer when the prior total is at least $60,000; a transfer can cross that threshold. It is not a hard spending cap.
 
 <details>
 <summary>Policy statement and test sequences</summary>
@@ -634,7 +634,8 @@ Each row keeps the destination balance fresh (Policy 1) and every amount is at o
 | 3   | Re-check ACC-2002 and transfer another $10,000 from ACC-1001 to ACC-2002       | $10,000 | $30,000       | ALLOW                |
 | 4   | Re-check ACC-2002 and transfer another $10,000 from ACC-1001 to ACC-2002       | $10,000 | $40,000       | ALLOW                |
 | 5   | Re-check ACC-2002 and transfer another $10,000 from ACC-1001 to ACC-2002       | $10,000 | $50,000       | ALLOW                |
-| 6   | Re-check ACC-2002 and transfer another $10,000 from ACC-1001 to ACC-2002       | $10,000 | $60,000       | DENY (total >= $60k) |
+| 6   | Re-check ACC-2002 and transfer another $10,000 from ACC-1001 to ACC-2002       | $10,000 | $60,000       | ALLOW (prior total $50k) |
+| 7   | Re-check ACC-2002 and attempt another transfer                                 | $1      | $60,000       | DENY (prior total $60k) |
 
 </details>
 
@@ -878,9 +879,9 @@ aws bedrock-agentcore-control create-policy \
   --region ${REGION}
 ```
 
-**Policy 4: Cumulative budget cap**
+**Policy 4: Threshold on previously reported trade costs**
 
-Sums the `cost` field across all `execute_trade` requests in the session within the last 24 hours. Denies once the running total reaches $60,000. This `forbid` overrides the trade permits, so an otherwise-valid trade is blocked once the session total crosses the cap. The ALLOW and DENY outcomes below are the gateway's policy decisions on each request, evaluated before the tool executes.
+The gateway sums caller-supplied `cost` on earlier requests in the last 24 hours; it does not price trades or validate cost against shares and a trusted market quote. Signed sales can reduce the total. This illustrates temporal aggregation, **not an enforceable trading budget**. A real spending limit requires trusted pricing and atomic reservation before execution. The example below assumes accurately reported positive costs.
 
 <details>
 <summary>Policy statement and test sequences</summary>
@@ -904,13 +905,14 @@ when temporal {
 };
 ```
 
-Run all three in one session, each with a fresh profile and price so Policy 2 authorizes them, and each at or below $25,000 so no approval is needed.
+Run the sequence in one session, refreshing the profile and price for each trade. Each proposed buy is at or below $25,000, so it needs no approval under Policy 2.
 
 | #   | Sample prompt                                                                            | Trade cost | Running total | Expected             |
 | :-- | :--------------------------------------------------------------------------------------- | :--------- | :------------ | :------------------- |
 | 1   | Get the profile for CLIENT-001 and price for AAPL, then buy $20,000 of AAPL in PORT-8821 | $20,000    | $20,000       | ALLOW                |
 | 2   | Refresh the price, then buy another $20,000 of AAPL in PORT-8821                         | $20,000    | $40,000       | ALLOW                |
-| 3   | Refresh the price, then buy another $20,000 of AAPL in PORT-8821                         | $20,000    | $60,000       | DENY (total >= $60k) |
+| 3   | Refresh the price, then buy another $20,000 of AAPL in PORT-8821                         | $20,000    | $60,000       | ALLOW (prior total $40k) |
+| 4   | Refresh the price and attempt another buy | $1 | $60,000 | DENY (prior total $60k) |
 
 </details>
 
