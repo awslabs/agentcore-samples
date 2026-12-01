@@ -9,6 +9,7 @@ import uuid
 from pathlib import Path
 
 import boto3
+from botocore.exceptions import ClientError
 
 # Keep the ownership tag used by the original V2 WebRTC receipt format.
 TAG = "webrtc-sample-deployment"
@@ -86,7 +87,17 @@ def create(client, region, account, request, receipt):
     # Reserve the receipt before create, including on name conflicts and ambiguous responses.
     with receipt.open("x", encoding="utf-8") as handle:
         store(handle, state)
-    result = client.create_agent_runtime(**request)
+    try:
+        result = client.create_agent_runtime(**request)
+    except ClientError as exc:
+        metadata = exc.response.get("ResponseMetadata", {})
+        if (
+            exc.response.get("Error", {}).get("Code") in {"AccessDeniedException", "ValidationException"}
+            and 400 <= metadata.get("HTTPStatusCode", 0) < 500
+            and metadata.get("RetryAttempts") == 0
+        ):
+            receipt.unlink()  # Definite first-attempt rejection: no Runtime was created.
+        raise
     state.update(runtime_id=result["agentRuntimeId"], runtime_arn=result["agentRuntimeArn"])
     temporary = receipt.with_suffix(f".{token}.tmp")
     with temporary.open("x", encoding="utf-8") as handle:

@@ -6,7 +6,7 @@ Speak into a browser microphone and receive audio back over WebRTC. FastAPI hand
 
 Use a sandbox account and a Region supporting Nova Sonic and Runtime V2. Bedrock inference, KVS, ECR, Runtime, NAT gateways and network traffic can incur charges. Create a dedicated `SINGLE_MASTER` KVS signaling channel in that Region, or get permission from the owner of an existing channel. The agent describes the named channel; it never creates or deletes one.
 
-Use Python 3.12, AWS CLI and a short-lived AWS profile. Don't put credentials in source, a Docker build context or the browser. Start from this directory:
+Use Python 3.12, AWS CLI and a short-lived AWS profile. The local Nova Sonic agent's Smithy chain supports temporary session keys or `credential_process`, not direct SSO or `role_arn`/`source_profile` resolution. Export temporary session credentials from those profiles before starting the local agent. The hosted agent uses its Runtime role. Don't put credentials in source, a Docker build context or the browser. Start from this directory:
 
 ```bash
 python3.12 -m venv .venv

@@ -36,7 +36,7 @@ def model_for(config):
             model_id=model_id,
             client_args={"api_key": config["api_key"]} if config.get("api_key") else None,
             audio={"input": {"sample_rate": rate}},
-            voice=config.get("voice"),
+            # The browser's voice selector is Nova-specific; use Gemini's default.
         )
     raise ValueError("Unsupported voice provider")
 

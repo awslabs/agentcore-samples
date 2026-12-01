@@ -20,6 +20,11 @@ class Voice(unittest.TestCase):
             spec = model.get_audio_config()
             self.assertEqual((spec["input"]["sample_rate"], spec["output"]["sample_rate"]), (audio_in, audio_out))
 
+    def test_switching_to_gemini_does_not_forward_the_nova_voice(self):
+        with patch.object(agent, "GoogleGeminiLiveModel") as model:
+            agent.model_for({"model_id": "gemini-fixture", "voice": "matthew"})
+        self.assertNotIn("voice", model.call_args.kwargs)
+
     def test_browser_bridge(self):
         ws = AsyncMock()
         ws.receive_json.side_effect = [

@@ -97,6 +97,26 @@ def test_websocket_plans_import_only_image_and_role():
         assert req["protocolConfiguration"] == {"serverProtocol": "HTTP"} and req["platformVersion"] == "V2"
 
 
+@pytest.mark.parametrize(
+    "code,status,retries,keep",
+    [
+        ("AccessDeniedException", 403, 0, False),
+        ("ValidationException", 400, 1, True),
+        ("InternalServerException", 500, 0, True),
+    ],
+)
+def test_rejected_create_receipt(tmp_path, code, status, retries, keep):
+    client = Mock(spec=["create_agent_runtime"])
+    client.create_agent_runtime.side_effect = deploy.ClientError(
+        {"Error": {"Code": code}, "ResponseMetadata": {"HTTPStatusCode": status, "RetryAttempts": retries}},
+        "CreateAgentRuntime",
+    )
+    receipt = tmp_path / "receipt.json"
+    with pytest.raises(deploy.ClientError):
+        deploy.create(client, REGION, ACCOUNT, plan(), receipt)
+    assert receipt.exists() == keep
+
+
 def test_ambiguous_create_does_not_cleanup_by_name(tmp_path):
     client = Mock(spec=["create_agent_runtime"])
     client.create_agent_runtime.side_effect = TimeoutError

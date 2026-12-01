@@ -108,4 +108,4 @@ This agent speaks the raw Nova Sonic bidirectional streaming protocol. Events ar
 
 ## Credential management
 
-Each streaming connection constructs a fresh async Bedrock SDK client with its default AWS credential chain and HTTP/2 transport. The server does not copy instance metadata credentials into process-wide environment variables. Use a short-lived local profile or the Runtime execution role.
+Each streaming connection constructs a fresh async Bedrock SDK client with its default AWS credential chain and HTTP/2 transport. The server does not copy instance metadata credentials into process-wide environment variables. Locally, the Smithy chain supports profiles with temporary session keys or `credential_process`, but not SSO or `role_arn`/`source_profile` resolution. For those profiles, export short-lived session credentials with your normal AWS CLI credential workflow before starting the server. Hosted sessions use the Runtime execution role.
