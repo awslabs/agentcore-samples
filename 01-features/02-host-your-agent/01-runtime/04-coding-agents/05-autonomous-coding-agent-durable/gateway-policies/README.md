@@ -23,19 +23,21 @@ The gateway and policy engine are provisioned via the `cdk/stacks/gateway_policy
 
 Requires AgentCore CLI 1.3.0 or later (`npm install -g @aws/agentcore@^1.3.0`). Run these from a
 CLI project that declares a Gateway named `cagent-sandbox-gateway`. Policy Engine and Policy names
-start with a letter and use only letters, digits, and underscores.
+start with a letter and use only letters, digits, and underscores. The deployed name
+`<project>_<target>_<name>` must fit in 48 characters, so keep engine names short.
 
 ```bash
 # Add policy engine and attach it to the project Gateway (log-only or enforce)
-agentcore add policy-engine --name cagent_sandbox_policy_engine \
+agentcore add policy-engine --name sandbox_pe \
   --attach-to-gateways cagent-sandbox-gateway \
   --attach-mode enforce
 
-# Add policy from file (file:// paths are relative to the current directory;
-# the CLI copies the statement into agentcore/agentcore.json)
+# Copy the sample's policy into the project first: file:// paths are relative to
+# the current directory, and the CLI copies the statement into agentcore/agentcore.json
+cp <path-to-this-sample>/gateway-policies/gateway.cedar .
 agentcore add policy --name sandbox_security \
-  --engine cagent_sandbox_policy_engine \
-  --statement file://gateway-policies/gateway.cedar
+  --engine sandbox_pe \
+  --statement file://gateway.cedar
 
 agentcore deploy
 ```
@@ -48,7 +50,7 @@ agentcore gateway policy generate --gateway-id <gateway-id> \
   --prompt "Allow run_command except for curl, wget, ssh, and sudo. Block file writes to /etc, /proc, /sys." \
   > generated.cedar
 agentcore add policy --name sandbox_generated \
-  --engine cagent_sandbox_policy_engine \
+  --engine sandbox_pe \
   --statement file://generated.cedar
 ```
 
