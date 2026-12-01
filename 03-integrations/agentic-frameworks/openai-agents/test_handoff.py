@@ -17,10 +17,13 @@ def test_runtime_routes_to_specialist(monkeypatch, caplog, specialist):
     monkeypatch.setenv("LOCAL_DEV", "1")
     monkeypatch.setenv("OPENAI_API_KEY", marker)
 
+    monkeypatch.setenv("OPENAI_MODEL_ID", "fixture-model")
+
     def respond(request):
         assert request.url.host == "api.openai.com"
         assert request.headers["authorization"] == f"Bearer {marker}"
         body = json.loads(request.content)
+        assert body["model"] == "fixture-model"
         requests.append(body)
         if len(requests) == 1:
             tool = f"transfer_to_{specialist}"
@@ -42,7 +45,7 @@ def test_runtime_routes_to_specialist(monkeypatch, caplog, specialist):
                 "id": "resp_example",
                 "object": "response",
                 "created_at": 1,
-                "model": "gpt-4o",
+                "model": body["model"],
                 "output": [item],
                 "status": "completed",
             },

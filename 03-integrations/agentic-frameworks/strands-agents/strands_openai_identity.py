@@ -48,7 +48,11 @@ async def text_events(prompt, key):
             asyncio.timeout(60),
             AsyncOpenAI(api_key=key, base_url="https://api.openai.com/v1", max_retries=0) as client,
         ):
-            model = OpenAIModel(client=client, model_id="gpt-4o", params={"max_tokens": 512})
+            model = OpenAIModel(
+                client=client,
+                model_id=os.getenv("OPENAI_MODEL_ID", "gpt-5-mini"),
+                params={"max_completion_tokens": 2048},
+            )
             agent = Agent(
                 model=model,
                 tools=[weather],

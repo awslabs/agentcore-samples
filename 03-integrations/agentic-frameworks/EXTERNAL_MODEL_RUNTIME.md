@@ -34,7 +34,9 @@ cd "$(mktemp -d)"
 agentcore create --name "$project" --template empty --skip-install --skip-git
 cd "$project"; pwd
 if [[ $runtime == pydantic ]]; then value=${BEDROCK_MODEL_ID:?}; else value=${PROVIDER_NAME:?}; fi
-config=$(python3 -c 'import json,sys; print(json.dumps({sys.argv[1]:sys.argv[2]}))' "$provider_var" "$value")
+# Both OpenAI examples default to gpt-5-mini. Set OPENAI_MODEL_ID to override it;
+# choose a model supporting Responses + web search (handoff) or streamed tool calls (Strands).
+config=$(python3 -c 'import json,os,sys; cfg={sys.argv[1]:sys.argv[2]}; cfg.update({"OPENAI_MODEL_ID":os.environ["OPENAI_MODEL_ID"]} if sys.argv[1]=="OPENAI_PROVIDER_NAME" and os.environ.get("OPENAI_MODEL_ID") else {}); print(json.dumps(cfg))' "$provider_var" "$value")
 agentcore add runtime --name "$runtime" --language python --role-arn "$ROLE_ARN" --environment-variables "$config"
 for file in "${files[@]}"; do cp "$sample/$file" "app/$runtime/"; done
 python3 - <<'PY'
@@ -46,6 +48,8 @@ assert not spec['credentials'] and len(spec['runtimes']) == 1
 spec['runtimes'][0]['instrumentation'] = {'enableOtel': False}
 p.write_text(json.dumps(spec, indent=2) + '\n')
 PY
+# These CDK overrides are specific to CLI 1.0.3. Do not carry them to a newer CLI;
+# use its generated CDK versions and validate the build again when upgrading.
 npm pkg set --prefix agentcore/cdk 'devDependencies.aws-cdk=2.1149.0'
 npm install --prefix agentcore/cdk --ignore-scripts --save-exact aws-cdk-lib@2.278.0
 agentcore build --json

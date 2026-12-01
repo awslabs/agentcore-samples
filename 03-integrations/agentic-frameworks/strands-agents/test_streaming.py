@@ -17,7 +17,7 @@ def frame(delta, finish=None):
         "id": "fixture",
         "object": "chat.completion.chunk",
         "created": 1,
-        "model": "gpt-4o",
+        "model": "fixture-model",
         "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
     }
     return ("data: " + json.dumps(chunk) + "\n\n").encode()
@@ -40,6 +40,8 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(request.url.host, "api.openai.com")
             self.assertEqual(request.headers["authorization"], "Bearer fixture-key")
             body = json.loads(request.content)
+            self.assertEqual(body["model"], "fixture-model")
+            self.assertEqual(body["max_completion_tokens"], 2048)
             requests.append(body)
             if len(requests) == 1:
                 self.assertEqual([t["function"]["name"] for t in body["tools"]], ["weather"])
@@ -63,7 +65,7 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
             return AsyncOpenAI(**kwargs, http_client=transport)
 
         with (
-            patch.dict(os.environ, LOCAL_DEV="1", OPENAI_API_KEY="fixture-key"),
+            patch.dict(os.environ, LOCAL_DEV="1", OPENAI_API_KEY="fixture-key", OPENAI_MODEL_ID="fixture-model"),
             patch.object(app, "AsyncOpenAI", side_effect=create_client),
         ):
             stream = await app.strands_agent_open_ai({"prompt": "Tell me the Seattle fixture forecast"})
