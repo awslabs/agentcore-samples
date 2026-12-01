@@ -227,9 +227,11 @@ and export them (you'll pass them to the commands in Step 3):
 ```bash
 export PAYMENT_MANAGER_ARN="arn:aws:bedrock-agentcore:...:payment-manager/..."
 export PAYMENT_CONNECTOR_ID="payment-connector-..."
+# The manager ID is the ARN's last path segment (`--manager-id` takes the ID, not the ARN)
+export PAYMENT_MANAGER_ID="${PAYMENT_MANAGER_ARN##*/}"
 ```
 
-Also write `PAYMENT_MANAGER_ARN`, `PAYMENT_MANAGER_ID` (the ARN's last path segment), and
+Also write `PAYMENT_MANAGER_ARN`, `PAYMENT_MANAGER_ID`, and
 `PAYMENT_CONNECTOR_ID` to `../.env` — downstream tutorials read them from there.
 
 > CLI 1.3.0 records `--default-spend-limit 1.00` in `agentcore/agentcore.json`, but no 1.3.0 command

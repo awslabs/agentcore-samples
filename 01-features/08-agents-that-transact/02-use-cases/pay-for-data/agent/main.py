@@ -178,9 +178,11 @@ def _ensure_initialized() -> None:
             _heurist_tools = get_tools_for_agents(HEURIST_AGENT_IDS, refresh=False)
             _catalog_ref = format_catalog_for_prompt(_heurist_tools)
             logger.info("Loaded %d Heurist tools from catalog cache.", len(_heurist_tools))
-        # Missing/corrupt cache: OSError (FileNotFoundError), ValueError (bad JSON or size
-        # check), or KeyError/TypeError/AttributeError (unexpected catalog shape).
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        # No cache file makes get_live_catalog fetch the live catalog, which calls get_config();
+        # on the Runtime that raises RuntimeError because the payment values arrive in the
+        # payload, not env vars. Also: OSError (FileNotFoundError, requests errors), ValueError
+        # (bad JSON or size check), KeyError/TypeError/AttributeError (unexpected catalog shape).
+        except (RuntimeError, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             logger.warning("Could not load Heurist catalog: %s", e)
             _catalog_ref = "(catalog unavailable — sync_registry was not run before image build)"
 
@@ -230,7 +232,8 @@ def _extract_ci_text(tool_result: dict) -> str:
         parsed = ast.literal_eval(text_blob)
         return parsed[0]["text"]
     # Not a Python-literal list of {"text": ...} blocks: return the raw text instead.
-    except (ValueError, SyntaxError, TypeError, KeyError, IndexError):
+    # literal_eval raises RecursionError/MemoryError on deeply nested or very long input.
+    except (ValueError, SyntaxError, TypeError, KeyError, IndexError, RecursionError, MemoryError):
         return text_blob
 
 
@@ -315,8 +318,9 @@ print(json.dumps({{
     try:
         payload = json.loads(_extract_ci_text(ci_result))
     # ValueError covers json.JSONDecodeError and _extract_ci_text's empty-output errors;
-    # TypeError/AttributeError cover a Code Interpreter result with an unexpected shape.
-    except (ValueError, TypeError, AttributeError) as exc:
+    # TypeError/AttributeError/KeyError cover a Code Interpreter result with an unexpected
+    # shape (e.g. a dict-valued "content", where content[0] raises KeyError).
+    except (ValueError, TypeError, AttributeError, KeyError) as exc:
         return {"error": f"Could not parse CI export output: {exc}"}
 
     if "b64" not in payload:

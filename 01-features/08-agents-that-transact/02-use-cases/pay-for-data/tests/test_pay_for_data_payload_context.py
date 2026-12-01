@@ -163,3 +163,57 @@ def test_json_prompt_without_structured_context_is_rejected(handle_request, rec)
 
     assert "error" in result
     assert rec.plugin_configs == rec.paid_calls == rec.prompts == []
+
+
+def _load_real_catalog(monkeypatch, tmp_path):
+    """Load the real agent/config.py and agent/catalog.py with no .env, no env vars and no cache.
+
+    That is the Runtime's state when sync_registry was not run before the image build: the
+    payment values arrive in the payload, so config.get_config() raises RuntimeError.
+    """
+    monkeypatch.setitem(sys.modules, "dotenv", _module("dotenv", load_dotenv=lambda *a, **k: None))
+    monkeypatch.setitem(sys.modules, "requests", _module("requests", Session=object))
+    modules = {}
+    for name in ("config", "catalog"):
+        spec = importlib.util.spec_from_file_location(name, AGENT_FILE.parent / f"{name}.py")
+        module = importlib.util.module_from_spec(spec)
+        monkeypatch.setitem(sys.modules, name, module)
+        spec.loader.exec_module(module)
+        modules[name] = module
+    config, catalog = modules["config"], modules["catalog"]
+    monkeypatch.setattr(config, "ENV_CANDIDATE_PATHS", ())
+    for var in config._REQUIRED_ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
+    cache = tmp_path / "catalog_live_cache.json"
+    monkeypatch.setattr(catalog, "LIVE_CATALOG_CACHE_PATH", cache)
+    return catalog, cache
+
+
+def test_missing_catalog_cache_with_runtime_config_error_is_logged_and_skipped(
+    handle_request, rec, monkeypatch, tmp_path, caplog
+):
+    catalog, cache = _load_real_catalog(monkeypatch, tmp_path)
+    with pytest.raises(RuntimeError):
+        catalog.get_live_catalog()  # the failure _ensure_initialized must absorb
+    main = handle_request.__globals__
+
+    with caplog.at_level("WARNING"):
+        main["_ensure_initialized"]()
+
+    assert not cache.exists()
+    assert main["_initialized"] is True
+    assert main["_catalog_ref"].startswith("(catalog unavailable")
+    assert "Could not load Heurist catalog" in caplog.text
+    assert "Missing required environment variables" in caplog.text
+
+    result = handle_request({"prompt": "Analyse AAPL", **BACKEND_CONTEXT})
+    assert "error" not in result
+    assert _used_context(rec) == BACKEND_CONTEXT
+    assert rec.prompts == ["Analyse AAPL"]
+
+
+def test_extract_ci_text_returns_raw_text_when_literal_eval_overflows(handle_request):
+    extract = handle_request.__globals__["_extract_ci_text"]
+    text = "1" + "+1" * 100_000  # makes ast.literal_eval raise RecursionError
+
+    assert extract({"content": [{"text": text}]}) == text

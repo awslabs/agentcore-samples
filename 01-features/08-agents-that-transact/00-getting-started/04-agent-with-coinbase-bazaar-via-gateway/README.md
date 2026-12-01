@@ -136,7 +136,8 @@ provider — see the note below.
 
 ### Step 2 — Put the Gateway URL in `.env`
 
-Take the URL from `agentcore gateway get` and add it to the shared `.env`
+Take the URL from `agentcore gateway get`, append `/mcp` (the URL it reports is the bare
+origin; skip this if it already ends in `/mcp`), and add it to the shared `.env`
 (`00-getting-started/.env`):
 
 ```

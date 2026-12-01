@@ -196,7 +196,16 @@ To confirm the shared payment manager/connector from Tutorial 00 are live, use t
 `agentcore status` is project-scoped, so run it from Tutorial 00's scaffolded project directory:
 
 ```bash
-cd ../00-setup-agentcore-payments/PaymentSetup && agentcore status --type payment
+cd ../00-setup-agentcore-payments/PaymentSetup
+agentcore status | python3 -c '
+import json, sys
+for r in json.load(sys.stdin)["resources"]:
+    if r["resourceType"] == "payment-manager":
+        print("manager  ", r["name"], r.get("arn", "(not deployed)"))
+        for c in r.get("children", []):
+            print("connector", c["name"], c.get("id", "(not deployed)"))
+'
+cd -
 ```
 
 Confirm the shared `.env` (`00-getting-started/.env`) still has `PAYMENT_MANAGER_ARN`, `USER_ID`,
