@@ -33,6 +33,7 @@ import time
 from typing import Any
 
 import boto3
+from botocore.exceptions import BotoCoreError, ClientError
 
 
 class GatewayBoto3Client:
@@ -490,7 +491,7 @@ class GatewayBoto3Client:
         try:
             self.identity_client.delete_oauth2_credential_provider(name=name)
             print(f"  Deleted credential provider: {name}")
-        except Exception as e:
+        except (BotoCoreError, ClientError) as e:
             print(f"  Could not delete credential provider {name}: {e}")
 
     def delete_gateway_role(self, gateway_name: str) -> None:
