@@ -17,8 +17,8 @@ from pathlib import Path
 # Make sibling modules importable when running as a script
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from catalog import fetch_live_catalog, get_tools_for_agents  # noqa: E402
-from config import LIVE_CATALOG_CACHE_PATH, get_config  # noqa: E402
+from catalog import fetch_live_catalog, get_tools_for_agents
+from config import LIVE_CATALOG_CACHE_PATH, get_config
 
 
 def main() -> None:

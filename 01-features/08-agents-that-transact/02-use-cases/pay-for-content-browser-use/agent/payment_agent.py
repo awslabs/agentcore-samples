@@ -70,6 +70,37 @@ Be transparent about what you paid and what content you retrieved.
 """
 
 
+# Payment context this entrypoint reads from the payload. It must come from the app
+# backend as structured top-level fields; prompt text never supplies or overrides it.
+_PAYMENT_CONTEXT_KEYS = frozenset(
+    {"payment_manager_arn", "user_id", "payment_session_id", "payment_instrument_id", "paywall_url"}
+)
+
+
+def _resolve_payload(payload):
+    """Return the structured request payload.
+
+    AgentCore CLI v1 (`agentcore invoke --payload`) and boto3 `invoke_agent_runtime` send the
+    JSON body as is. AgentCore CLI v0's positional invoke wrapped it as {"prompt": "<json>"}.
+    That legacy wrapper is unwrapped only when "prompt" is the payload's sole key and decodes
+    to a JSON object carrying payment context. Every other payload is returned unchanged, so a
+    JSON-shaped prompt in a normal request stays plain prompt text and never replaces or
+    overrides the caller's structured payment context.
+    """
+    if not isinstance(payload, dict):
+        return {}
+    raw_prompt = payload.get("prompt")
+    if set(payload) != {"prompt"} or not isinstance(raw_prompt, str):
+        return payload
+    try:
+        inner = json.loads(raw_prompt)
+    except ValueError:  # json.JSONDecodeError is a ValueError
+        return payload
+    if isinstance(inner, dict) and _PAYMENT_CONTEXT_KEYS & inner.keys():
+        return inner
+    return payload
+
+
 @app.entrypoint
 def handle_request(payload, context=None):
     """Handle a paywall retrieval request from the app backend.
@@ -84,17 +115,7 @@ def handle_request(payload, context=None):
             payment_instrument_id  — wallet to pay from
         context: AgentCore Runtime context (provides session_id, etc.)
     """
-    # Accept both payload shapes: AgentCore CLI v0's positional invoke wrapped a JSON
-    # arg as {"prompt": "<json-string>"} (unwrap it), while v1's `invoke --payload` and
-    # boto3 invoke_agent_runtime send the JSON body as is.
-    raw_prompt = payload.get("prompt", "")
-    if isinstance(raw_prompt, str) and raw_prompt.strip().startswith("{"):
-        try:
-            inner = json.loads(raw_prompt)
-            if "payment_manager_arn" in inner:
-                payload = inner
-        except json.JSONDecodeError:
-            pass
+    payload = _resolve_payload(payload)
 
     payment_manager_arn = payload.get("payment_manager_arn")
     user_id = payload.get("user_id")
@@ -168,7 +189,10 @@ def handle_request(payload, context=None):
             payment_required_request=payment_required_request,
             client_token=str(uuid.uuid4()),
         )
-        proof_b64 = list(header_dict.values())[0]
+        # The SDK returns a one-entry {header_name: proof} dict; fail loudly if it is empty.
+        proof_b64 = next(iter(header_dict.values()), None)
+        if not proof_b64:
+            raise RuntimeError("generate_payment_header returned no payment header")
 
         return {
             "proof_b64": proof_b64,

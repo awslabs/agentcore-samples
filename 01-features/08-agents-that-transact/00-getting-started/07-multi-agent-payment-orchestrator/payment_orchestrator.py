@@ -16,15 +16,15 @@ Deployment (AgentCore CLI 1.3.0+, see README.md Step 3):
     agentcore deploy
 """
 
-import os
 import json
+import os
 
-from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from bedrock_agentcore.payments import PaymentManager
 from bedrock_agentcore.payments.integrations.strands import (
     AgentCorePaymentsPlugin,
     AgentCorePaymentsPluginConfig,
 )
+from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from strands import Agent
 from strands.models import BedrockModel
 from strands.tools import tool
@@ -37,6 +37,37 @@ app = BedrockAgentCoreApp()
 PAYMENT_MANAGER_ARN = os.environ.get("PAYMENT_MANAGER_ARN", "")
 REGION = os.environ.get("AWS_REGION", "us-west-2")
 MODEL_ID = os.environ.get("MODEL_ID", "us.anthropic.claude-sonnet-4-6")
+
+
+# Payment context this entrypoint reads from the payload. It must come from the app
+# backend as structured top-level fields; prompt text never supplies or overrides it.
+_PAYMENT_CONTEXT_KEYS = frozenset(
+    {"user_id", "research_session_id", "research_instrument_id", "discovery_session_id", "discovery_instrument_id"}
+)
+
+
+def _resolve_payload(payload):
+    """Return the structured request payload.
+
+    AgentCore CLI v1 (`agentcore invoke --payload`) and boto3 `invoke_agent_runtime` send the
+    JSON body as is. AgentCore CLI v0's positional invoke wrapped it as {"prompt": "<json>"}.
+    That legacy wrapper is unwrapped only when "prompt" is the payload's sole key and decodes
+    to a JSON object carrying payment context. Every other payload is returned unchanged, so a
+    JSON-shaped prompt in a normal request stays plain prompt text and never replaces or
+    overrides the caller's structured payment context.
+    """
+    if not isinstance(payload, dict):
+        return {}
+    raw_prompt = payload.get("prompt")
+    if set(payload) != {"prompt"} or not isinstance(raw_prompt, str):
+        return payload
+    try:
+        inner = json.loads(raw_prompt)
+    except ValueError:  # json.JSONDecodeError is a ValueError
+        return payload
+    if isinstance(inner, dict) and _PAYMENT_CONTEXT_KEYS & inner.keys():
+        return inner
+    return payload
 
 
 @app.entrypoint
@@ -52,23 +83,15 @@ def handle_request(payload, context=None):
             - discovery_session_id: Session B (discovery agent budget)
             - discovery_instrument_id: Privy instrument
     """
-    # Accept both payload shapes: AgentCore CLI v0's positional invoke wrapped the JSON
-    # arg as {"prompt": "<json-string>"} (unwrap it), while v1's `invoke --payload` and
-    # boto3 invoke_agent_runtime send the JSON body as is.
-    raw_prompt = payload.get("prompt", "")
-    if isinstance(raw_prompt, str) and raw_prompt.strip().startswith("{"):
-        try:
-            inner = json.loads(raw_prompt)
-            if "research_session_id" in inner or "research_instrument_id" in inner:
-                payload = inner
-        except json.JSONDecodeError:
-            pass
+    payload = _resolve_payload(payload)
 
     if not PAYMENT_MANAGER_ARN:
         return {"error": "PAYMENT_MANAGER_ARN is not set in the runtime environment."}
 
     prompt = payload.get("prompt", "Hello")
-    user_id = payload.get("user_id", "default-user")
+    # user_id is the payment isolation key: require it from the backend instead of
+    # falling back to a shared default user.
+    user_id = payload.get("user_id")
 
     research_session_id = payload.get("research_session_id")
     research_instrument_id = payload.get("research_instrument_id")
@@ -77,13 +100,14 @@ def handle_request(payload, context=None):
 
     if not all(
         [
+            user_id,
             research_session_id,
             research_instrument_id,
             discovery_session_id,
             discovery_instrument_id,
         ]
     ):
-        return {"error": "Missing session or instrument IDs in payload"}
+        return {"error": "Missing user_id, session or instrument IDs in payload"}
 
     # --- Specialist plugins (each with own session + instrument) ---
 

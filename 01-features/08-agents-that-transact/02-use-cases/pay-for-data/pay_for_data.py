@@ -31,7 +31,6 @@ import subprocess
 import sys
 import time
 import uuid
-from datetime import datetime, timezone
 
 import boto3
 from boto3.session import Session
@@ -145,11 +144,11 @@ ACCOUNT_ID = sts.get_caller_identity()["Account"]
 print(f"Account: {ACCOUNT_ID}, Region: {REGION}, Network: {NETWORK_ALIAS}")
 
 print("\nAssuming ControlPlaneRole...")
-cp_session = assume_role(CONTROL_PLANE_ROLE_ARN, f"cp-setup-{int(datetime.now(timezone.utc).timestamp())}")
+cp_session = assume_role(CONTROL_PLANE_ROLE_ARN, f"cp-setup-{int(time.time())}")
 cp_client = cp_session.client("bedrock-agentcore-control", endpoint_url=CP_ENDPOINT)
 
 print("Assuming ManagementRole...")
-mgmt_session = assume_role(MANAGEMENT_ROLE_ARN, f"heurist-mgmt-{int(datetime.now(timezone.utc).timestamp())}")
+mgmt_session = assume_role(MANAGEMENT_ROLE_ARN, f"heurist-mgmt-{int(time.time())}")
 mgmt_client = mgmt_session.client("bedrock-agentcore", endpoint_url=DP_ENDPOINT)
 print("✅ Clients ready\n")
 
@@ -283,7 +282,7 @@ print("=" * 60)
 print("Assuming ProcessPaymentRole for balance check...")
 pp_session = assume_role(
     PROCESS_PAYMENT_ROLE_ARN,
-    f"balance-check-{int(datetime.now(timezone.utc).timestamp())}",
+    f"balance-check-{int(time.time())}",
 )
 pp_client = pp_session.client("bedrock-agentcore", endpoint_url=DP_ENDPOINT)
 

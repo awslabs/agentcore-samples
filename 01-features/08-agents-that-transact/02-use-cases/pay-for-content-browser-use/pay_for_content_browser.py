@@ -33,7 +33,6 @@ import shutil
 import subprocess
 import time
 import uuid
-from datetime import datetime, timezone
 
 import boto3
 from boto3.session import Session
@@ -146,12 +145,12 @@ def assume_role(role_arn: str, session_name: str) -> Session:
 
 
 print("Assuming ControlPlaneRole...")
-cp_session = assume_role(CONTROL_PLANE_ROLE_ARN, f"cp-setup-{int(datetime.now(timezone.utc).timestamp())}")
+cp_session = assume_role(CONTROL_PLANE_ROLE_ARN, f"cp-setup-{int(time.time())}")
 cp_client = cp_session.client("bedrock-agentcore-control", endpoint_url=CP_ENDPOINT)
 print("CP client ready")
 
 print("Assuming ManagementRole...")
-mgmt_session = assume_role(MANAGEMENT_ROLE_ARN, f"payments-mgmt-{int(datetime.now(timezone.utc).timestamp())}")
+mgmt_session = assume_role(MANAGEMENT_ROLE_ARN, f"payments-mgmt-{int(time.time())}")
 mgmt_client = mgmt_session.client("bedrock-agentcore", endpoint_url=DP_ENDPOINT)
 print("Management client ready")
 
@@ -265,9 +264,7 @@ print("\n== Step 3e: Verify Wallet Balance ==")
 # Briefly assume ProcessPaymentRole to call GetPaymentInstrumentBalance.
 # The deployed agent on Runtime uses this same role automatically.
 print("Assuming ProcessPaymentRole for balance check...")
-balance_check_session = assume_role(
-    PROCESS_PAYMENT_ROLE_ARN, f"balance-check-{int(datetime.now(timezone.utc).timestamp())}"
-)
+balance_check_session = assume_role(PROCESS_PAYMENT_ROLE_ARN, f"balance-check-{int(time.time())}")
 balance_check_client = balance_check_session.client("bedrock-agentcore", endpoint_url=DP_ENDPOINT)
 
 try:
