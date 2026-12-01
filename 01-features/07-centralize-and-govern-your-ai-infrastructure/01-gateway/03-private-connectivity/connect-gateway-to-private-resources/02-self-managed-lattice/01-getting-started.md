@@ -99,7 +99,7 @@ Instead of providing VPC/subnet/SG details, you provide the **Resource Configura
 
 ```bash
 python3 scripts/configure_gateway_permissions.py --credential self-managed-apigw-api-key
-agentcore deploy --yes --skip-bootstrap
+agentcore deploy --skip-bootstrap
 
 python3 scripts/create_target.py \
   --name self-managed-apigw \

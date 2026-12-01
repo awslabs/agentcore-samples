@@ -11,7 +11,7 @@ From `vpcegress/`, use a local CLI installation, not a global replacement:
 ```bash
 npm install --prefix .tools --no-save --ignore-scripts @aws/agentcore@1.0.3
 export PATH="$PWD/.tools/node_modules/.bin:$PATH"
-agentcore --version
+agentcore --version  # must print 1.0.3; Step 7 checks this before deployment
 # Initialize account-specific target state locally; never overwrite an existing target.
 (test -e agentcore/aws-targets.json || (set -C; printf '[]\n' > agentcore/aws-targets.json))
 npm --prefix agentcore/cdk ci
@@ -79,7 +79,7 @@ After creating each provider, generate explicit grants locally and deploy them
 python3 scripts/configure_gateway_permissions.py \
   --credential private-apigw-api-key
 agentcore build
-agentcore deploy --yes --skip-bootstrap
+agentcore deploy --skip-bootstrap
 ```
 
 Repeat `--credential` for **all** still-needed providers. This writes the complete

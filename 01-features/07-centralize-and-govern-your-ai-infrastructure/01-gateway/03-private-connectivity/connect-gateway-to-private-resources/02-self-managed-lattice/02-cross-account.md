@@ -116,7 +116,7 @@ Account A creates a target pointing to the shared Resource Configuration from Ac
 
 ```bash
 python3 scripts/configure_gateway_permissions.py --credential cross-account-apigw-api-key
-agentcore deploy --yes --skip-bootstrap
+agentcore deploy --skip-bootstrap
 
 python3 scripts/create_target.py \
   --name cross-account-apigw \

@@ -87,7 +87,7 @@ export VPC_USW2_ID=$(python3 -c "import json; print(json.load(open('../vpc-outpu
 export VPC_USW2_PRIVATE_SUBNETS=$(python3 -c "import json; print(json.load(open('../vpc-outputs.json'))['VpcegressStack-USWest2']['PrivateSubnetIds'])")
 
 python3 scripts/configure_gateway_permissions.py --credential private-domain-api-key
-agentcore deploy --yes --skip-bootstrap
+agentcore deploy --skip-bootstrap
 
 python3 scripts/create_target.py \
   --name private-domain \

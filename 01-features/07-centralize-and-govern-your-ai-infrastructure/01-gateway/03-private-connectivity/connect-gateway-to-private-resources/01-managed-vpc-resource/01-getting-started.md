@@ -73,7 +73,7 @@ export VPC_USW2_ID=$(python3 -c "import json; print(json.load(open('../vpc-outpu
 export VPC_USW2_PRIVATE_SUBNETS=$(python3 -c "import json; print(json.load(open('../vpc-outputs.json'))['VpcegressStack-USWest2']['PrivateSubnetIds'])")
 
 python3 scripts/configure_gateway_permissions.py --credential private-apigw-api-key
-agentcore deploy --yes --skip-bootstrap
+agentcore deploy --skip-bootstrap
 export CRED_PROVIDER_ARN=$(python3 -c "import json; print(json.load(open('.vpc-state/credential-private-apigw-api-key.json'))['arn'])")
 
 python3 scripts/create_target.py \

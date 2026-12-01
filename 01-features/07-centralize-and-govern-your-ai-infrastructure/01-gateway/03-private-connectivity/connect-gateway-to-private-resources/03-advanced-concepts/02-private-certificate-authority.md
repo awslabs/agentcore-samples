@@ -106,7 +106,7 @@ before continuing. There is no `PublicCertProxy` stack in the parent CDK app.
 
 ```bash
 python3 scripts/configure_gateway_permissions.py --credential private-ca-api-key
-agentcore deploy --yes --skip-bootstrap
+agentcore deploy --skip-bootstrap
 
 python3 scripts/create_target.py \
   --name private-ca-proxy \

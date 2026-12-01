@@ -89,7 +89,7 @@ ownership record. There is no separate `PublicCertProxy` CDK stack.
 
 ```bash
 python3 scripts/configure_gateway_permissions.py --credential self-signed-api-key
-agentcore deploy --yes --skip-bootstrap
+agentcore deploy --skip-bootstrap
 
 python3 scripts/create_target.py \
   --name self-signed-proxy \

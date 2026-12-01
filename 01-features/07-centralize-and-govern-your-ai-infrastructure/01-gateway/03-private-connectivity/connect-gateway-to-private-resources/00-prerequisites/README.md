@@ -183,13 +183,18 @@ export GATEWAY_CLIENT_SECRET=$(aws cognito-idp describe-user-pool-client \
   --client-id $GATEWAY_CLIENT_ID \
   --query 'UserPoolClient.ClientSecret' --output text)
 
+(
+set -e
+export PATH="$PWD/.tools/node_modules/.bin:$PATH"
+[[ $(agentcore --version) == 1.0.3 ]] || { echo 'Install the pinned CLI 1.0.3 before deploying.' >&2; exit 1; }
 agentcore add gateway \
   --name vpc-egress-gateway \
   --protocol-type MCP \
   --authorizer-type CUSTOM_JWT \
   --authorizer-configuration "{\"customJwtAuthorizer\":{\"discoveryUrl\":\"$DISCOVERY_URL\",\"allowedClients\":[\"$GATEWAY_CLIENT_ID\"]}}"
 
-agentcore deploy --yes --skip-bootstrap
+agentcore deploy --skip-bootstrap
+)
 ```
 
 Capture the gateway ID and URL:
