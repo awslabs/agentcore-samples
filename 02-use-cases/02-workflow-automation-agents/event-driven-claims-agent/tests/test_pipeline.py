@@ -148,6 +148,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         memory_error=False,
         amount=2000,
         gateway=None,
+        gateway_available=True,
         claimant_email="test@example.invalid",
     ):
         agent = self.agent
@@ -169,7 +170,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(agent, "get_processor", return_value=processor) as make_processor,
             patch.object(agent, "get_validator", return_value=validator) as make_validator,
-            patch.object(agent, "get_mcp_client", return_value=gateway),
+            patch.object(agent, "get_mcp_client", return_value=gateway if gateway_available else None),
             patch.object(
                 agent,
                 "get_memory_session_manager",
@@ -246,6 +247,13 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(len(denied.calls), 1)
                     self.assertIn("Could not create claim record", output)
                     self.assertNotIn("Claim created:", output)
+
+    async def test_missing_gateway_emits_write_alarm_before_reporting_a_decision(self):
+        with self.assertLogs(self.agent.log, level="WARNING") as logs:
+            output, gateway = await self.run_claim(gateway_available=False)
+        self.assertTrue(any("Claim creation failed" in text for text in logs.output))
+        self.assertIn("could not complete", output)
+        self.assertEqual((gateway.claims, gateway.reviews, gateway.notifications), ([], [], []))
 
     async def test_jwt_and_tool_failures_cannot_claim_effects(self):
         for claims in ({"client_id": "wrong"}, {"iss": "https://wrong.invalid"}, {"exp": 1}, {"token_use": "id"}):

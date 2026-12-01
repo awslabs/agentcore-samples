@@ -304,6 +304,12 @@ Please validate this decision and assign a confidence score."""
     # we have all the data from structured output tools and can call Gateway
     # tools directly via MCP without a third model call.
     mcp = get_mcp_client()
+    if mcp is None:
+        # The async dispatcher has already returned. Emit the same alarm signal
+        # as a rejected create, and never report a business outcome on auth failure.
+        log.warning("Claim creation failed: Gateway unavailable")
+        yield "Claim processing could not complete. Check Gateway authentication and configuration.\n"
+        return
 
     if action == "REJECT":
         yield f"**Claim rejected** (confidence: {confidence}/100)\n\n"
