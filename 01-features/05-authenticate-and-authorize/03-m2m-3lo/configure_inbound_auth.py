@@ -6,55 +6,38 @@ JWT inbound auth is now handled natively by the CLI via agentcore.json.
 
 Run this once after 'agentcore deploy'.
 
+It acts only on logical runtime MyAgent in project M2MAuthDemo (override with
+--project/--runtime or AGENTCORE_PROJECT/AGENTCORE_RUNTIME) and exits before any
+IAM write unless exactly one deployed runtime matches.
+
 Usage:
-    python configure_inbound_auth.py
+    python configure_inbound_auth.py [--project M2MAuthDemo] [--runtime MyAgent]
 """
 
+import argparse
 import json
 import os
-import subprocess
 import sys
 
 import boto3
+from agentcore_project import DEFAULT_PROJECT, DEFAULT_RUNTIME, RuntimeSelectionError, get_runtime_arn
 
 
-def find_project_dir() -> str:
-    base = os.path.dirname(os.path.abspath(__file__))
-    for entry in os.listdir(base):
-        candidate = os.path.join(base, entry)
-        if os.path.isdir(candidate) and os.path.isdir(os.path.join(candidate, "agentcore")):
-            return candidate
-    raise FileNotFoundError("No agentcore project directory found. Run 'agentcore create' first.")
+def get_runtime_id(project_name: str, runtime_name: str) -> str:
+    """Return the ID (last ARN segment) of the named deployed runtime, or exit before any IAM write."""
+    try:
+        return get_runtime_arn(project_name, runtime_name).rsplit("/", 1)[-1]
+    except RuntimeSelectionError as e:
+        print(f"ERROR: {e}\nNo IAM policies or callback URLs were changed.")
+        sys.exit(1)
 
 
-def _runtime_arn_from_status(project_dir: str) -> str:
-    """Return the deployed runtime ARN from `agentcore status --json` (AgentCore CLI v1).
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--project", default=DEFAULT_PROJECT, help=f"CLI project name (default: {DEFAULT_PROJECT})")
+    parser.add_argument("--runtime", default=DEFAULT_RUNTIME, help=f"logical runtime name (default: {DEFAULT_RUNTIME})")
+    args = parser.parse_args(argv)
 
-    CLI v1 no longer records runtime IDs in deployed-state.json; `status --json`
-    reports {projectName, target, region, resources[]}, and each deployed runtime
-    entry carries its `arn`.
-    """
-    result = subprocess.run(
-        ["agentcore", "status", "--json"],
-        cwd=project_dir,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(f"`agentcore status --json` failed: {result.stderr.strip()}")
-    for resource in json.loads(result.stdout).get("resources", []):
-        if resource.get("resourceType") == "runtime" and resource.get("deploymentState") == "deployed":
-            return resource["arn"]
-    raise ValueError("No deployed runtime found. Run 'agentcore deploy' first.")
-
-
-def get_runtime_id() -> str:
-    """Read the deployed runtime ID (the last segment of its ARN) from the CLI project."""
-    return _runtime_arn_from_status(find_project_dir()).rsplit("/", 1)[-1]
-
-
-def main():
     try:
         with open("cognito_config.json") as f:
             config = json.load(f)
@@ -62,7 +45,7 @@ def main():
         print("ERROR: cognito_config.json not found. Run 'python setup_cognito.py' first.")
         sys.exit(1)
 
-    runtime_id = get_runtime_id()
+    runtime_id = get_runtime_id(args.project, args.runtime)
     print(f"Configuring post-deploy permissions on runtime: {runtime_id}")
 
     ctrl = boto3.client("bedrock-agentcore-control", region_name=config["region"])

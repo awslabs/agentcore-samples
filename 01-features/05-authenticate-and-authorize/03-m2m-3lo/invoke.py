@@ -28,6 +28,7 @@ import warnings
 import webbrowser
 
 import boto3
+from agentcore_project import DEFAULT_PROJECT, DEFAULT_RUNTIME, RuntimeSelectionError, get_runtime_arn
 from oauth2_callback_server import (
     get_oauth2_callback_url,
     store_token_in_oauth2_callback_server,
@@ -52,40 +53,13 @@ def get_bearer_token(config: dict) -> str:
     return auth["AuthenticationResult"]["AccessToken"]
 
 
-def _find_project_dir() -> str:
-    base = os.path.dirname(os.path.abspath(__file__))
-    for entry in os.listdir(base):
-        candidate = os.path.join(base, entry)
-        if os.path.isdir(candidate) and os.path.isdir(os.path.join(candidate, "agentcore")):
-            return candidate
-    raise FileNotFoundError("No agentcore project directory found. Run 'agentcore create' first.")
-
-
-def _runtime_arn_from_status(project_dir: str) -> str:
-    """Return the deployed runtime ARN from `agentcore status --json` (AgentCore CLI v1).
-
-    CLI v1 no longer records runtime IDs in deployed-state.json; `status --json`
-    reports {projectName, target, region, resources[]}, and each deployed runtime
-    entry carries its `arn`.
-    """
-    result = subprocess.run(
-        ["agentcore", "status", "--json"],
-        cwd=project_dir,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(f"`agentcore status --json` failed: {result.stderr.strip()}")
-    for resource in json.loads(result.stdout).get("resources", []):
-        if resource.get("resourceType") == "runtime" and resource.get("deploymentState") == "deployed":
-            return resource["arn"]
-    raise ValueError("No deployed runtime found. Run 'agentcore deploy' first.")
-
-
-def get_agent_arn() -> str:
-    """Read the deployed agent ARN from the AgentCore CLI project."""
-    return _runtime_arn_from_status(_find_project_dir())
+def get_agent_arn(project_name: str, runtime_name: str) -> str:
+    """Read the ARN of the named deployed runtime from the AgentCore CLI project."""
+    try:
+        return get_runtime_arn(project_name, runtime_name)
+    except RuntimeSelectionError as e:
+        print(f"ERROR: {e}")
+        sys.exit(1)
 
 
 def parse_event_stream(response: dict) -> str:
@@ -233,6 +207,8 @@ def main():
         default="google",
         help="3LO provider for authcode flow: github or google (default: google)",
     )
+    parser.add_argument("--project", default=DEFAULT_PROJECT, help=f"CLI project name (default: {DEFAULT_PROJECT})")
+    parser.add_argument("--runtime", default=DEFAULT_RUNTIME, help=f"logical runtime name (default: {DEFAULT_RUNTIME})")
     args = parser.parse_args()
 
     try:
@@ -247,7 +223,7 @@ def main():
     print(f"  Token obtained (first 20 chars): {bearer_token[:20]}...")
 
     print("Resolving deployed agent ARN...")
-    agent_arn = get_agent_arn()
+    agent_arn = get_agent_arn(args.project, args.runtime)
     print(f"  Agent ARN: {agent_arn}")
 
     boto_client = boto3.client("bedrock-agentcore", region_name=config["region"])

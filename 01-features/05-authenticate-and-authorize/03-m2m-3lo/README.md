@@ -52,10 +52,12 @@ AgentCore runtime  ──validates JWT──▶  Cognito User Pool
 | `setup_cognito.py` | Creates Cognito User Pool + machine client for M2M |
 | `setup_oauth_providers.py` | Creates GitHub + Google credential providers in AgentCore identity |
 | `configure_inbound_auth.py` | Post-deploy: attaches IAM permissions, KMS, registers callback URLs |
+| `agentcore_project.py` | Finds runtime `MyAgent` in project `M2MAuthDemo` (used by the three scripts that call the runtime) |
 | `invoke.py` | Test script: invoke agent for M2M or 3LO flow |
 | `oauth2_callback_server.py` | Local FastAPI server for OAuth2 session binding (port 9090) |
 | `streamlit_app.py` | Interactive Streamlit UI for browser-based testing |
 | `.env.example` | Template for environment variables |
+| `tests/` | Offline tests for runtime selection and provider cleanup (`python -m unittest discover -s tests`) |
 | `images/` | Tutorial screenshots |
 
 ## Prerequisites
@@ -158,6 +160,8 @@ cp .env.example .env
 python setup_oauth_providers.py
 ```
 
+If a provider with the same name already exists in your account, the script reuses it and records it as reused, so cleanup leaves it alone.
+
 ### 4d. Register callback URLs
 
 **GitHub**: OAuth App Settings > Authorization callback URL → paste the GitHub callback URL printed by the script.
@@ -201,6 +205,8 @@ The first deploy records the account and Region of your AWS credentials as the `
 cd ..
 python configure_inbound_auth.py
 ```
+
+The script, `invoke.py` and `streamlit_app.py` act only on the logical runtime `MyAgent` in the project `M2MAuthDemo` from Steps 3 and 5, not on whichever runtime `agentcore status` lists first. If you used other names, pass `--project`/`--runtime` (or set `AGENTCORE_PROJECT`/`AGENTCORE_RUNTIME`). If there is not exactly one deployed runtime with that name, the script stops before it changes any IAM policy.
 
 Wait ~30 seconds for changes to propagate.
 
@@ -293,14 +299,13 @@ cd ..
 
 With the runtime removed the project declares nothing, so `agentcore deploy --yes` deletes the project's CloudFormation stack; `--yes` confirms that.
 
-`setup_oauth_providers.py` created the credential providers with boto3, outside the CLI project, so delete them directly (skip any you did not create):
+`setup_oauth_providers.py` created the credential providers with boto3, outside the CLI project. It recorded in `oauth_config.json` which providers it created (`created_providers`) and which already existed and were only reused (`reused_providers`). Delete only the ones it created:
 
 ```bash
-REGION=$(python3 -c "import json; print(json.load(open('cognito_config.json'))['region'])")
-for name in M2MProvider GitHub3LOProvider Google3LOProvider; do
-  aws bedrock-agentcore-control delete-oauth2-credential-provider --name "$name" --region "$REGION"
-done
+python setup_oauth_providers.py --cleanup
 ```
+
+Reused providers are left in place. If `oauth_config.json` or its `created_providers` record is missing, the command deletes nothing and says so.
 
 Delete Cognito resources:
 ```python

@@ -20,6 +20,7 @@ import time
 import boto3
 import requests
 import streamlit as st
+from agentcore_project import DEFAULT_PROJECT, DEFAULT_RUNTIME, get_runtime_arn
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -193,39 +194,9 @@ def get_bearer_token(config: dict, username: str, password: str) -> str:
 # ---------------------------------------------------------------------------
 # Helper: resolve deployed agent ARN
 # ---------------------------------------------------------------------------
-def _find_project_dir() -> str:
-    for entry in os.listdir(SAMPLE_DIR):
-        candidate = os.path.join(SAMPLE_DIR, entry)
-        if os.path.isdir(candidate) and os.path.isdir(os.path.join(candidate, "agentcore")):
-            return candidate
-    raise FileNotFoundError("No agentcore project directory found. Run 'agentcore create' first.")
-
-
-def _runtime_arn_from_status(project_dir: str) -> str:
-    """Return the deployed runtime ARN from `agentcore status --json` (AgentCore CLI v1).
-
-    CLI v1 no longer records runtime IDs in deployed-state.json; `status --json`
-    reports {projectName, target, region, resources[]}, and each deployed runtime
-    entry carries its `arn`.
-    """
-    result = subprocess.run(
-        ["agentcore", "status", "--json"],
-        cwd=project_dir,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(f"`agentcore status --json` failed: {result.stderr.strip()}")
-    for resource in json.loads(result.stdout).get("resources", []):
-        if resource.get("resourceType") == "runtime" and resource.get("deploymentState") == "deployed":
-            return resource["arn"]
-    raise ValueError("No deployed runtime found. Run 'agentcore deploy' first.")
-
-
 def resolve_agent_arn() -> str:
-    """Read the deployed agent ARN from the AgentCore CLI project."""
-    return _runtime_arn_from_status(_find_project_dir())
+    """Read the ARN of runtime MyAgent in project M2MAuthDemo (or AGENTCORE_RUNTIME / AGENTCORE_PROJECT)."""
+    return get_runtime_arn(DEFAULT_PROJECT, DEFAULT_RUNTIME)
 
 
 # ---------------------------------------------------------------------------
