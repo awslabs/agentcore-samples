@@ -72,9 +72,9 @@ Invoke a deployed harness with execution limits via the CLI:
 ```bash
 npm install -g @aws/agentcore@^1.3.0
 node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
 agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
-  || { echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"; exit 1; }
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 agentcore create --name mylimitedagent
 cd mylimitedagent
 agentcore add harness --name mylimitedagent \
