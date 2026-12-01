@@ -137,9 +137,15 @@ def _remove_runtime_with_cli() -> None:
             _failures.append(label)
             return
     print(f"  ✓ {label}")
+    # Record the finished CLI step so a re-run after a later failure skips it: deploying the
+    # emptied project again would fail because its stack is already gone.
+    _cfg["cli_cleanup_done"] = True
+    _config_path.write_text(json.dumps(_cfg, indent=2))
 
 
-if _spec_path and _spec_path.exists():
+if _cfg.get("cli_cleanup_done"):
+    print(f"  - Runtime {RUNTIME_NAME} in project {PROJECT_DIR} (removed by an earlier run)")
+elif _spec_path and _spec_path.exists():
     _remove_runtime_with_cli()
 elif PROJECT_DIR:
     # deploy.py deployed the Runtime with the CLI; deleting it directly would orphan the stack.

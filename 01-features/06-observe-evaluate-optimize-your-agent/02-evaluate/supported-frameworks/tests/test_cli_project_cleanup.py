@@ -34,8 +34,13 @@ if sys.argv[1:3] == ["remove", "runtime"]:
 """
 
 _STUB_BOTO3 = """
+import os
+
+
 class _Client:
     def __getattr__(self, name):
+        if name == os.environ.get("STUB_BOTO3_FAIL"):
+            raise RuntimeError(f"stub failure in {name}")
         return lambda *args, **kwargs: {}
 
 
@@ -54,16 +59,22 @@ def _run(
     runtimes: list[dict[str, str]],
     fail: str = "",
     cli: bool = True,
+    boto3_fail: str = "",
+    rerun: bool = False,
 ):
     sample = tmp_path / "sample"
+    project = sample / "Proj"
+    config = sample / "agent_config.json"
+    log = tmp_path / "agentcore.log"
+    if rerun:
+        log.unlink(missing_ok=True)
+        return _exec(tmp_path, sample, project, config, log, fail, boto3_fail)
     sample.mkdir()
     shutil.copy(_SUPPORTED_FRAMEWORKS_DIR / framework / "cleanup.py", sample / "cleanup.py")
-    project = sample / "Proj"
     (project / "agentcore").mkdir(parents=True)
     (project / "agentcore" / "agentcore.json").write_text(
         json.dumps({"name": "Proj", "version": 2, "runtimes": runtimes, "memories": []})
     )
-    config = sample / "agent_config.json"
     config.write_text(
         json.dumps(
             {
@@ -81,18 +92,23 @@ def _run(
         stub = bin_dir / "agentcore"
         stub.write_text(_STUB_AGENTCORE.format(python=sys.executable))
         stub.chmod(0o755)
-    # Drop any real agentcore from PATH so only the stub (or nothing) is found.
-    path = [p for p in os.environ["PATH"].split(os.pathsep) if not (Path(p) / "agentcore").exists()]
     fake_site = tmp_path / "site"
     fake_site.mkdir()
     (fake_site / "boto3.py").write_text(_STUB_BOTO3)
-    log = tmp_path / "agentcore.log"
+    return _exec(tmp_path, sample, project, config, log, fail, boto3_fail)
+
+
+def _exec(tmp_path: Path, sample: Path, project: Path, config: Path, log: Path, fail: str, boto3_fail: str):
+    bin_dir = tmp_path / "bin"
+    # Drop any real agentcore from PATH so only the stub (or nothing) is found.
+    path = [p for p in os.environ["PATH"].split(os.pathsep) if not (Path(p) / "agentcore").exists()]
     env = {
         **{k: v for k, v in os.environ.items() if not k.startswith("AWS_")},
         "PATH": os.pathsep.join([str(bin_dir), *path]),
-        "PYTHONPATH": str(fake_site),
+        "PYTHONPATH": str(tmp_path / "site"),
         "STUB_LOG": str(log),
         "STUB_FAIL": fail,
+        "STUB_BOTO3_FAIL": boto3_fail,
         "AWS_CONFIG_FILE": os.devnull,
         "AWS_SHARED_CREDENTIALS_FILE": os.devnull,
         "AWS_EC2_METADATA_DISABLED": "true",
@@ -160,3 +176,28 @@ def test_missing_cli_keeps_state_and_exits_nonzero(framework: str, tmp_path: Pat
     assert config.exists()
     assert "Cleanup INCOMPLETE" in result.stdout
     assert "Cleanup complete." not in result.stdout
+
+
+@pytest.mark.parametrize("framework", _FRAMEWORKS)
+def test_retry_after_later_failure_skips_finished_cli_step(framework: str, tmp_path: Path) -> None:
+    # Run 1: the CLI step succeeds, then the IAM step fails.
+    result, calls, spec, config = _run(framework, tmp_path, [_runtime("HRAssistant")], boto3_fail="delete_role_policy")
+
+    assert result.returncode == 1
+    assert calls == [
+        ["remove", "runtime", "--name", "HRAssistant"],
+        ["deploy", "--yes", "--region", "us-east-1"],
+    ]
+    assert spec["runtimes"] == []
+    assert json.loads(config.read_text())["cli_cleanup_done"] is True
+    assert "IAM role AgentCoreOnlineEvaluationRole" in result.stdout.split("Still present")[1]
+    assert "Runtime HRAssistant in project" not in result.stdout.split("Still present")[1]
+
+    # Run 2: the CLI is not called again (deploying the empty project would fail), and cleanup completes.
+    result, calls, _, config = _run(framework, tmp_path, [], rerun=True)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls == []
+    assert "removed by an earlier run" in result.stdout
+    assert not config.exists()
+    assert "Cleanup complete." in result.stdout

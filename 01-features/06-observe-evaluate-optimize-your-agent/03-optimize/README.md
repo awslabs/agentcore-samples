@@ -313,8 +313,10 @@ agentcore eval ab-test config-based run \
   --online-eval "$ONLINE_EVAL_ID" \
   --treatment-weight 50
 
-# Monitor results
+# Monitor results, then stop the test: a gateway allows only one RUNNING or PAUSED A/B test,
+# so Step 6b's test can't start on this gateway until this one is stopped
 agentcore eval ab-test get --id <bundle-ab-test-id>
+agentcore eval ab-test stop --id <bundle-ab-test-id>
 ```
 
 > **Warning:** Without `--role-arn`, each `ab-test ... run` auto-creates a broad IAM role
@@ -362,12 +364,12 @@ agentcore eval ab-test stop --id <target-ab-test-id>
 
 ### Step 7: Cleanup
 
-A/B tests aren't part of the project, so stop and delete them first. Then
-empty the project and deploy it, which deletes its CloudFormation stack.
+A/B tests aren't part of the project, so delete them first (Steps 6a and 6b
+already stopped them; `delete` accepts only a stopped test, so if you skipped a
+stop, run `agentcore eval ab-test stop --id <ab-test-id>` for that test first).
+Then empty the project and deploy it, which deletes its CloudFormation stack.
 
 ```bash
-agentcore eval ab-test stop --id <bundle-ab-test-id>
-agentcore eval ab-test stop --id <target-ab-test-id>
 agentcore eval ab-test delete --id <bundle-ab-test-id>
 agentcore eval ab-test delete --id <target-ab-test-id>
 agentcore remove all --yes

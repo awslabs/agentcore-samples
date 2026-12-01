@@ -26,13 +26,14 @@ import re
 import sys
 import time
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 import boto3
 from boto3.session import Session
 
+UTC = timezone.utc  # noqa: UP017 - the README supports Python 3.10 (datetime.UTC is 3.11+)
 _SCRIPT_DIR = Path(__file__).parent
 _DEFAULT_CONFIG = _SCRIPT_DIR / "agent_config.json"
 _RESULTS_DIR = _SCRIPT_DIR / "results"
