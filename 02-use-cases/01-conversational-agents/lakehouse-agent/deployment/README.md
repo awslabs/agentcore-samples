@@ -527,7 +527,9 @@ The Step 4 and Step 7 cleanup scripts delete only what their `deployment_receipt
 the SSM parameters they wrote, and the IAM role), and first check that each resource is still the one that was created.
 They delete nothing if the receipt is missing, belongs to another account, or records a create that was not confirmed.
 Runtime log groups (`/aws/bedrock-agentcore/runtimes/*`) are not deleted. If the role cannot be deleted, the receipt is kept so
-you can run the script again. If one resource cannot be removed, the script still removes the others, keeps only what is
+you can run the script again. The code bucket, SSM parameters and role are deleted only after the runtime is confirmed
+gone: if its deletion is refused, fails or is not confirmed within 10 minutes, all of them are kept in the receipt for the next run.
+Once the runtime is gone, if one resource cannot be removed, the script still removes the others, keeps only what is
 left in the receipt and exits with an error that lists it.
 
 ### Recovering from an interrupted deploy

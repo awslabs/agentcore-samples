@@ -575,23 +575,35 @@ def cleanup_deployment(get_session, receipt, *, role_name, ssm_names, keep_ssm=F
                 state,
                 receipt,
             )
-        if state.get("bucket_created"):
-            attempt("S3 code bucket", _remove_bucket, session.client("s3", region_name=region), state, receipt)
-        if state.get("ssm"):
-            attempt(
-                "SSM parameters",
-                _remove_parameters,
-                session.client("ssm", region_name=region),
-                state,
-                receipt,
-                keep_ssm,
-            )
-        if "role_id" in state:
-            if "runtime_id" in state:
-                # The runtime still uses the role, and its ownership check needs the role ARN.
-                print("⏭️  Keeping the IAM role while the runtime still exists")
-                left.append("IAM role")
-            else:
+        if "runtime_id" in state:
+            # _remove_runtime clears runtime_id only once the Runtime is confirmed gone. Until then
+            # keep everything it depends on (code package, SSM pointers, role) and the receipt, so
+            # cleanup can be run again; the Runtime ownership check also needs the role ARN.
+            kept = [
+                label
+                for label, recorded in (
+                    ("S3 code bucket", state.get("bucket_created")),
+                    ("SSM parameters", state.get("ssm")),
+                    ("IAM role", "role_id" in state),
+                )
+                if recorded
+            ]
+            if kept:
+                print(f"⏭️  Keeping {', '.join(kept)} while the runtime still exists")
+                left.extend(kept)
+        else:
+            if state.get("bucket_created"):
+                attempt("S3 code bucket", _remove_bucket, session.client("s3", region_name=region), state, receipt)
+            if state.get("ssm"):
+                attempt(
+                    "SSM parameters",
+                    _remove_parameters,
+                    session.client("ssm", region_name=region),
+                    state,
+                    receipt,
+                    keep_ssm,
+                )
+            if "role_id" in state:
                 attempt("IAM role", _remove_role, session.client("iam", region_name=region), state, receipt)
         if left:
             raise SystemExit(

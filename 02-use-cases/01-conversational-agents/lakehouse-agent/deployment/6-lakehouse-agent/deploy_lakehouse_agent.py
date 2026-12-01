@@ -66,8 +66,13 @@ class SSMConfig:
         if self.gateway_arn:
             print("   ✅ Gateway ARN found")
         else:
-            print("   ⚠️  Gateway ARN not configured")
+            print("   ⚠️  Gateway ARN not configured - the agent role gets no Gateway permissions")
 
+        if bool(self.cognito_user_pool_id) != bool(self.cognito_app_client_id):
+            sys.exit(
+                f"❌ Only one of {SSM_PREFIX}/cognito-user-pool-id and {SSM_PREFIX}/cognito-app-client-id "
+                "is set. Set both for JWT authentication, or neither for IAM authentication."
+            )
         if self.cognito_user_pool_id and self.cognito_app_client_id:
             print("   ✅ Cognito configured")
         else:
@@ -85,10 +90,10 @@ class SSMConfig:
                 sys.exit(1)
             return None
         except ClientError as e:
-            if required:
-                print(f"❌ Error retrieving parameter {parameter_name}: {e}")
-                sys.exit(1)
-            return None
+            # Only a missing parameter means "not configured". A denied or failed read must not
+            # silently change the deployment (a wider IAM grant, another auth mode), so stop.
+            print(f"❌ Error retrieving parameter {parameter_name}: {e}")
+            raise
 
 
 def runtime_role_policies(config: SSMConfig, state: dict):
@@ -110,10 +115,6 @@ def runtime_role_policies(config: SSMConfig, state: dict):
             }
         ],
     }
-
-    # The Gateway statement is limited to the Gateway this sample created when its ARN is
-    # in SSM; without it, it falls back to the Gateways of this account and Region as before.
-    gateway_resource = config.gateway_arn or f"arn:{partition}:bedrock-agentcore:{region}:{account}:gateway/*"
 
     # Statements marked "unchanged" are the same grants this sample has always given
     # the agent; they are not widened here. The ECR statement was removed (no container
@@ -137,14 +138,6 @@ def runtime_role_policies(config: SSMConfig, state: dict):
                     "aws-marketplace:Unsubscribe",
                 ],
                 "Resource": "*",
-            },
-            {
-                "Effect": "Allow",
-                "Action": [
-                    "bedrock-agentcore:InvokeGateway",
-                    "bedrock-agentcore:GetGateway",
-                ],
-                "Resource": gateway_resource,
             },
             {
                 "Effect": "Allow",
@@ -184,6 +177,18 @@ def runtime_role_policies(config: SSMConfig, state: dict):
             },
         ],
     }
+    # Gateway access only for the Gateway this sample created, and none when its ARN is not in SSM.
+    if config.gateway_arn:
+        permissions_policy["Statement"].append(
+            {
+                "Effect": "Allow",
+                "Action": [
+                    "bedrock-agentcore:InvokeGateway",
+                    "bedrock-agentcore:GetGateway",
+                ],
+                "Resource": config.gateway_arn,
+            }
+        )
     return trust_policy, permissions_policy
 
 
@@ -337,10 +342,8 @@ def main():
         print("\n⚠️  JWT Authentication Not Configured: runtime deployed with IAM authentication")
         print("   To enable JWT auth, set the Cognito user pool and app client IDs in SSM, clean up and redeploy")
 
-    print("\n📋 Next Steps:")
-    print("   1. Test the agent: python ../../test/test_agent_simple.py")
-    print("   2. Test E2E flow: python ../../test/test_e2e_flow.py")
-    print("   3. Deploy the Streamlit UI: cd ../../streamlit-ui && streamlit run streamlit_app.py")
+    print("\n📋 Next Step: test the agent end to end from the Streamlit UI (or notebook 07-streamlit-ui.ipynb):")
+    print("   cd ../../streamlit-ui && streamlit run streamlit_app.py")
 
 
 if __name__ == "__main__":

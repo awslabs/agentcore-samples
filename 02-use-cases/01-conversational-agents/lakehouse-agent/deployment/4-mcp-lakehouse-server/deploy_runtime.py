@@ -79,10 +79,10 @@ class SSMConfig:
                 sys.exit(1)
             return None
         except ClientError as e:
-            if required:
-                print(f"❌ Error retrieving parameter {parameter_name}: {e}")
-                sys.exit(1)
-            return None
+            # Only a missing parameter means "not configured". A denied or failed read must not
+            # silently change the deployment (a wider IAM grant, another auth mode), so stop.
+            print(f"❌ Error retrieving parameter {parameter_name}: {e}")
+            raise
 
     def is_valid(self) -> bool:
         """Check if all required configuration is present."""

@@ -567,9 +567,75 @@ def test_cleanup_deletes_only_recorded_and_verified_resources(tmp_path, monkeypa
     iam.add_response("delete_role_policy", {}, {"RoleName": "role-x", "PolicyName": "AgentCoreRuntimePermissions"})
     iam.add_response("delete_role", {}, {"RoleName": "role-x"})
 
+    calls = record_calls(session)
     rt.cleanup_deployment(lambda: session, receipt, **NAMES)
     session.assert_all_used()
     assert not receipt.path.exists()
+    # The Runtime is confirmed gone before anything it depends on is deleted.
+    confirmed = calls.index(("bedrock-agentcore-control", "GetAgentRuntime"), 1)
+    deletes = [i for i, c in enumerate(calls) if c[1].startswith("Delete") and c[0] != "bedrock-agentcore-control"]
+    assert {calls[i][0] for i in deletes} == {"s3", "ssm", "iam"}
+    assert min(deletes) > confirmed
+
+
+def record_calls(session):
+    """Record (service, operation) for every API call the session's clients make."""
+    calls = []
+    for name, c in session.clients.items():
+        # provide-client-params fires before the Stubber can reject an unexpected call.
+        c.meta.events.register(
+            "provide-client-params",
+            lambda model, _name=name, **_: calls.append((_name, model.name)),
+            unique_id=f"rec-{name}",
+        )
+    return calls
+
+
+def assert_runtime_and_dependents_kept(receipt, calls):
+    # Stubber errors are BotoCoreErrors that cleanup would catch, so check the calls themselves.
+    assert [c for c in calls if c[0] in ("s3", "ssm", "iam")] == []
+    saved = json.loads(receipt.path.read_text())
+    for key in ("runtime_id", "bucket_created", "etag", "ssm", "role_id"):
+        assert saved[key] == FULL[key]
+
+
+def test_cleanup_keeps_dependents_when_runtime_delete_is_denied(tmp_path):
+    receipt = make_receipt(tmp_path, **FULL)
+    session = FakeSession("sts", "bedrock-agentcore-control", "s3", "ssm", "iam")
+    identity(session)
+    control = session.stub("bedrock-agentcore-control")
+    control.add_response("get_agent_runtime", runtime_response(), {"agentRuntimeId": "rt-1"})
+    control.add_client_error(
+        "delete_agent_runtime",
+        service_error_code="AccessDeniedException",
+        http_status_code=403,
+        expected_params={"agentRuntimeId": "rt-1"},
+    )
+    calls = record_calls(session)
+    with pytest.raises(SystemExit, match="AgentCore Runtime, S3 code bucket, SSM parameters, IAM role"):
+        rt.cleanup_deployment(lambda: session, receipt, **NAMES)
+    session.assert_all_used()
+    assert_runtime_and_dependents_kept(receipt, calls)
+
+
+def test_cleanup_keeps_dependents_when_runtime_deletion_times_out(tmp_path, monkeypatch):
+    clock = iter(range(0, 10_000, 400))  # each time.time() call advances 400s; the deadline is 600s
+    fake_time = type("FakeTime", (), {"time": staticmethod(lambda: next(clock)), "sleep": staticmethod(lambda _: None)})
+    monkeypatch.setattr(rt, "time", fake_time)
+    receipt = make_receipt(tmp_path, **FULL)
+    session = FakeSession("sts", "bedrock-agentcore-control", "s3", "ssm", "iam")
+    identity(session)
+    control = session.stub("bedrock-agentcore-control")
+    control.add_response("get_agent_runtime", runtime_response(), {"agentRuntimeId": "rt-1"})
+    control.add_response(
+        "delete_agent_runtime", {"status": "DELETING", "agentRuntimeId": "rt-1"}, {"agentRuntimeId": "rt-1"}
+    )
+    control.add_response("get_agent_runtime", runtime_response(status="DELETING"), {"agentRuntimeId": "rt-1"})
+    calls = record_calls(session)
+    with pytest.raises(SystemExit, match="AgentCore Runtime, S3 code bucket, SSM parameters, IAM role"):
+        rt.cleanup_deployment(lambda: session, receipt, **NAMES)
+    session.assert_all_used()
+    assert_runtime_and_dependents_kept(receipt, calls)
 
 
 def test_cleanup_refuses_a_runtime_it_did_not_create_and_keeps_its_role(tmp_path):
@@ -776,6 +842,63 @@ def test_agent_gateway_access_is_limited_to_the_configured_gateway():
     _, policy = deploy_agent.runtime_role_policies(Config, STATE)
     gateway = next(s for s in policy["Statement"] if "bedrock-agentcore:InvokeGateway" in s["Action"])
     assert gateway["Resource"] == Config.gateway_arn
+
+
+def test_agent_without_a_gateway_gets_no_gateway_access():
+    class NoGateway(Config):
+        gateway_arn = None
+
+    _, policy = deploy_agent.runtime_role_policies(NoGateway, STATE)
+    assert "gateway" not in json.dumps(policy).lower()
+
+
+AGENT_PARAMETERS = ("gateway-arn", "cognito-user-pool-id", "cognito-app-client-id")
+
+
+def agent_ssm_config(responses):
+    """Build the agent's SSMConfig; responses maps parameter suffix -> value, or an error code."""
+    session = FakeSession("ssm", "sts")
+    identity(session)
+    ssm = session.stub("ssm")
+    for suffix in AGENT_PARAMETERS:
+        name = f"{deploy_agent.SSM_PREFIX}/{suffix}"
+        value = responses[suffix]
+        if value in ("ParameterNotFound", "AccessDeniedException", "ThrottlingException"):
+            ssm.add_client_error("get_parameter", service_error_code=value, expected_params={"Name": name})
+            if value != "ParameterNotFound":
+                break  # the read error stops the lookup
+        else:
+            ssm_value(ssm, name, value)
+    return session, lambda: deploy_agent.SSMConfig(session)
+
+
+@pytest.mark.parametrize("failing", AGENT_PARAMETERS)
+@pytest.mark.parametrize("code", ["AccessDeniedException", "ThrottlingException"])
+def test_agent_config_fails_on_a_denied_or_failed_read(failing, code):
+    present = {"gateway-arn": Config.gateway_arn, "cognito-user-pool-id": "pool", "cognito-app-client-id": "client"}
+    session, load = agent_ssm_config({**present, failing: code})
+    with pytest.raises(ClientError, match=code):
+        load()
+    session.assert_all_used()
+
+
+def test_agent_config_treats_only_missing_parameters_as_not_configured():
+    session, load = agent_ssm_config(dict.fromkeys(AGENT_PARAMETERS, "ParameterNotFound"))
+    config = load()
+    session.assert_all_used()
+    assert config.gateway_arn is None and config.cognito_user_pool_id is None and config.cognito_app_client_id is None
+
+
+def test_agent_config_refuses_half_a_cognito_configuration():
+    _session, load = agent_ssm_config(
+        {
+            "gateway-arn": Config.gateway_arn,
+            "cognito-user-pool-id": "pool",
+            "cognito-app-client-id": "ParameterNotFound",
+        }
+    )
+    with pytest.raises(SystemExit, match="Only one of"):
+        load()
 
 
 # ── Whole deploy -> cleanup flows with stubbed clients ───────────────────────
