@@ -19,7 +19,7 @@ CLI v1 changed many commands and flags. Don't mix v0 and v1 commands in one proj
 | `agentcore deploy -y` | `agentcore deploy [--yes]` (`--yes` only confirms removing a stack when nothing is declared) |
 | `agentcore import` | removed (see [Move off the Starter Toolkit](#move-off-the-starter-toolkit)) |
 
-v1 has no short flags other than `-V`. See the [v1 command reference](https://github.com/aws/agentcore-cli/blob/v1.x/command.md).
+v1 has no short flags other than `-V` and `-h`. See the [v1 command reference](https://github.com/aws/agentcore-cli/blob/v1.3.0/command.md) (1.3.0).
 
 ## Install AgentCore CLI v1
 
@@ -52,19 +52,19 @@ uv tool uninstall bedrock-agentcore-starter-toolkit # if installed via uv
 
 ## Move a CLI v0 project to v1
 
-CLI v1 opens a v0 project in compatibility mode. In this mode, `add`, `remove`, and `build` are blocked, and `deploy` runs `npx @aws/agentcore@0 deploy` for you. To use v1 features, migrate the project once.
+CLI v1 opens a v0 project in compatibility mode. In this mode, commands that edit or build the project (`add`, `remove`, `remove all`, `export harness`, and `build`) are blocked, and `deploy` runs `npx @aws/agentcore@0 deploy` for you. To use v1 features, migrate the project once.
 
 From the project root (the directory that contains `agentcore/`):
 
 ```bash
 git status                  # must be clean: commit or stash first
-agentcore migrate           # checks the project and writes a plan; changes nothing
+agentcore migrate --json    # preview: checks the project and prints the plan; changes nothing
 agentcore migrate --yes     # applies the plan
 git diff                    # review, then commit
 agentcore deploy
 ```
 
-`agentcore migrate` prints a plan and saves it under `agentcore/.cli/migrate/`. Nothing changes until you run it with `--yes`.
+In an interactive terminal, plain `agentcore migrate` prints the plan (also saved under `agentcore/.cli/migrate/`) and asks `Apply these changes? (y/N)`. Answering `y` applies it, so answer `N` or use `--json` when you only want a preview.
 
 ### Checks that block a migration
 
@@ -72,21 +72,20 @@ agentcore deploy
 | --- | --- |
 | v0 project | `agentcore/agentcore.json` is a valid v0 project (`"version": 1`) |
 | git | git is installed, the project is in a git work tree, `agentcore/agentcore.json` is committed, and nothing under the project directory is uncommitted (untracked files count) |
-| CDK dependencies | `@aws/agentcore-cdk` in `agentcore/cdk/package.json` is `0.1.0-alpha.45` or later (CLI v0.24.2+). If it's older, run `npx @aws/agentcore@0 deploy` once to update it |
+| CDK dependencies | `@aws/agentcore-cdk` in `agentcore/cdk/package.json` is an exact `0.1.0-alpha.N` pin with N of 45 or later (CLI v0.24.2+). A range such as `^0.1.0-alpha.55` or a `file:` reference fails. If the pin is older, run `npx @aws/agentcore@0 deploy` once to update it |
 | CDK app | `agentcore/cdk` is unchanged from what a v0 release generated (formatting aside). Migrating replaces the whole directory, so move or remove custom CDK code first |
 | Supported resources | no capacity providers. Projects that use them stay in compatibility mode |
+| Deployed state | if `agentcore/.cli/deployed-state.json` exists, it is valid v0 deployed state. A missing file means the project was never deployed |
 
 ### What `agentcore migrate` changes
 
-- Rewrites `agentcore/agentcore.json` to the v1 format (`"version": 2`). It adds `"migratedFrom": "v1"`, which keeps the physical names of your deployed resources. Don't remove it from a deployed project, or the next deploy replaces those resources.
-- Renames `mcpRuntimeTools` to `toolRuntimes`. It drops `unassignedTargets`, `abTests`, `datasets`, `capacityProviders`, `httpGateways`, `knowledgeBases`, and insights-only online evaluations, and reports each one. Knowledge bases, datasets, A/B tests, and insights evaluations keep running in AWS outside the stack. Manage A/B tests with `agentcore eval ab-test`.
+- Rewrites `agentcore/agentcore.json` to the v1 format (`"version": 2`). It adds `"migratedFrom": "v1"` (`"v1"` is the schema version CLI v0 wrote), which keeps the physical names of your deployed resources. Don't remove it from a deployed project: the next deploy can replace those resources.
+- Renames `mcpRuntimeTools` to `toolRuntimes`. It removes `unassignedTargets`, `abTests`, `datasets`, `httpGateways`, `knowledgeBases`, and insights-only online evaluations from `agentcore.json`, and reports what it drops or keeps outside the stack. Knowledge bases, datasets, A/B tests, and insights evaluations keep running in AWS outside the stack. Manage A/B tests with `agentcore eval ab-test`.
 - Converts each harness's `harness.json` to `harness.yaml`. Fields it can't convert are reported as problems, not dropped.
 - Replaces `agentcore/cdk` with the v1 app and runs `npm install` in it. This needs npm registry access.
-- **Deployed projects only:** migrates one deployment target per run (use `--target <name>` when the project is deployed to several). It reads the deployed stack, then runs a CloudFormation stack refactor so the first v1 deploy keeps your existing resources. This step needs credentials for the target's AWS account with CloudFormation permissions. A project that was never deployed migrates without AWS credentials.
+- **Deployed projects only:** migrates one deployment target per run (use `--target <name>` when the project is deployed to several). The plan reads the deployed stack from AWS, and applying runs a CloudFormation stack refactor so the first v1 deploy keeps your existing resources. Both the preview and the apply need credentials for the target's AWS account; the apply also needs CloudFormation permissions. A project that was never deployed migrates without AWS credentials.
 
 It doesn't touch your agent code, `pyproject.toml`, Dockerfiles, `.env.local`, `agentcore/.gitignore`, or scripts that call v0 commands. Update those yourself.
-
-See [Migrate an existing project](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/migration-existing-project.html) in the AgentCore Developer Guide for more on what changes after migration.
 
 ## Move off the Starter Toolkit
 
@@ -97,7 +96,8 @@ CLI v1 has no Starter Toolkit importer: the v0 `agentcore import --source .bedro
 ```bash
 agentcore create --name myproject --template agent-python-strands   # or another template; see agentcore create --help
 cd myproject
-# Replace app/agent/ with your agent code. Python agents need a pyproject.toml (requirements.txt is not read).
+# Replace app/agent/ with your agent code. Python agents need a pyproject.toml (requirements.txt is not read),
+# and the entrypoint is main.py unless pyproject.toml sets [tool.agentcore] entrypoint = "<file>" (or "<file>:<app>").
 agentcore deploy
 ```
 
@@ -109,7 +109,7 @@ cd myproject
 npx --yes @aws/agentcore@0.31.2 import --source /path/to/your/starter-toolkit-project/.bedrock_agentcore.yaml
 npx --yes @aws/agentcore@0.31.2 deploy
 git add -A && git commit -m "Import Starter Toolkit project (CLI v0)"
-agentcore migrate            # review the plan
+agentcore migrate --json     # preview the plan
 agentcore migrate --yes
 ```
 
@@ -117,16 +117,15 @@ Read the migrate plan before you apply it. The import step needs AWS credentials
 
 ## Contributing a sample to this repository
 
-`agentcore create` writes a root `.gitignore` that re-includes the deployed state with this rule:
+Deployed state must stay out of this repository. `agentcore/.cli/deployed-state.json` records your stack and credential provider ARNs, which include your AWS account ID, but the generated ignore files re-include it:
 
-```gitignore
-!agentcore/.cli/deployed-state.json
-```
+- A v1 project's root `.gitignore` (written by `agentcore create`) has `!agentcore/.cli/deployed-state.json`.
+- A v0 project's `agentcore/.gitignore` has `!.cli/deployed-state.json`. `agentcore migrate` leaves this file as it is, so migrated projects keep the rule.
 
-That file records your stack and credential provider ARNs, which include your AWS account ID. Delete that line from the sample's `.gitignore` before you commit, so deployed state stays out of this repository.
+Delete those lines before you commit a sample.
 
 ## Further Reading
 
 - [AgentCore CLI](https://github.com/aws/agentcore-cli)
-- [AgentCore CLI v1 command reference](https://github.com/aws/agentcore-cli/blob/v1.x/command.md)
+- [AgentCore CLI v1 command reference (1.3.0)](https://github.com/aws/agentcore-cli/blob/v1.3.0/command.md)
 - [Amazon Bedrock AgentCore Documentation](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/what-is-bedrock-agentcore.html)

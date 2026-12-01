@@ -131,15 +131,16 @@ agentcore add gateway-target --gateway mygateway --name mcp-tools --endpoint htt
 agentcore add policy-engine --name MyPolicyEngine --attach-to-gateways mygateway --attach-mode enforce
 agentcore add policy --engine MyPolicyEngine --name my_policy --statement file://policy.cedar
 
-# Outbound credentials (API key or OAuth M2M). The CLI rejects inline secrets: pass them on stdin (-)
-# or as file://<path>. They are stored in agentcore/.env.local, which is gitignored.
+# Outbound credentials (API key, or OAuth with a built-in vendor such as GitHub). The CLI rejects inline
+# secrets: pass them on stdin (-) or as file://<path>. They are stored in agentcore/.env.local, which is gitignored.
 printf '%s' "$OPENAI_API_KEY" | agentcore add credentials api-key --name OpenAIKey --api-key -
-printf '%s' "$GITHUB_CLIENT_SECRET" | agentcore add credentials oauth --name GitHubM2M \
-  --discovery-url $GITHUB_DISCOVERY_URL \
-  --client-id $GITHUB_CLIENT_ID --client-secret - \
-  --scopes repo read:user
+printf '%s' "$GITHUB_CLIENT_SECRET" | agentcore add credentials oauth --name GitHubOAuth \
+  --vendor GithubOauth2 \
+  --provider-configuration "{\"githubOauth2ProviderConfig\":{\"clientId\":\"$GITHUB_CLIENT_ID\"}}" \
+  --client-secret -
 
-# Inbound auth (protect a Runtime with JWT). add runtime writes app/MyAgent/README.md; put your code in app/MyAgent/
+# Inbound auth (protect a Runtime with JWT). add runtime writes only app/MyAgent/README.md and AGENTS.md:
+# write your agent code (main.py and pyproject.toml) in app/MyAgent/ before you deploy.
 agentcore add runtime --name MyAgent --language python --authorizer-type CUSTOM_JWT \
   --authorizer-configuration "{\"customJwtAuthorizer\":{\"discoveryUrl\":\"$COGNITO_DISCOVERY_URL\",\"allowedClients\":[\"$COGNITO_CLIENT_ID\"]}}"
 
@@ -152,8 +153,13 @@ agentcore add online-eval --name MyOnlineEval --agent MyAgent \
 
 agentcore deploy
 
-# Run evaluations and optimization against deployed resources
-agentcore eval batch-evaluation evaluate --name my-batch-eval --agent $RUNTIME_ID \
+# Run evaluations and optimization against deployed resources. The Runtime ID is the last part of its ARN.
+RUNTIME_ID=$(agentcore status --json | python3 -c "
+import sys, json
+data = json.load(sys.stdin)
+print(next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'MyAgent').rsplit('/', 1)[-1])
+")
+agentcore eval batch-evaluation evaluate --name my-batch-eval --agent "$RUNTIME_ID" \
   --evaluators Builtin.GoalSuccessRate Builtin.Helpfulness
 agentcore eval recommendation start --help   # system-prompt and tool-description recommendations
 ```
