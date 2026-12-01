@@ -35,7 +35,7 @@ Total time: 10-20 minutes.
    - **Redirect URI**: leave blank
 4. Click **Register**
 
-On the Overview page that loads, copy **Application (client) ID**. This is `ENTRA_AGENT_CLIENT_ID`.
+On the Overview page that loads, copy **Application (client) ID**. This is `AGENT_CLIENT_ID`.
 
 ### 1.2 Authentication - enable device code flow
 
@@ -114,7 +114,7 @@ This app has one job: define the audience and app role that the MCP server's aut
    - **Redirect URI**: leave blank
 3. Click **Register**
 
-On Overview, copy **Application (client) ID**. This is `ENTRA_MCP_CLIENT_ID`.
+On Overview, copy **Application (client) ID**. This is `MCP_CLIENT_ID`.
 
 ### 2.2 Expose an API - Application ID URI only
 
@@ -171,10 +171,10 @@ Both rows must show green check marks before you move on.
 
 | Env var | Source |
 |---|---|
-| `ENTRA_TENANT_ID` | Entra admin center → Overview → **Tenant ID** |
-| `ENTRA_AGENT_CLIENT_ID` | Agent app → Overview → **Application (client) ID** |
+| `TENANT_ID` | Entra admin center → Overview → **Tenant ID** |
+| `AGENT_CLIENT_ID` | Agent app → Overview → **Application (client) ID** |
 | `ENTRA_AGENT_CLIENT_SECRET` | The secret value you copied in step 1.3 |
-| `ENTRA_MCP_CLIENT_ID` | MCP Server app → Overview → **Application (client) ID** |
+| `MCP_CLIENT_ID` | MCP Server app → Overview → **Application (client) ID** |
 
 Supply only the non-secret IDs to the stack. The secret belongs exclusively in the credential provider configuration maintained by its owner.
 
@@ -211,9 +211,9 @@ If anything fails at runtime, open each app's **Manifest** (left nav) and verify
 | Symptom | Most likely cause | Fix |
 |---|---|---|
 | Sign-in: `AADSTS65002: Resource for this token request is not a valid scope` | Application ID URI not set, or `user_delegation` scope missing/disabled | Redo step 1.4 |
-| Sign-in: `AADSTS500011: resource principal does not exist` | Application ID URI not set, or user belongs to a different tenant | Verify step 1.4 saved; confirm `ENTRA_TENANT_ID` |
+| Sign-in: `AADSTS500011: resource principal does not exist` | Application ID URI not set, or user belongs to a different tenant | Verify step 1.4 saved; confirm `TENANT_ID` |
 | Sign-in: hangs on device code, never progresses | "Allow public client flows" is **No**, or `nativeclient` URI missing | Redo step 1.2 |
-| Agent returns 401 from the authorizer | Agent app's `allowedAudience` must be the bare GUID `<ENTRA_AGENT_CLIENT_ID>`, no `api://` prefix | Check `AgentRuntime.AuthorizerConfiguration` in `runtimes.yaml` |
+| Agent returns 401 from the authorizer | Agent app's `allowedAudience` must be the bare GUID `<AGENT_CLIENT_ID>`, no `api://` prefix | Check `AgentRuntime.AuthorizerConfiguration` in `runtimes.yaml` |
 | OBO: `AADSTS500131: Assertion audience does not match the Client app` | Your sign-in client requested a token for a different audience | Configure the client to request a token for the Agent app; the resulting `aud` must be its bare client ID (`AGENT_CLIENT_ID` in the deployment README) |
 | Sign-in: `AADSTS90009: Application is requesting a token for itself. This scenario is supported only if resource is specified using the GUID based App Identifier.` | The client addressed its own app by URI instead of by GUID | In your sign-in client, request `<AGENT_CLIENT_ID>/.default` using the Agent app's client ID, not `api://` |
 | OBO: `AADSTS65001: user or administrator has not consented` | Graph delegated permissions exist but admin consent wasn't granted | Redo admin consent in step 1.5 |
