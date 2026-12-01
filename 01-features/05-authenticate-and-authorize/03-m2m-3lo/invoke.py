@@ -19,21 +19,19 @@ Usage:
     python invoke.py --flow authcode
 """
 
-import warnings
-
 import argparse
 import json
 import os
 import subprocess
 import sys
+import warnings
 import webbrowser
 
 import boto3
-
 from oauth2_callback_server import (
+    get_oauth2_callback_url,
     store_token_in_oauth2_callback_server,
     wait_for_oauth2_server_to_be_ready,
-    get_oauth2_callback_url,
 )
 
 warnings.filterwarnings("ignore", category=Warning, module="requests")
@@ -63,38 +61,31 @@ def _find_project_dir() -> str:
     raise FileNotFoundError("No agentcore project directory found. Run 'agentcore create' first.")
 
 
-def _find_in_json(obj, key):
-    """Recursively search for a key in nested JSON."""
-    if isinstance(obj, dict):
-        if key in obj:
-            return obj[key]
-        for v in obj.values():
-            result = _find_in_json(v, key)
-            if result:
-                return result
-    elif isinstance(obj, list):
-        for item in obj:
-            result = _find_in_json(item, key)
-            if result:
-                return result
-    return None
+def _runtime_arn_from_status(project_dir: str) -> str:
+    """Return the deployed runtime ARN from `agentcore status --json` (AgentCore CLI v1).
+
+    CLI v1 no longer records runtime IDs in deployed-state.json; `status --json`
+    reports {projectName, target, region, resources[]}, and each deployed runtime
+    entry carries its `arn`.
+    """
+    result = subprocess.run(
+        ["agentcore", "status", "--json"],
+        cwd=project_dir,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"`agentcore status --json` failed: {result.stderr.strip()}")
+    for resource in json.loads(result.stdout).get("resources", []):
+        if resource.get("resourceType") == "runtime" and resource.get("deploymentState") == "deployed":
+            return resource["arn"]
+    raise ValueError("No deployed runtime found. Run 'agentcore deploy' first.")
 
 
 def get_agent_arn() -> str:
-    """Read the deployed agent ARN from deployed-state.json.
-
-    Searches for runtimeArn recursively to work across CLI versions.
-    """
-    project_dir = _find_project_dir()
-    state_file = os.path.join(project_dir, "agentcore", ".cli", "deployed-state.json")
-    if not os.path.exists(state_file):
-        raise FileNotFoundError("No deployed-state.json found. Run 'agentcore deploy -y' first.")
-    with open(state_file) as f:
-        state = json.load(f)
-    arn = _find_in_json(state, "runtimeArn")
-    if arn:
-        return arn
-    raise ValueError("No deployed agent found. Run 'agentcore deploy -y' first.")
+    """Read the deployed agent ARN from the AgentCore CLI project."""
+    return _runtime_arn_from_status(_find_project_dir())
 
 
 def parse_event_stream(response: dict) -> str:
@@ -119,7 +110,7 @@ def parse_event_stream(response: dict) -> str:
                             for c in msg.get("content", []):
                                 if isinstance(c, dict) and c.get("type") == "text":
                                     parts.append(c["text"])
-            except Exception:
+            except Exception:  # noqa: BLE001
                 parts.append(raw.decode("utf-8"))
     return "\n".join(parts) if parts else "(no response)"
 

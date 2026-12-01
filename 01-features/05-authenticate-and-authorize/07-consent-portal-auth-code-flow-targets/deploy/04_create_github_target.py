@@ -172,8 +172,8 @@ def main() -> None:
     print("  so to show the unconsented path again, sign in as another IdP user.")
     print("=" * 68)
     print()
-    print("Next: deploy the agent — see README.md step 7 (agentcore create/deploy),")
-    print(f"  then python deploy/05_patch_agentcore_json.py --{idp['name']}")
+    print("Next: deploy the agent — see README.md step 8 (agentcore create, add runtime,")
+    print(f"  python deploy/05_patch_agentcore_json.py --{idp['name']}, then agentcore deploy)")
 
 
 if __name__ == "__main__":

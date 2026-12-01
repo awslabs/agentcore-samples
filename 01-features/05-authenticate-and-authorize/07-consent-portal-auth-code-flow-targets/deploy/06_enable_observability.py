@@ -71,12 +71,14 @@ def main() -> None:
     print("--- Debugging recipes ---")
     print()
     print("Agent logs, including the consent-elicitation detection:")
-    print("  # from inside the scaffolded project folder")
-    print("  agentcore logs --since 15m")
-    print('  agentcore logs --since 15m --query "CONSENT_REQUIRED"')
+    print("  # from inside the AgentCore CLI project folder")
+    print(f"  agentcore logs runtime --name {runtime_name or '$AGENT_RUNTIME_NAME'} --since 15m")
+    print(
+        f'  agentcore logs runtime --name {runtime_name or "$AGENT_RUNTIME_NAME"} --since 15m --query "CONSENT_REQUIRED"'
+    )
     print()
     print("Traces across the runtime -> gateway -> GitHub hops:")
-    print("  agentcore traces --since 15m")
+    print(f"  agentcore traces runtime list --name {runtime_name or '$AGENT_RUNTIME_NAME'} --since 15m")
     print()
     print("Gateway-side view of a tool call (the -32042 elicitation appears here):")
     print(f"  aws logs tail /aws/bedrock-agentcore/gateway/{gw_name} --since 15m --region {region}")

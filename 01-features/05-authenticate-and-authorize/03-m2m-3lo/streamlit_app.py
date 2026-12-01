@@ -158,7 +158,7 @@ def _cleanup_callback_server():
         proc.terminate()
         try:
             proc.wait(timeout=3)
-        except Exception:
+        except Exception:  # noqa: BLE001
             proc.kill()
 
 
@@ -201,38 +201,31 @@ def _find_project_dir() -> str:
     raise FileNotFoundError("No agentcore project directory found. Run 'agentcore create' first.")
 
 
-def _find_in_json(obj, key):
-    """Recursively search for a key in nested JSON."""
-    if isinstance(obj, dict):
-        if key in obj:
-            return obj[key]
-        for v in obj.values():
-            result = _find_in_json(v, key)
-            if result:
-                return result
-    elif isinstance(obj, list):
-        for item in obj:
-            result = _find_in_json(item, key)
-            if result:
-                return result
-    return None
+def _runtime_arn_from_status(project_dir: str) -> str:
+    """Return the deployed runtime ARN from `agentcore status --json` (AgentCore CLI v1).
+
+    CLI v1 no longer records runtime IDs in deployed-state.json; `status --json`
+    reports {projectName, target, region, resources[]}, and each deployed runtime
+    entry carries its `arn`.
+    """
+    result = subprocess.run(
+        ["agentcore", "status", "--json"],
+        cwd=project_dir,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"`agentcore status --json` failed: {result.stderr.strip()}")
+    for resource in json.loads(result.stdout).get("resources", []):
+        if resource.get("resourceType") == "runtime" and resource.get("deploymentState") == "deployed":
+            return resource["arn"]
+    raise ValueError("No deployed runtime found. Run 'agentcore deploy' first.")
 
 
 def resolve_agent_arn() -> str:
-    """Read the deployed agent ARN from deployed-state.json.
-
-    Searches for runtimeArn recursively to work across CLI versions.
-    """
-    project_dir = _find_project_dir()
-    state_file = os.path.join(project_dir, "agentcore", ".cli", "deployed-state.json")
-    if not os.path.exists(state_file):
-        raise FileNotFoundError("No deployed-state.json found. Run 'agentcore deploy -y' first.")
-    with open(state_file) as f:
-        state = json.load(f)
-    arn = _find_in_json(state, "runtimeArn")
-    if arn:
-        return arn
-    raise ValueError("No deployed agent found. Run 'agentcore deploy -y' first.")
+    """Read the deployed agent ARN from the AgentCore CLI project."""
+    return _runtime_arn_from_status(_find_project_dir())
 
 
 # ---------------------------------------------------------------------------
@@ -265,7 +258,7 @@ def parse_event_stream(response: dict) -> str:
                             for c in msg.get("content", []):
                                 if isinstance(c, dict) and c.get("type") == "text":
                                     parts.append(c["text"])
-            except Exception:
+            except Exception:  # noqa: BLE001
                 parts.append(raw.decode("utf-8"))
     return "\n".join(parts) if parts else "(no response)"
 
@@ -299,7 +292,7 @@ def _callback_server_running() -> bool:
     try:
         r = requests.get(CALLBACK_PING_URL, timeout=2)
         return r.status_code == 200
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -314,7 +307,7 @@ def start_callback_server(region: str, bearer_token: str):
         proc.terminate()
         try:
             proc.wait(timeout=3)
-        except Exception:
+        except Exception:  # noqa: BLE001
             proc.kill()
 
     st.session_state.callback_proc = subprocess.Popen(
@@ -339,7 +332,7 @@ def _store_token_in_server(bearer_token: str):
             json={"user_token": bearer_token},
             timeout=2,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         st.warning(f"Could not store token in callback server: {exc}")
 
 
@@ -349,7 +342,7 @@ def stop_callback_server():
         proc.terminate()
         try:
             proc.wait(timeout=3)
-        except Exception:
+        except Exception:  # noqa: BLE001
             proc.kill()
     st.session_state.callback_proc = None
 
@@ -455,11 +448,11 @@ if not st.session_state.logged_in:
                     try:
                         arn = resolve_agent_arn()
                         st.session_state.agent_arn = arn
-                    except Exception:
+                    except Exception:  # noqa: BLE001, S110
                         pass  # Will show a warning on the dashboard
 
                     st.rerun()
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     st.error(f"Login failed: {exc}")
 
         st.markdown("</div>", unsafe_allow_html=True)
@@ -500,7 +493,7 @@ with st.sidebar:
                 arn = resolve_agent_arn()
                 st.session_state.agent_arn = arn
                 st.rerun()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 st.error(str(exc))
 
     # -- Region --
@@ -587,7 +580,7 @@ with st.sidebar:
                         )
                         st.session_state.last_response_time = round(time.time() - t0, 2)
                         st.session_state.chat_history.append({"role": "assistant", "content": result})
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001
                         st.session_state.chat_history.append({"role": "assistant", "content": f"Error: {exc}"})
                     st.rerun()
 
@@ -605,7 +598,7 @@ with st.sidebar:
 
 # Gate: require agent ARN
 if not st.session_state.agent_arn:
-    st.warning("No deployed agent found. Resolve the Agent ARN from the sidebar, or run `agentcore deploy -y`.")
+    st.warning("No deployed agent found. Resolve the Agent ARN from the sidebar, or run `agentcore deploy`.")
     st.stop()
 
 # -- Flow header --
@@ -643,7 +636,7 @@ if prompt_to_send:
     with st.chat_message("user"):
         st.markdown(prompt_to_send)
 
-    with st.chat_message("assistant"):
+    with st.chat_message("assistant"):  # noqa: SIM117
         with st.spinner("Invoking agent..."):
             try:
                 t0 = time.time()
@@ -675,7 +668,7 @@ if prompt_to_send:
                         "then click **Re-invoke after consent** once you have authorized."
                     )
 
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 error_msg = f"Error: {exc}"
                 st.error(error_msg)
                 st.session_state.chat_history.append({"role": "assistant", "content": error_msg})

@@ -60,18 +60,18 @@ AgentCore runtime  ──validates JWT──▶  Cognito User Pool
 
 ## Prerequisites
 
-- **Node.js** 20.x or later
+- **Node.js** 20.12 or later
 - **Python** 3.10+
 - **uv** ([install](https://docs.astral.sh/uv/getting-started/installation/))
 - **AWS credentials** configured
-- **AgentCore CLI** installed:
+- **AgentCore CLI** 1.3.0 or later 1.x, installed globally:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ```
 
 - **Amazon Bedrock model access**: Enable `claude-haiku-4-5` in the Bedrock console
@@ -93,18 +93,23 @@ python setup_cognito.py
 
 Creates a Cognito User Pool and test user. Saves `cognito_config.json`.
 
-Note the values printed for use in the deploy step:
+Note the values printed for the runtime's inbound authorizer (Step 5 reads them from `cognito_config.json`):
 ```
---discovery-url    https://cognito-idp.<region>.amazonaws.com/<pool_id>/.well-known/openid-configuration
---allowed-clients  <client_id>
+discoveryUrl    https://cognito-idp.<region>.amazonaws.com/<pool_id>/.well-known/openid-configuration
+allowedClients  <client_id>
 ```
 
 ## Step 3: Create the AgentCore Project
 
 ```bash
-agentcore create --name M2MAuthDemo --defaults --no-agent
+agentcore create --name M2MAuthDemo --skip-git
 cd M2MAuthDemo
 ```
+
+This creates an empty CLI v1 project (`agentcore/agentcore.json` schema version 2). `--skip-git` keeps the CLI from starting a nested Git repository inside your clone of the samples; the `M2MAuthDemo/` folder is already ignored by this sample's `.gitignore`.
+
+> [!NOTE]
+> The project's own `.gitignore`, written by `agentcore create`, re-includes `agentcore/.cli/deployed-state.json`, which records your account ID and resource ARNs. If you copy the project into a repository of its own, delete the `!agentcore/.cli/deployed-state.json` line first.
 
 Set your deployment target:
 
@@ -161,26 +166,34 @@ python setup_oauth_providers.py
 
 ## Step 5: Add the Agent
 
+CLI v1 registers a runtime from `app/<name>/` inside the project, so copy the agent code in first. The inbound authorizer is the same as before: the Cognito discovery URL and the user client ID from `cognito_config.json`.
+
 ```bash
 cd M2MAuthDemo
-agentcore add agent \
+cp -r ../app/MyAgent app/MyAgent
+
+export RUNTIME_AUTHORIZER=$(python3 -c "
+import json
+c = json.load(open('../cognito_config.json'))
+print(json.dumps({'customJwtAuthorizer': {'discoveryUrl': c['discovery_url'], 'allowedClients': [c['client_id']]}}))
+")
+
+agentcore add runtime \
   --name MyAgent \
-  --type byo \
-  --code-location ../app/MyAgent \
-  --entrypoint main.py \
-  --language Python \
-  --framework Strands \
-  --model-provider Bedrock \
+  --language python \
   --authorizer-type CUSTOM_JWT \
-  --discovery-url YOUR_COGNITO_DISCOVERY_URL \
-  --allowed-clients YOUR_COGNITO_CLIENT_ID
+  --authorizer-configuration "$RUNTIME_AUTHORIZER"
 ```
+
+`agentcore add runtime` keeps the copied code (entrypoint `main.py`) and only adds `README.md`/`AGENTS.md` notes where they are missing.
 
 ## Step 6: Deploy
 
 ```bash
-agentcore deploy -y
+agentcore deploy
 ```
+
+The first deploy records the account and Region of your AWS credentials as the `default` target if `agentcore/aws-targets.json` is empty.
 
 ## Step 7: Post-Deploy Configuration
 
@@ -257,18 +270,43 @@ Log in, select a flow (M2M / GitHub 3LO / Google 3LO), and use the chat interfac
 
 ## Clean Up
 
+`configure_inbound_auth.py` added two inline policies to the runtime's execution role. Remove them first so the stack can delete the role:
+
 ```bash
 cd M2MAuthDemo
-agentcore remove agent --name MyAgent --force
-agentcore remove credential --name M2MProvider --force
-agentcore remove credential --name Google3LOProvider --force
+export RUNTIME_ARN=$(agentcore status --json | python3 -c "
+import sys, json
+data = json.load(sys.stdin)
+print(next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'MyAgent'))
+")
+export ROLE_NAME=$(agentcore runtime get --id "${RUNTIME_ARN##*/}" --json | python3 -c "
+import sys, json
+print(json.load(sys.stdin)['roleArn'].split('/')[-1])
+")
+aws iam delete-role-policy --role-name "$ROLE_NAME" --policy-name AgentCoreIdentityOutbound
+aws iam delete-role-policy --role-name "$ROLE_NAME" --policy-name AgentCoreKMSAccess  # only if it was created
+
+agentcore remove runtime --name MyAgent
+agentcore deploy --yes
+cd ..
+```
+
+With the runtime removed the project declares nothing, so `agentcore deploy --yes` deletes the project's CloudFormation stack; `--yes` confirms that.
+
+`setup_oauth_providers.py` created the credential providers with boto3, outside the CLI project, so delete them directly (skip any you did not create):
+
+```bash
+REGION=$(python3 -c "import json; print(json.load(open('cognito_config.json'))['region'])")
+for name in M2MProvider GitHub3LOProvider Google3LOProvider; do
+  aws bedrock-agentcore-control delete-oauth2-credential-provider --name "$name" --region "$REGION"
+done
 ```
 
 Delete Cognito resources:
 ```python
 import boto3, json
 
-with open("../cognito_config.json") as f:
+with open("cognito_config.json") as f:
     config = json.load(f)
 
 boto3.client("cognito-idp", region_name=config["region"]).delete_user_pool(

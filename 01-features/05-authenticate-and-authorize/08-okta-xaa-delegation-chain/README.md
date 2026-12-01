@@ -279,7 +279,18 @@ their exact text rather than paraphrased.
 
 ## Prerequisites
 
-- Python 3.11+, Node 20+ and `npm install -g @aws/agentcore aws-cdk`
+- Python 3.11+ and Node 20.12+
+- AgentCore CLI 1.3.0 or later 1.x, installed globally (`agentcore deploy` creates the CDK
+  bootstrap stack if it is missing):
+
+  ```bash
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+  ```
+
 - AWS credentials, a bootstrapped account, and Bedrock model access
 - An Okta org with **API Access Management** *and* **Cross App Access / AI Agents**
   (often listed as *Agent to Agent Connections* under Settings → Features), plus a
@@ -339,14 +350,43 @@ python deploy/04_create_obo_provider.py                  # AgentCore Identity pr
 ### Deploy the agent and the BFF
 
 ```bash
-agentcore create --project-name xaatodoagent --name xaatodoagent \
-  --framework Strands --model-provider Bedrock --memory none \
-  --build CodeZip --language Python --defaults
+agentcore create --name xaatodoagent --skip-git
+mkdir -p xaatodoagent/app/xaatodoagent
 cp agent/agent.py xaatodoagent/app/xaatodoagent/main.py
-python deploy/05_patch_agentcore_json.py     # Okta inbound auth + env vars
-( cd xaatodoagent && agentcore validate && agentcore deploy -y )
+cp agent/pyproject.toml xaatodoagent/app/xaatodoagent/
+( cd xaatodoagent && agentcore add runtime \
+    --name xaatodoagent \
+    --language python \
+    --authorizer-type CUSTOM_JWT \
+    --authorizer-configuration "$(python ../deploy/05_patch_agentcore_json.py --project-dir xaatodoagent --print-authorizer)" \
+    --request-header-allowlist Authorization )
+python deploy/05_patch_agentcore_json.py --project-dir xaatodoagent   # env vars + same authorizer
+( cd xaatodoagent && agentcore deploy )
 python deploy/06_grant_iam.py                # OBO permissions for the execution role
 python deploy/07_enable_observability.py     # transaction search + log retention
+```
+
+The `xaatodoagent/` folder is ignored by this sample's `.gitignore`, and `--skip-git` keeps
+the CLI from starting a nested Git repository inside your clone. The project's own
+`.gitignore`, written by `agentcore create`, re-includes `agentcore/.cli/deployed-state.json`
+(your account ID and resource ARNs); delete that line if you ever move the project into a
+repository of its own.
+
+Put the runtime's ARN and invoke URL in `.env`. CLI v1 reports the ARN in
+`agentcore status --json`; the invoke URL is built from it and must end with
+`?qualifier=DEFAULT`:
+
+```bash
+( cd xaatodoagent && agentcore status --json ) | python3 -c "
+import sys, json, urllib.parse
+data = json.load(sys.stdin)
+arn = next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'xaatodoagent')
+# Commercial AWS Regions only (amazonaws.com).
+url = 'https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/' + urllib.parse.quote(arn, safe='') + '/invocations?qualifier=DEFAULT'
+print('AGENT_RUNTIME_ARN=' + arn)
+print('AGENT_RUNTIME_INVOKE_URL=' + url)
+"
+# copy both lines into .env, then:
 python frontend/app.py                       # http://localhost:8000
 ```
 
@@ -446,7 +486,7 @@ that it is a cache hit of a few milliseconds.
 | `No workload access token in context` | the agent ran outside Runtime, or the runtime has no inbound auth configured | Runtime supplies the token only with `CUSTOM_JWT` inbound. Re-run `deploy/05_patch_agentcore_json.py` and redeploy |
 | `WorkloadIdentity is linked to a service and cannot retrieve an access token by the caller` | something called `GetWorkloadAccessTokenForJWT` for a Runtime-managed identity | that call is refused by design; read the token from context instead |
 | `not authorized to perform GetResourceOauth2Token on resource: …/token-vault/default` | that action is authorized against **four** resources; naming only the credential provider is not enough, even though its ARN contains the vault as a prefix | `python deploy/06_grant_iam.py` lists all four |
-| the agent starts but has no configuration | `agentcore.json` uses **`envVars`**, an ARRAY of `{name, value}`. An `environment` map is **silently ignored** — validate passes, deploy succeeds, the runtime comes up with no variables | `python deploy/05_patch_agentcore_json.py` writes the right shape |
+| the agent starts but has no configuration | `agentcore.json` uses **`envVars`**, an ARRAY of `{name, value}`. An `environment` map is **silently ignored** — `agentcore build` passes, deploy succeeds, the runtime comes up with no variables | `python deploy/05_patch_agentcore_json.py` writes the right shape |
 | `authorizerConfiguration with customJwtAuthorizer is required` | the CLI schema spells it **`customJwtAuthorizer`**; boto3 uses `customJWTAuthorizer` | same script handles the casing |
 | `404 UnknownOperationException` invoking the runtime | the invoke URL must end with `?qualifier=DEFAULT` | re-read `AGENT_RUNTIME_INVOKE_URL` from `.env` |
 | `wrong issuer: this API only trusts …` | a token from AS 1 reached the API | expected — this is the check that makes the agent's tokens useless |

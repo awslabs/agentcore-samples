@@ -4,16 +4,18 @@ KMS access for the token vault, and registers OAuth2 callback URLs for 3LO flows
 
 JWT inbound auth is now handled natively by the CLI via agentcore.json.
 
-Run this once after 'agentcore deploy -y'.
+Run this once after 'agentcore deploy'.
 
 Usage:
     python configure_inbound_auth.py
 """
 
-import boto3
 import json
 import os
+import subprocess
 import sys
+
+import boto3
 
 
 def find_project_dir() -> str:
@@ -25,38 +27,31 @@ def find_project_dir() -> str:
     raise FileNotFoundError("No agentcore project directory found. Run 'agentcore create' first.")
 
 
-def _find_in_json(obj, key):
-    """Recursively search for a key in nested JSON."""
-    if isinstance(obj, dict):
-        if key in obj:
-            return obj[key]
-        for v in obj.values():
-            result = _find_in_json(v, key)
-            if result:
-                return result
-    elif isinstance(obj, list):
-        for item in obj:
-            result = _find_in_json(item, key)
-            if result:
-                return result
-    return None
+def _runtime_arn_from_status(project_dir: str) -> str:
+    """Return the deployed runtime ARN from `agentcore status --json` (AgentCore CLI v1).
+
+    CLI v1 no longer records runtime IDs in deployed-state.json; `status --json`
+    reports {projectName, target, region, resources[]}, and each deployed runtime
+    entry carries its `arn`.
+    """
+    result = subprocess.run(
+        ["agentcore", "status", "--json"],
+        cwd=project_dir,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"`agentcore status --json` failed: {result.stderr.strip()}")
+    for resource in json.loads(result.stdout).get("resources", []):
+        if resource.get("resourceType") == "runtime" and resource.get("deploymentState") == "deployed":
+            return resource["arn"]
+    raise ValueError("No deployed runtime found. Run 'agentcore deploy' first.")
 
 
 def get_runtime_id() -> str:
-    """Read the deployed runtime ID from deployed-state.json.
-
-    Searches for runtimeId recursively to work across CLI versions.
-    """
-    project_dir = find_project_dir()
-    state_file = os.path.join(project_dir, "agentcore", ".cli", "deployed-state.json")
-    if not os.path.exists(state_file):
-        raise FileNotFoundError("No deployed-state.json found. Run 'agentcore deploy -y' first.")
-    with open(state_file) as f:
-        state = json.load(f)
-    rid = _find_in_json(state, "runtimeId")
-    if rid:
-        return rid
-    raise ValueError("No deployed agent found. Run 'agentcore deploy -y' first.")
+    """Read the deployed runtime ID (the last segment of its ARN) from the CLI project."""
+    return _runtime_arn_from_status(find_project_dir()).rsplit("/", 1)[-1]
 
 
 def main():
