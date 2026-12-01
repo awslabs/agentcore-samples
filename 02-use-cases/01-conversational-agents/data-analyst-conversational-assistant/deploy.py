@@ -29,7 +29,7 @@ def configure(root: Path, project_name: str, account: str, region: str, fresh: b
         if path.exists():
             raise ValueError(f"Existing state {path}: do not delete it to bypass this check")
     targets_path = config_dir / "aws-targets.json"
-    if json.loads(targets_path.read_text()) != []:
+    if targets_path.exists() and json.loads(targets_path.read_text()) != []:
         raise ValueError("Targets already configured or legacy object shape found; use a separate fresh checkout")
     config_path = config_dir / "agentcore.json"
     spec = json.loads(config_path.read_text())

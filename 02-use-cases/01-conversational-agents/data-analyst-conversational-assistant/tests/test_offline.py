@@ -62,8 +62,7 @@ class ConfigurationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "agentcore").mkdir()
-            for name in ("agentcore.json", "aws-targets.json"):
-                shutil.copyfile(ROOT / "agentcore" / name, root / "agentcore" / name)
+            shutil.copyfile(ROOT / "agentcore/agentcore.json", root / "agentcore/agentcore.json")
             with self.assertRaises(ValueError):
                 deploy.configure(root, "DataTest", "000000000000", "us-east-1", False)
             (root / "deploy_outputs.json").write_text("{}")
@@ -74,7 +73,7 @@ class ConfigurationTests(unittest.TestCase):
             target.write_text('{"targets": []}')
             with self.assertRaisesRegex(ValueError, "legacy object"):
                 deploy.configure(root, "DataTest", "000000000000", "us-east-1", True)
-            target.write_text("[]")
+            target.unlink()  # Fresh checkouts have no account-specific target file.
             self.assertEqual(
                 deploy.configure(root, "DataTest", "000000000000", "us-east-1", True), "AgentCore-DataTest-dev"
             )

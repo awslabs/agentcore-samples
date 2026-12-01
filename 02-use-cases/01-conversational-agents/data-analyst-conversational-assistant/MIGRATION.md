@@ -11,7 +11,7 @@ that stack and uses public **@aws/agentcore-cdk 1.2.0** config/target APIs.
 - `agentcore/agentcore.json` is schema **2**, with complete Runtime/Memory specs.
   The shorter project identifier is required by v1's 23-character alphanumeric
   rule. It intentionally gives **new stacks**, not adoption of the legacy stack.
-- `agentcore/aws-targets.json` is the required **array**, initially empty, not
+- `agentcore/aws-targets.json` is a gitignored local **array**, absent in a fresh checkout and created by offline setup or `deploy.py`. It is not
   `{ "targets": [{ "accountId": "..." }] }`. No account/region is guessed.
 - `agentcore/cdk` aliases the existing backend directory. One CDK app owns all
   resources. The Runtime code directory is resolved from the v1 project root.

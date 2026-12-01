@@ -3,6 +3,7 @@ __pycache__/
 agentcore/.cli/
 agentcore/.cache/
 agentcore/fresh-port.json
+/agentcore/aws-targets.json
 deploy_outputs.json
 evaluations/eval_results*.json
 request.json
