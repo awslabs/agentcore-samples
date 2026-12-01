@@ -291,6 +291,8 @@ their exact text rather than paraphrased.
     || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
   ```
 
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) on the `PATH`: the CLI runs `uv` to
+  build the CodeZip runtime, and `agentcore deploy` fails with `uv is required` without it
 - AWS credentials, a bootstrapped account, and Bedrock model access
 - An Okta org with **API Access Management** *and* **Cross App Access / AI Agents**
   (often listed as *Agent to Agent Connections* under Settings → Features), plus a

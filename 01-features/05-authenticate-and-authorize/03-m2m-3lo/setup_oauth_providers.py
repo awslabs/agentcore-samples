@@ -186,7 +186,7 @@ def created_provider_names(results: dict, previous: dict) -> list:
     return names
 
 
-def load_oauth_config() -> dict:
+def load_saved_record() -> dict:
     try:
         with open(OAUTH_CONFIG_PATH) as f:
             return json.load(f)
@@ -196,7 +196,7 @@ def load_oauth_config() -> dict:
 
 def cleanup(cp_client) -> list:
     """Delete only the providers recorded as created in oauth_config.json; return their names."""
-    config = load_oauth_config()
+    config = load_saved_record()
     if "created_providers" not in config:
         print(f"{OAUTH_CONFIG_PATH} has no record of created providers: nothing deleted.")
         print("Delete any providers you created by hand with:")
@@ -233,7 +233,7 @@ def main(argv=None):
 
     session = Session()
     if args.cleanup:
-        region = load_oauth_config().get("region") or session.region_name
+        region = load_saved_record().get("region") or session.region_name
         cleanup(session.client("bedrock-agentcore-control", region_name=region))
         return
 
@@ -250,7 +250,7 @@ def main(argv=None):
     print("\n=== Google 3LO Credential Provider ===")
     results["google_3lo"] = create_google_3lo_provider(identity_client)
 
-    created = created_provider_names(results, load_oauth_config())
+    created = created_provider_names(results, load_saved_record())
     reused = [r["name"] for r in results.values() if r.get("created") is False and r["name"] not in created]
     with open(OAUTH_CONFIG_PATH, "w") as f:
         json.dump(

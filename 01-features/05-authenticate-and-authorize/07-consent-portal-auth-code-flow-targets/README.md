@@ -103,6 +103,7 @@ discovery document, so `CreateConsentPortal` rejects it as a primary IdP.
 | Python 3.10+ | The scripts and the BFF |
 | **boto3/botocore ≥ 1.43.88** | First release whose `bedrock-agentcore-control` model carries the consent-portal operations. On anything older every call fails with `'BedrockAgentCoreControlPlaneFrontingLayer' object has no attribute 'create_consent_portal'`, which reads like a missing feature rather than a stale SDK. The scripts check and tell you. |
 | Node.js 20.12+ and AgentCore CLI 1.3.0 or later 1.x (install below) | Deploys the runtime |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) on the `PATH` | The CLI runs `uv` to build the CodeZip runtime; without it `agentcore deploy` fails with `uv is required` |
 | An AWS account the CLI can deploy CDK stacks to | `agentcore deploy` deploys through CDK and creates the bootstrap stack if it is missing |
 | AWS CLI v2, one credential source | Ambiguous credentials are a common source of confusing failures |
 
@@ -353,6 +354,11 @@ are right — which is most of the difficulty in this sample.
 > step 6 is normal, so wait the full five before you go looking for a fault.
 
 ### 8. Deploy the agent
+
+`AGENT_RUNTIME_NAME` is both the project name and the runtime name here. The CLI deploys the runtime as
+`<project>_default_<runtime>`, capped at 48 characters, so keep the name to 19 characters or fewer
+(letters and digits, starting with a letter); `agentcore add runtime` rejects anything longer. The default,
+`consentGithubAgent`, is 18.
 
 ```bash
 agentcore create --name "$AGENT_RUNTIME_NAME" --skip-git

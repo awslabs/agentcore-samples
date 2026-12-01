@@ -8,6 +8,6 @@ requires-python = ">=3.10"
 dependencies = [
     "aws-opentelemetry-distro ~= 0.21.0",
     "bedrock-agentcore >= 1.4.0",
-    "mcp >= 1.2.0",
+    "mcp >= 1.9, < 2",  # agent.py imports streamablehttp_client (added in 1.8, removed in 2.x)
     "strands-agents >= 1.0",
 ]

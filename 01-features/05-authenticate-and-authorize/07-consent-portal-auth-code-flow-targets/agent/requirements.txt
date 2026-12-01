@@ -12,4 +12,4 @@ bedrock-agentcore>=0.1.0
 
 # Strands + the MCP client used to talk to AgentCore Gateway.
 strands-agents>=0.4.0
-mcp>=1.2.0
+mcp>=1.9,<2  # streamablehttp_client: added in 1.8, removed in 2.x
