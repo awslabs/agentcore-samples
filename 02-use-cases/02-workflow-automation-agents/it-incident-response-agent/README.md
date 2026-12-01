@@ -27,14 +27,16 @@ workflow. Offline tests are not deployment or security acceptance.
 - Have the account owner prepare [Transaction Search](docs/online-evaluation.md).
   Deployment verifies its actual readiness without changing shared settings by
   default. The helper disables the CLI's automatic account-setting mutation.
-- Choose a unique project name (at most 24 characters) in
+- Use an account and Region already bootstrapped for CDK at version 6 or newer with its default qualifier (`hnb659fds`). The caller needs `ssm:GetParameter` on `/cdk-bootstrap/hnb659fds/version`. This helper does not bootstrap accounts.
+- The deploy CLI uses a private HOME. For an IAM Identity Center profile, sign in in your normal shell, then export short-lived credentials into a deployment subshell (AWS CLI v2 `aws configure export-credentials --profile PROFILE --format env`). Do not copy the SSO cache or print credentials. Unset `AWS_PROFILE` after exporting. The helper checks the private environment before reserving a stack.
+- Choose a unique project name (1–23 alphanumeric characters, starting with a letter) in
   `agentcore/agentcore.json`. Configure optional authentication **before** deploy.
   Never rename a deployed project or discard its state to retry this example.
 
 ## Prepare locally
 
 ```bash
-npm install --prefix .tools --save-exact @aws/agentcore@1.2.0
+npm install --prefix .tools --no-save --ignore-scripts @aws/agentcore@1.2.0
 export AGENTCORE_CLI="$PWD/.tools/node_modules/.bin/agentcore"
 (cd agentcore/cdk && npm ci --ignore-scripts && npm run build)
 (cd app/ITIncidentAgent && uv sync --python 3.12 --frozen --no-dev)

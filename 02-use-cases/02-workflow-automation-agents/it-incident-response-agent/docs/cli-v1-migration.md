@@ -80,6 +80,4 @@ Account-wide resources are not owned merely because this sample uses them.
 
 Offline schema/stub tests are not IAM simulation, ARM64 execution, deployment,
 real IdP/Jira consent, model invocation, evaluator completion or cleanup evidence.
-The exact dependency locks remain committed. npm audit still fails, including a
-critical development finding and production advisories. These need independent
-security review; do not suppress audits or force incompatible upgrades.
+Audit the CDK project and the separately installed CLI dependency graph independently. A clean audit for the CDK lock does not cover `.tools/`. Check current advisories for each; do not suppress findings or force incompatible upgrades.

@@ -80,8 +80,8 @@ class Deployment:
         self.spec = json.loads((self.root / "agentcore/agentcore.json").read_text())
         if self.spec.get("version") != 2 or self.spec["name"] != project:
             raise ValueError("Project/version mismatch; do not rename a deployed project")
-        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,23}", project):
-            raise ValueError("Use a unique project name of at most 24 characters")
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,22}", project):
+            raise ValueError("Use 1-23 alphanumeric characters for the project name, starting with a letter")
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", target) or not re.fullmatch(r"\d{12}", account):
             raise ValueError("Invalid explicit target/account")
         if not re.fullmatch(r"[a-z]{2}(?:-[a-z]+)+-\d+", region):
@@ -253,7 +253,29 @@ class Deployment:
         cli = os.environ.get("AGENTCORE_CLI", "agentcore")
         if run([cli, "--version"], env=cli_environment(self.root)).strip() != "1.2.0":
             raise ValueError("Use AgentCore CLI 1.2.0")
+        run(["node", str(self.root / "agentcore/cdk/validate-project.cjs")])
         self.identity()
+        # CLI deployment changes HOME. Test its credentials before reserving a stack.
+        private_identity = json.loads(
+            run(
+                [
+                    "aws",
+                    "sts",
+                    "get-caller-identity",
+                    "--region",
+                    self.binding["region"],
+                    "--output",
+                    "json",
+                    "--no-cli-pager",
+                ],
+                env=cli_environment(self.root),
+            )
+        )
+        if private_identity.get("Account") != self.binding["account"]:
+            raise ValueError("Private CLI environment resolved the wrong AWS account")
+        bootstrap = self.aws("ssm", "get-parameter", "--name", "/cdk-bootstrap/hnb659fds/version")
+        if int(bootstrap["Parameter"]["Value"]) < 6:
+            raise ValueError("The pinned CDK synthesizer requires bootstrap version 6 or newer")
         # List instead of interpreting arbitrary errors as proof of absence.
         existing = self.aws("cloudformation", "list-stacks")
         project_prefix = f"AgentCore-{self.binding['project'].replace('_', '-')}-"

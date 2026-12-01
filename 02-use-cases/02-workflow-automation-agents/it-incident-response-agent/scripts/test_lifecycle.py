@@ -36,6 +36,11 @@ if pathlib.Path(sys.argv[0]).name=='agentcore':
  remote['StackStatus']='UPDATE_COMPLETE';state.write_text(json.dumps(remote));sys.exit(0)
 assert '--region' in args and arg('--region')=='us-west-2'
 op=args[:2]
+if op==['sts','get-caller-identity'] and mode=='private-auth-fail' and pathlib.Path(os.environ['HOME']).name=='.sample-cli-home':fail()
+if op==['ssm','get-parameter']:
+ assert arg('--name')=='/cdk-bootstrap/hnb659fds/version'
+ if mode=='no-bootstrap':fail()
+ out({'Parameter':{'Value':'5' if mode=='old-bootstrap' else '30'}})
 if op==['sts','get-caller-identity']:out({'Account':'222222222222' if mode=='wrong-account' else '111111111111','Arn':'arn:aws:iam::111111111111:user/offline'})
 if op==['cloudformation','list-stacks']:out({'StackSummaries':[{'StackName':remote['StackName']}] if mode=='remote-exists' else []})
 if op==['cloudformation','create-stack']:
@@ -92,6 +97,9 @@ class LifecycleTests(unittest.TestCase):
         binary.mkdir()
         (binary / "python3").write_text("#!/bin/sh\nexec " + sys.executable + ' "$@"\n')
         (binary / "python3").chmod(0o700)
+        # The pinned schema is covered by the CDK suite. Stub its process boundary here.
+        (binary / "node").write_text('#!/bin/sh\ntest "$MODE" != bad-schema\n')
+        (binary / "node").chmod(0o700)
         for name in ("aws", "agentcore"):
             (binary / name).write_text(FAKE)
             (binary / name).chmod(0o700)
@@ -174,6 +182,13 @@ class LifecycleTests(unittest.TestCase):
         deploy = next(i for i, cmd in enumerate(log) if cmd[:2] == ["agentcore", "deploy"])
         self.assertLess(create, deploy)
         self.assertEqual(json.loads((self.root / ".sample-deployment.json").read_text())["stack_id"], STACK)
+
+    def test_preflight_failure_never_reserves_stack(self):
+        for mode in ("private-auth-fail", "no-bootstrap", "old-bootstrap", "bad-schema"):
+            with self.subTest(mode=mode):
+                self.assertNotEqual(self.call("deploy.sh", mode=mode).returncode, 0)
+                self.assertFalse((self.root / ".sample-deployment.json").exists())
+                self.assertFalse(any(cmd[1:3] == ["cloudformation", "create-stack"] for cmd in self.commands()))
 
     def test_fresh_rejects_matching_existing_state_and_remote_names(self):
         self.deployed()
