@@ -70,6 +70,8 @@ agentcore deploy
 
 `--event-expiry-duration` is how long raw events are kept, in days (3-365, default 30).
 
+The Runtime receives the memory's ID as `MEMORY_<NAME>_ID` (here `MEMORY_MYMEMORY_ID`). Your agent code must read that variable to use the memory: deploying alone does not connect it.
+
 Supported strategies: `SEMANTIC`, `SUMMARIZATION`, `USER_PREFERENCE`, `EPISODIC`.
 
 For direct control over memory resources, use the AWS CLI — see [`00-getting-started/03-quickstart-cli.md`](./00-getting-started/03-quickstart-cli.md).

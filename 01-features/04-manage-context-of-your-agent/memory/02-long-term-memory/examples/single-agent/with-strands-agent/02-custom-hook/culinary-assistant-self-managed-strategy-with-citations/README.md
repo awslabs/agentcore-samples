@@ -129,6 +129,8 @@ agentcore add memory --name culinarymemory --strategies SEMANTIC,USER_PREFERENCE
 agentcore deploy
 ```
 
+The Runtime receives the memory's ID as `MEMORY_<NAME>_ID` (here `MEMORY_CULINARYMEMORY_ID`). Your agent code must read that variable to use the memory: deploying alone does not connect it.
+
 Self-managed strategies are configured programmatically via the boto3 SDK as shown in this tutorial.
 
 ## Running the Python Scripts

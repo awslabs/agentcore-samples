@@ -279,20 +279,42 @@ cd meetingassistant
 
 # Add episodic memory (events kept 90 days)
 agentcore add memory --name meetingmemory --strategies EPISODIC --event-expiry-duration 90
+
+# The template's code reads its own memory, agentMemory, from MEMORY_AGENTMEMORY_ID.
+# Point it at meetingmemory instead, then remove the template's memory.
+sed -i.bak 's/MEMORY_AGENTMEMORY_ID/MEMORY_MEETINGMEMORY_ID/' app/agent/memory/session.py \
+  && rm app/agent/memory/session.py.bak
+grep -n 'MEMORY_MEETINGMEMORY_ID' app/agent/memory/session.py
+agentcore remove memory --name agentMemory
+
 agentcore deploy
 ```
 
-The `agent-python-strands` template also declares its own memory (`agentMemory`), which its code reads from `MEMORY_AGENTMEMORY_ID`. The Runtime receives each project memory's ID as `MEMORY_<NAME>_ID`, so point your agent code at `MEMORY_MEETINGMEMORY_ID` to use the memory added here.
+The Runtime receives each project memory's ID as `MEMORY_<NAME>_ID`, so after the `sed` the agent's session manager (`app/agent/memory/session.py`) stores every turn in `meetingmemory` and, on each turn, retrieves episodes from `/episodes/<actorId>/<sessionId>`, the namespace the `EPISODIC` strategy writes to.
 
 `agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
 
-Invoke with the same session ID across meetings to accumulate episodes. The template's Runtime is
-named `agent`, `--payload` is the raw request body, and a Runtime session ID must be 33-100 characters:
+Invoke with the same session ID and `actorId` across meetings to accumulate episodes. The template's Runtime is named `agent`, `--payload` is the raw request body (the template reads `prompt` and `actorId` from it), and a Runtime session ID must be 33-100 characters:
 
 ```bash
-agentcore invoke --runtime agent \
-  --session-id "q3-marketing-budget-meeting-series-0001" \
-  --payload '{"prompt":"Let us discuss the Q3 marketing budget."}'
+SESSION_ID="q3-marketing-budget-meeting-series-0001"
+
+agentcore invoke --runtime agent --session-id "$SESSION_ID" \
+  --payload '{"prompt":"Let us discuss the Q3 marketing budget. We agreed to move 20% of the print budget to video ads.","actorId":"alice"}'
+```
+
+AgentCore Memory extracts episodes in the background, so they appear a few minutes after the conversation. List the episodes stored for this actor and session:
+
+```bash
+MEMORY_ARN=$(agentcore status --json | python3 -c 'import json, sys; print(next(r["arn"] for r in json.load(sys.stdin)["resources"] if r["resourceType"] == "memory" and r["name"] == "meetingmemory"))')
+agentcore memory record list --id "${MEMORY_ARN##*/}" --namespace "/episodes/alice/$SESSION_ID"
+```
+
+Then invoke again in the same session. The agent retrieves those episodes before it answers:
+
+```bash
+agentcore invoke --runtime agent --session-id "$SESSION_ID" \
+  --payload '{"prompt":"What did we decide about the print budget?","actorId":"alice"}'
 ```
 
 ## Running the Python Scripts

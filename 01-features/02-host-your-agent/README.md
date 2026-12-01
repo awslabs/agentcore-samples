@@ -64,64 +64,88 @@ agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit 
   || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ```
 
-### Create a new project and deploy
+Pick one of the two paths below. Each one starts in an empty directory and runs in order.
+
+### Path A: create a working agent from a template
 
 ```bash
-# Scaffold a Strands agent on Amazon Bedrock (its Runtime is named "agent").
+# Scaffold a Strands agent on Amazon Bedrock. Its Runtime is named "agent".
 # `agentcore create --help` lists the other templates; run `agentcore create`
 # with no flags for the interactive wizard.
 agentcore create --name MyProject --template agent-python-strands
 cd MyProject
 
-# Or add a Runtime for your own code to an existing project. `add runtime`
-# writes only app/MyAgent/README.md and AGENTS.md: put main.py and a
-# pyproject.toml with your dependencies in app/MyAgent/.
-agentcore add runtime --name MyAgent --language python --protocol HTTP
-
-# Deploy all resources to AWS
+# Deploy all resources to AWS, then check their status
 agentcore deploy
-
-# Check deployment status
 agentcore status
-```
 
-`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
-
-### Invoke the deployed agent
-
-```bash
+# Invoke the deployed agent
 agentcore invoke --runtime agent --payload '{"prompt":"Hello, what can you help me with?"}'
 ```
 
 `--payload` is the raw request body, sent as is. The template's entrypoint reads `prompt` from it.
 
-### Deploy an MCP tool server
+Other templates scaffold a working Runtime named `agent` for the other protocols: `mcp-python-fastmcp` (MCP tool server), `a2a-python-strands` (A2A) and `agui-python-strands` (AG-UI). Use one of them in place of `agent-python-strands` above.
+
+### Path B: bring your own code
+
+`agentcore add runtime` registers a Runtime, but writes only `app/<name>/README.md` and `AGENTS.md`. `agentcore build` and `agentcore deploy` fail until you put an entrypoint (`main.py`) and a `pyproject.toml` with your dependencies in `app/<name>/`.
 
 ```bash
-# Put your server in app/MyMCPServer/. For an entrypoint other than main.py, set
-# entrypoint = "server.py" under [tool.agentcore] in its pyproject.toml.
-agentcore add runtime --name MyMCPServer --language python --protocol MCP
+# Create an empty project (no Runtime) and register a Runtime for your code
+agentcore create --name MyProject
+cd MyProject
+agentcore add runtime --name MyAgent --language python --protocol HTTP
 
+# Supply the code and its dependencies
+cat > app/MyAgent/main.py <<'EOF'
+from bedrock_agentcore.runtime import BedrockAgentCoreApp
+
+app = BedrockAgentCoreApp()
+
+
+@app.entrypoint
+def invoke(payload, context):
+    prompt = payload.get("prompt", "")
+    return {"message": f"You said: {prompt}"}
+
+
+if __name__ == "__main__":
+    app.run()
+EOF
+cat > app/MyAgent/pyproject.toml <<'EOF'
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "MyAgent"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "bedrock-agentcore >= 1.18.1, < 2.0.0",
+    "aws-opentelemetry-distro ~= 0.21.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]
+EOF
+
+# Check the project locally, then deploy and invoke
+agentcore build
 agentcore deploy
+agentcore status
+agentcore invoke --runtime MyAgent --payload '{"prompt":"Hello"}'
 ```
 
-To start from a working MCP server instead, create a project with `--template mcp-python-fastmcp`.
+Replace `main.py` with your agent and add your framework to `dependencies`. `aws-opentelemetry-distro` is required: AgentCore starts your code with `opentelemetry-instrument`. For an MCP, A2A or AG-UI server, pass `--protocol MCP`, `A2A` or `AGUI` to `add runtime`; `app/MyAgent/README.md` describes each protocol's contract. For an entrypoint other than `main.py`, set `entrypoint = "server.py"` under `[tool.agentcore]` in the `pyproject.toml`.
 
-### Deploy with A2A or AG-UI protocol
-
-```bash
-# Use --protocol AGUI for AG-UI. For an entrypoint other than main.py, set
-# entrypoint = "agent.py" under [tool.agentcore] in app/MyA2AAgent/pyproject.toml.
-agentcore add runtime --name MyA2AAgent --language python --protocol A2A
-
-agentcore deploy
-```
-
-The `a2a-python-strands` and `agui-python-strands` templates scaffold working agents for these protocols.
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
 
 ### Stream logs from a running agent
 
 ```bash
+# Use --name MyAgent for Path B
 agentcore logs runtime --name agent --tail
 ```
 

@@ -145,11 +145,16 @@ node -e 'const [major, minor] = process.versions.node.split(".").map(Number); pr
 agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
   || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-agentcore add memory \
-  --name mymemory \
-  --strategies SEMANTIC \
-  --stream-delivery-resources '{"resources":[{"kinesis":{"dataStreamArn":"arn:aws:kinesis:'"$AWS_REGION"':'"$ACCOUNT_ID"':stream/<your-stream-name>","contentConfigurations":[{"type":"MEMORY_RECORDS","level":"FULL_CONTENT"}]}}]}'
-agentcore deploy
+AWS_REGION=${AWS_REGION:-$(aws configure get region)}
+if [ -z "$AWS_REGION" ] || [ -z "$ACCOUNT_ID" ]; then
+  echo "ERROR: set AWS_REGION (or a default region with aws configure) and AWS credentials, then run this block again"
+else
+  agentcore add memory \
+    --name mymemory \
+    --strategies SEMANTIC \
+    --stream-delivery-resources '{"resources":[{"kinesis":{"dataStreamArn":"arn:aws:kinesis:'"$AWS_REGION"':'"$ACCOUNT_ID"':stream/<your-stream-name>","contentConfigurations":[{"type":"MEMORY_RECORDS","level":"FULL_CONTENT"}]}}]}' \
+    && agentcore deploy
+fi
 ```
 
 `--stream-delivery-resources` takes the same `StreamDeliveryResources` JSON that `scripts/deploy.sh` passes to

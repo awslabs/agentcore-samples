@@ -289,10 +289,18 @@ cd healthcareassistant
 
 # Add episodic memory for cross-session patient interaction tracking (events kept 90 days)
 agentcore add memory --name healthcarememory --strategies EPISODIC --event-expiry-duration 90
+
+# The template's code reads its own memory, agentMemory, from MEMORY_AGENTMEMORY_ID.
+# Point it at healthcarememory instead, then remove the template's memory.
+sed -i.bak 's/MEMORY_AGENTMEMORY_ID/MEMORY_HEALTHCAREMEMORY_ID/' app/agent/memory/session.py \
+  && rm app/agent/memory/session.py.bak
+grep -n 'MEMORY_HEALTHCAREMEMORY_ID' app/agent/memory/session.py
+agentcore remove memory --name agentMemory
+
 agentcore deploy
 ```
 
-The `agent-python-strands` template also declares its own memory (`agentMemory`), which its code reads from `MEMORY_AGENTMEMORY_ID`. The Runtime receives each project memory's ID as `MEMORY_<NAME>_ID`, so point your agent code at `MEMORY_HEALTHCAREMEMORY_ID` to use the memory added here.
+The Runtime receives each project memory's ID as `MEMORY_<NAME>_ID`, so after the `sed` the agent's session manager (`app/agent/memory/session.py`) stores every turn in `healthcarememory` and retrieves episodes from `/episodes/<actorId>/<sessionId>`, the namespace the `EPISODIC` strategy writes to. This deploys the template's single Strands agent with that memory; the multi-agent HealthLake workflow in this tutorial runs from `healthcare-data-assistant.py`, not from this project.
 
 `agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
 
