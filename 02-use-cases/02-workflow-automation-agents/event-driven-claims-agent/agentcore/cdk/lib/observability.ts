@@ -1,5 +1,6 @@
 import { AgentCoreApplication } from '@aws/agentcore-cdk';
-import { CfnResource, RemovalPolicy, Stack } from 'aws-cdk-lib';
+import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
+import { CfnResource, Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import * as logs from 'aws-cdk-lib/aws-logs';
 
 /** Sample-scoped deliveries and log groups; never changes account Transaction Search. */
@@ -25,6 +26,20 @@ export function addObservability(stack: Stack, application: AgentCoreApplication
   const runtime = application.runtime('claimsagent');
   const runtimeLogs = group('RuntimeLogs', `/aws/bedrock-agentcore/runtimes/${runtime.runtimeId}-DEFAULT`);
   application.onlineEvalConfig('ClaimsEvaluation').node.addDependency(runtimeLogs);
+
+  // A successful asynchronous dispatch cannot see a later Gateway denial. Count
+  // the redacted Runtime warning; do not replay a potentially non-idempotent write.
+  const writeFailures = new logs.MetricFilter(stack, 'ClaimWriteFailures', {
+    logGroup: runtimeLogs, filterPattern: logs.FilterPattern.literal('"Claim creation failed"'),
+    metricNamespace: 'AgentCoreSamples/Claims', metricName: `${prefix}-ClaimWriteFailures`, metricValue: '1',
+  });
+  new cloudwatch.Alarm(stack, 'ClaimWriteFailureAlarm', {
+    alarmName: `${prefix}-ClaimWriteFailures`,
+    alarmDescription: 'Runtime could not confirm a claim write. Inspect Gateway and Runtime logs before replay.',
+    metric: writeFailures.metric({ statistic: 'Sum', period: Duration.minutes(1) }),
+    threshold: 1, evaluationPeriods: 1, comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+    treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+  });
 
   // The original optional helper enabled these resource-level streams. CFN now
   // owns exact names and teardown, with no regional name matching or account setup.

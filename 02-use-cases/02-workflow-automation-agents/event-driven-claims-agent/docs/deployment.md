@@ -119,6 +119,7 @@ python3 scripts/test_e2e.py --allow-cloud    # three direct Runtime requests + o
 - Cedar checks discover the actual qualified tool name, require a direct Gateway
   error and no correlated row at $100,000, and one confirmed row at $99,999.
   These checks do not use LLM prose as a policy oracle.
+- For the S3 path, distinguish a failed dispatch (trigger DLQ) from a failed write **after** the Runtime accepts the request. The stack’s `<prefix>-ClaimWriteFailures` CloudWatch alarm counts the Runtime’s `Claim creation failed` warning, including Gateway denials. It has no notification action by default. Inspect Runtime and Gateway logs and confirm whether a row exists before any manual replay. The sample does not invent a claim ID, retry a possibly completed write, or send an approval after a denial.
 - E2E seeds unique policy IDs, reads complete bounded Runtime streams and checks
   claim/review rows. The S3 event polls up to 180 seconds; an initial Trigger HTTP
   200 or old row is not success. Model routing is nondeterministic: a failed

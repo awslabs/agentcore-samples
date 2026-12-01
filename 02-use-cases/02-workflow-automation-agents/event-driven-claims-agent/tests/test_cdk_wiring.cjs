@@ -35,7 +35,7 @@ const resources = Object.entries(template.Resources);
 const ofType = t => resources.filter(([,r]) => r.Type === t);
 for (const [type, count] of Object.entries({
   'AWS::DynamoDB::Table': 3, 'AWS::S3::Bucket': 1, 'AWS::SNS::Topic': 1,
-  'AWS::Events::Rule': 1, 'AWS::SQS::Queue': 1, 'AWS::CloudWatch::Alarm': 1,
+  'AWS::Events::Rule': 1, 'AWS::SQS::Queue': 1, 'AWS::CloudWatch::Alarm': 2, 'AWS::Logs::MetricFilter': 1,
   'AWS::BedrockAgentCore::Runtime': 1, 'AWS::BedrockAgentCore::Memory': 1,
   'AWS::BedrockAgentCore::Gateway': 1, 'AWS::BedrockAgentCore::GatewayTarget': 6,
   'AWS::BedrockAgentCore::PolicyEngine': 1, 'AWS::BedrockAgentCore::Policy': 2,
@@ -73,6 +73,13 @@ assert.match(bounded, /global.anthropic.claude-sonnet-4-6/);
 assert.match(bounded, /us.anthropic.claude-haiku-4-5-20251001-v1:0/);
 assert.match(bounded, /bedrock-agentcore-identity!offline-abcdef/);
 assert.ok(ofType('AWS::IAM::Role').some(([,r]) => r.Properties.PermissionsBoundary?.Ref === boundary[0]));
+const failureFilter = ofType('AWS::Logs::MetricFilter').find(([, r]) => r.Properties.FilterPattern === '"Claim creation failed"');
+assert.ok(failureFilter);
+const transform = failureFilter[1].Properties.MetricTransformations[0];
+assert.equal(transform.MetricValue, '1');
+assert.ok(ofType('AWS::CloudWatch::Alarm').some(([,r]) => r.Properties.MetricName === transform.MetricName &&
+  r.Properties.Namespace === transform.MetricNamespace && r.Properties.Threshold === 1 &&
+  r.Properties.TreatMissingData === 'notBreaching'));
 assert.equal(ofType('AWS::Logs::Delivery').length, 4);
 assert.ok(ofType('AWS::Logs::LogGroup').every(([,r]) => r.DeletionPolicy === 'Delete'));
 const memory = ofType('AWS::BedrockAgentCore::Memory')[0][1].Properties;
