@@ -94,10 +94,10 @@ SESSION + INVOKE  (pay_for_data.py Step 6, ManagementRole)
 ## Prerequisites
 
 - Python 3.10+
-- Node.js 20+ (for AgentCore CLI)
+- Node.js 20.12+ (for AgentCore CLI)
 - AWS CLI v2 configured
 - AWS CDK v2 installed
-- AgentCore CLI: `npm install -g @aws/agentcore@0.30.0`
+- AgentCore CLI 1.3.0 or later: `npm install -g @aws/agentcore@^1.3.0`
 - Coinbase CDP account — `CDP_API_KEY_NAME`, `CDP_API_KEY_PRIVATE_KEY`, `CDP_WALLET_SECRET`
   - **Enable Delegated Signing**: project → Wallet → Embedded Wallets → Policies
 - IAM roles created (see `.env.sample` for required role ARNs)
@@ -119,10 +119,10 @@ python pay_for_data.py
 
 ```bash
 # Deploy manually (handled by pay_for_data.py Step 5)
-cd payfordata && agentcore deploy -y
+cd payfordata && agentcore deploy
 
-# Invoke directly
-agentcore invoke '{
+# Invoke directly (--payload is the raw request body)
+agentcore invoke --runtime HeuristFinanceAgent --payload '{
   "prompt": "Fetch AAPL and NVDA quotes from YahooFinanceAgent. Summarize prices.",
   "payment_manager_arn": "<MANAGER_ARN>",
   "user_id": "<USER_ID>",
@@ -131,10 +131,12 @@ agentcore invoke '{
 }'
 
 # View traces
-agentcore traces list --limit 20
+agentcore traces runtime list --name HeuristFinanceAgent --limit 20
 
-# Clean up
-agentcore remove all -y
+# Clean up: empty the project (asks for confirmation), then deploy it, which
+# deletes the project's stack and every resource in it
+agentcore remove all
+agentcore deploy --yes
 ```
 
 ## Observability
@@ -152,7 +154,7 @@ agentcore remove all -y
 
 ```bash
 # 1. Remove runtime deployment
-cd payfordata && agentcore remove all -y
+cd payfordata && agentcore remove all && agentcore deploy --yes && cd ..
 
 # 2. Delete S3 artifacts bucket
 aws s3 rb s3://<ARTIFACTS_BUCKET> --force

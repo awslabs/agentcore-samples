@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pay-for-content-browser-agent"
+version = "0.1.0"
+description = "Pay for Content (Browser Use) agent for AgentCore Runtime"
+# Python 3.13: Strands + anyio hits a weakref.NoneType bug on 3.14. The Dockerfile
+# uses python:3.13 and the deploy script pins runtimeVersion to PYTHON_3_13.
+requires-python = ">=3.10,<3.14"
+# Keep in step with requirements.txt, which the Dockerfile installs.
+dependencies = [
+    "bedrock-agentcore[strands-agents]>=1.9.0",
+    "boto3>=1.43.6",
+    "botocore>=1.43.6",
+    "strands-agents[otel]>=1.0.0",
+    "strands-agents-tools>=0.5.0",
+    "aws-opentelemetry-distro",
+    "python-dotenv>=1.0.0",
+    "nest_asyncio>=1.5.0",
+    "playwright>=1.40.0",
+]
+
+[tool.agentcore]
+entrypoint = "main.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]

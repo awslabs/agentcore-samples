@@ -18,7 +18,7 @@ the local web UI launched by `agentcore dev` — to chat with the agent and watc
 
 ## What you learn
 
-- Scaffold and deploy a harness with the AgentCore CLI (`create --no-agent` → `add harness` → `deploy`)
+- Scaffold and deploy a harness with the AgentCore CLI (`create` → `add harness` → `deploy`)
 - Why harness telemetry is **automatic** — no ADOT, no `OTEL_*` variables, no code
 - Enable **CloudWatch Transaction Search** (the one account-level prerequisite for traces)
 - Confirm OpenTelemetry spans landed in the `aws/spans` log group
@@ -62,7 +62,7 @@ Spans carry GenAI semantic-convention attributes such as `gen_ai.request.model`,
 
 ```
 agentcore CLI
-    │  create --no-agent → add harness → deploy
+    │  create → add harness → deploy
     ▼
 [Control Plane]  the harness + IAM execution role are created
     │
@@ -85,7 +85,7 @@ opens; the GenAI Observability console is the same data in the AWS console.
 
 ## Prerequisites
 
-- **AgentCore CLI:** `npm install -g @aws/agentcore@0.30.0`
+- **AgentCore CLI 1.3.0 or later (1.x):** `npm install -g @aws/agentcore@^1.3.0`
 - **AWS CLI v2** with credentials for a harness preview region
   (`us-east-1`, `us-west-2`, `ap-southeast-2`, `eu-central-1`).
 - Amazon Bedrock model access to Claude Sonnet 4.6 in that region.
@@ -110,7 +110,7 @@ opens; the GenAI Observability console is the same data in the AWS console.
 3. Deploy — CDK creates the IAM execution role and the harness is created.
 4. Invoke the harness across one session (multiple turns).
 5. Query `aws/spans` to confirm OpenTelemetry spans were emitted.
-6. Launch the **Agent Inspector** (`agentcore dev --skip-deploy`) — the local web UI, wired to
+6. Launch the **Agent Inspector** (`agentcore dev --skip-deploy --mode browser`) — the local web UI, wired to
    the deployed harness. It runs until you stop it with `Ctrl-C`.
 
 Steps 1-5, the scripted deploy (account ID masked as `<ACCOUNT>`):
@@ -118,8 +118,9 @@ Steps 1-5, the scripted deploy (account ID masked as `<ACCOUNT>`):
 ![demo.sh deploying the harness from scratch](images/01-deploy.gif)
 
 > Step 6 is interactive: it opens the Agent Inspector and stays running. That is expected — it
-> is the UI you explore. `--skip-deploy` is used because step 3 already deployed (otherwise
-> `agentcore dev` would deploy again).
+> is the UI you explore. `--mode browser` starts the Inspector (the default mode is headless), and
+> `--skip-deploy` is used because step 3 already deployed (otherwise `agentcore dev` would deploy
+> again).
 
 > **Account safety:** your AWS account ID is detected at runtime and used only to generate a
 > git-ignored `aws-targets.json`. All printed output is masked — the account ID becomes
@@ -130,7 +131,7 @@ Steps 1-5, the scripted deploy (account ID masked as `<ACCOUNT>`):
 
 ### In the Agent Inspector (what this sample opens)
 
-When `agentcore dev` launches, the Agent Inspector opens in your browser with:
+When `agentcore dev --mode browser` launches, the Agent Inspector opens in your browser with:
 
 - a **chat panel** to invoke the agent,
 - a **Traces** pane that reads the harness's CloudWatch spans (the same data from step 5),
@@ -184,17 +185,19 @@ The same flow without `demo.sh`, one command at a time. Replace `<ACCOUNT>` and 
 export AWS_REGION=us-east-1
 
 # 1. Empty project (no code-based agent), then add a harness
-agentcore create --project-name acdemo --no-agent
+agentcore create --name acdemo
 cd acdemo
 
-# 2. Tell the CLI where to deploy (account detected from your credentials)
+# 2. Tell the CLI where to deploy. Optional: if aws-targets.json has no "default"
+#    target, the first deploy creates it from your credentials and AWS_REGION.
 cat > agentcore/aws-targets.json <<JSON
 [ { "name": "default", "account": "<ACCOUNT>", "region": "us-east-1" } ]
 JSON
 
-# 3. Add the harness (Claude Sonnet 4.6, long-term memory auto-created)
+# 3. Add the harness (Claude Sonnet 4.6, managed memory on by default). This writes
+#    app/acdemo_assistant/harness.yaml and app/acdemo_assistant/system-prompt.md.
 agentcore add harness --name acdemo_assistant \
-  --model-provider bedrock --model-id global.anthropic.claude-sonnet-4-6 \
+  --model '{"provider":"bedrock","modelId":"global.anthropic.claude-sonnet-4-6"}' \
   --system-prompt "You are a helpful assistant running on Amazon Bedrock AgentCore Harness."
 
 # 4. Deploy (CDK creates the IAM execution role; the harness is created)
@@ -203,14 +206,14 @@ agentcore deploy --target default
 # 5. Invoke — this is what generates the telemetry
 SID="acdemo-$(uuidgen)"
 agentcore invoke --harness acdemo_assistant --session-id "$SID" \
-  "List three signals AgentCore Observability captures for an agent invocation."
+  --prompt "List three signals AgentCore Observability captures for an agent invocation."
 
 # 6. Confirm the spans landed (give it 1-3 minutes)
 aws logs filter-log-events --log-group-name aws/spans \
   --filter-pattern "$SID" --region "$AWS_REGION" --query 'length(events)'
 
 # 7. Open the Agent Inspector against the deployed harness
-agentcore dev --skip-deploy
+agentcore dev --skip-deploy --mode browser
 ```
 
 ## Clean up

@@ -154,69 +154,122 @@ python optimize.py --name HRAssistV1
 
 ## AgentCore CLI
 
-The AgentCore CLI supports the full evaluate → optimize loop. Install it:
+The AgentCore CLI supports the full evaluate → optimize loop. These samples target **AgentCore CLI v1, version 1.3.0 or a later 1.x release**. Install it:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+```
+
+The evaluation commands take the deployed Runtime ID, the last part of its ARN. For a Runtime in an AgentCore CLI project, read its `arn` from `agentcore status --json`. For the HR Assistant that `02-evaluate/utils/deploy.py` deploys, read `agent_arn` from `02-evaluate/utils/agent_config.json`.
+
+```bash
+export RUNTIME_ID="<runtime-id>"
 ```
 
 ### Run a quick evaluation on a session
 
 ```bash
-agentcore run eval \
-  --runtime HRAssistant \
-  --evaluator Builtin.GoalSuccessRate \
-  --session-id <session-id>
+agentcore eval ondemand evaluate \
+  --agent "$RUNTIME_ID" \
+  --evaluators Builtin.GoalSuccessRate \
+  --session-ids <session-id>
 ```
 
 ### Run a batch evaluation across many sessions
 
 ```bash
-agentcore run batch-evaluation \
-  --runtime HRAssistant \
-  --evaluator Builtin.GoalSuccessRate Builtin.Helpfulness Builtin.Correctness
+agentcore eval batch-evaluation evaluate \
+  --name hr_batch_eval \
+  --agent "$RUNTIME_ID" \
+  --evaluators Builtin.GoalSuccessRate Builtin.Helpfulness Builtin.Correctness
+# The output includes the batch evaluation ID and ARN. Check progress and results:
+agentcore eval batch-evaluation get --id <batch-evaluation-id>
 ```
 
 ### Generate AI-driven optimization recommendations
 
+Recommendations read the traces of a completed batch evaluation. The configuration is JSON (inline, `file://<path>`, or `-` for stdin):
+
 ```bash
-# System prompt recommendation
-agentcore run recommendation \
-  --runtime HRAssistant \
-  --type system-prompt \
-  --evaluator Builtin.GoalSuccessRate
+export BATCH_EVALUATION_ARN="<batch-evaluation-arn>"
+
+# System prompt recommendation (optimize for GoalSuccessRate)
+cat > sp-recommendation.json <<EOF
+{"systemPromptRecommendationConfig": {
+  "systemPrompt": {"text": "You are an HR assistant for Acme Corp. Help employees with PTO, policies, benefits, and pay stubs."},
+  "agentTraces": {"batchEvaluation": {"batchEvaluationArn": "$BATCH_EVALUATION_ARN"}},
+  "evaluationConfig": {"evaluators": [{"evaluatorArn": "arn:aws:bedrock-agentcore:::evaluator/Builtin.GoalSuccessRate"}]}}}
+EOF
+agentcore eval recommendation start \
+  --name hr_sp_recommendation \
+  --type SYSTEM_PROMPT_RECOMMENDATION \
+  --recommendation-config file://sp-recommendation.json
 
 # Tool description recommendation
-agentcore run recommendation \
-  --runtime HRAssistant \
-  --type tool-description \
-  --evaluator Builtin.ToolSelectionAccuracy
+cat > td-recommendation.json <<EOF
+{"toolDescriptionRecommendationConfig": {
+  "toolDescription": {"toolDescriptionText": {"tools": [
+    {"toolName": "get_pto_balance", "toolDescription": {"text": "Get the PTO balance for an employee"}},
+    {"toolName": "lookup_hr_policy", "toolDescription": {"text": "Look up an HR policy by name"}}]}},
+  "agentTraces": {"batchEvaluation": {"batchEvaluationArn": "$BATCH_EVALUATION_ARN"}}}}
+EOF
+agentcore eval recommendation start \
+  --name hr_td_recommendation \
+  --type TOOL_DESCRIPTION_RECOMMENDATION \
+  --recommendation-config file://td-recommendation.json
+
+# Poll for the result
+agentcore eval recommendation get --id <recommendation-id>
 ```
 
 ### Create a custom evaluator
 
+Run `add` commands inside an AgentCore CLI project (see [`03-optimize/README.md`](03-optimize/README.md#step-1-deploy-the-hr-assistant)); `agentcore deploy` creates the resources.
+
 ```bash
-agentcore add evaluator \
+agentcore add evaluator llm-as-a-judge \
   --name HRResponseQuality \
   --level SESSION \
-  --type llm-as-a-judge \
-  --instructions "Score whether the HR assistant fully resolved the employee's request. Score 1.0 for complete resolution, 0.5 for partial, 0.0 for unresolved."
+  --model us.amazon.nova-lite-v1:0 \
+  --rating-scale 1-3-simple \
+  --instructions "Judge from {context} whether the HR assistant fully resolved the employee's request: 3 for complete resolution, 2 for partial, 1 for unresolved."
 ```
 
 ### Enable online evaluation (continuous monitoring in production)
 
 ```bash
+# In a project: --agent is the project's Runtime name (agent, in the 03-optimize project)
 agentcore add online-eval \
   --name HROnlineEval \
-  --runtime HRAssistant \
-  --evaluator Builtin.GoalSuccessRate Builtin.Helpfulness \
-  --sampling-rate 100 \
-  --enable-on-create
+  --agent agent \
+  --evaluators Builtin.GoalSuccessRate Builtin.Helpfulness \
+  --sampling-rate 100
+agentcore deploy
+
+# For a Runtime deployed outside a project, create the config directly
+agentcore eval online-eval create \
+  --name HROnlineEval \
+  --agent "$RUNTIME_ID" \
+  --evaluators Builtin.GoalSuccessRate Builtin.Helpfulness \
+  --sampling-rate 100
 ```
+
+> **Warning:** Without `--role-arn`, `eval online-eval create` auto-creates a broad execution role,
+> `AgentCoreOnlineEval-<config-name>` (it can, for example, invoke any Lambda function in the account and
+> Region), and `eval online-eval delete` does not remove it. Pass your own least-privilege `--role-arn`, or
+> delete the role when you're done:
+>
+> ```bash
+> role=AgentCoreOnlineEval-HROnlineEval
+> for policy in $(aws iam list-role-policies --role-name "$role" --query PolicyNames --output text); do
+>   aws iam delete-role-policy --role-name "$role" --policy-name "$policy"
+> done
+> aws iam delete-role --role-name "$role"
+> ```
 
 See [`03-optimize/README.md`](03-optimize/README.md) for the full optimization workflow including
 configuration bundles and A/B testing.

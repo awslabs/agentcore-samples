@@ -27,12 +27,11 @@ Agents that interact with users in real time through a chat or query interface. 
 | Sample | Vertical | Complexity | AgentCore features |
 |--------|----------|------------|-------------------|
 | [A2A-multi-agent-incident-response](./A2A-multi-agent-incident-response/) | IT / DevOps | Advanced | Runtime, Gateway, Memory, A2A using Strands + OpenAI Agents + Google ADK |
-| [AWS-operations-agent](./AWS-operations-agent/) | Cloud Operations | Advanced | Runtime, Gateway, Memory, Policy, Observability; built with Strands, ADK, and OpenAI Agents SDK |
 | [customer-support-assistant-vpc](./customer-support-assistant-vpc/) | Retail / E-commerce | Intermediate | Runtime, Gateway deployed inside a VPC with private endpoints |
 | [customer-ticket-operations](./customer-ticket-operations/) | Customer Support | Advanced | Runtime, Gateway, Policy, Identity (Cognito), Evaluations, Observability; Amazon Bedrock Guardrails and human approval |
 | [deep-research-agent](./deep-research-agent/) | Research / Q&A | Intermediate | Runtime, Gateway (Web Search); iterative Plan → Search → Reflect → Synthesize loop with auto-provisioning |
-| [device-management-agent](./device-management-agent/) | IoT / Smart Home | Intermediate | Runtime, Gateway, Policy, Identity (Cognito); React frontend |
-| [finance-personal-assistant](./finance-personal-assistant/) | Personal Finance | Beginner | Gateway, Policy; notebook-based |
+| [device-management-agent](./device-management-agent/) | Read-only fleet inventory | Intermediate | Gateway MCP tool, Cognito JWT, Lambda, DynamoDB |
+| [finance-personal-assistant](./finance-personal-assistant/) | Synthetic budget allocation | Beginner | Runtime, Strands agent-as-tool, Bedrock guardrails |
 | [healthcare-appointment-agent](./healthcare-appointment-agent/) | Healthcare | Intermediate | Runtime, Gateway, Policy, Observability; FHIR R4 via HealthLake |
 | [lakehouse-agent](./lakehouse-agent/) | Data and Analytics | Advanced | Runtime, Gateway, Memory, Policy; OAuth row-level security over S3 Tables and Athena |
 | [market-trends-agent](./market-trends-agent/) | Financial Services | Advanced | Runtime, Memory, Browser, Evaluations, Optimization; personalized broker investment assistant |

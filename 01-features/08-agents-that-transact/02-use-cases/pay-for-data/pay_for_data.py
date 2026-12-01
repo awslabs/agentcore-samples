@@ -16,7 +16,7 @@ Usage:
 
 Prerequisites:
     - cp .env.sample .env        (fill in CDP credentials and IAM role ARNs)
-    - npm install -g @aws/agentcore@0.30.0
+    - npm install -g @aws/agentcore@^1.3.0   (AgentCore CLI 1.3.0 or later)
     - AWS CDK v2 installed
 
 Subsequent runs (skip provisioning):
@@ -31,7 +31,6 @@ import subprocess
 import sys
 import time
 import uuid
-from datetime import datetime, timezone
 
 import boto3
 from boto3.session import Session
@@ -145,11 +144,11 @@ ACCOUNT_ID = sts.get_caller_identity()["Account"]
 print(f"Account: {ACCOUNT_ID}, Region: {REGION}, Network: {NETWORK_ALIAS}")
 
 print("\nAssuming ControlPlaneRole...")
-cp_session = assume_role(CONTROL_PLANE_ROLE_ARN, f"cp-setup-{int(datetime.now(timezone.utc).timestamp())}")
+cp_session = assume_role(CONTROL_PLANE_ROLE_ARN, f"cp-setup-{int(time.time())}")
 cp_client = cp_session.client("bedrock-agentcore-control", endpoint_url=CP_ENDPOINT)
 
 print("Assuming ManagementRole...")
-mgmt_session = assume_role(MANAGEMENT_ROLE_ARN, f"heurist-mgmt-{int(datetime.now(timezone.utc).timestamp())}")
+mgmt_session = assume_role(MANAGEMENT_ROLE_ARN, f"heurist-mgmt-{int(time.time())}")
 mgmt_client = mgmt_session.client("bedrock-agentcore", endpoint_url=DP_ENDPOINT)
 print("✅ Clients ready\n")
 
@@ -283,7 +282,7 @@ print("=" * 60)
 print("Assuming ProcessPaymentRole for balance check...")
 pp_session = assume_role(
     PROCESS_PAYMENT_ROLE_ARN,
-    f"balance-check-{int(datetime.now(timezone.utc).timestamp())}",
+    f"balance-check-{int(time.time())}",
 )
 pp_client = pp_session.client("bedrock-agentcore", endpoint_url=DP_ENDPOINT)
 
@@ -319,52 +318,46 @@ print("=" * 60)
 # 5a. Scaffold
 if not os.path.isdir(PROJECT_NAME):
     print(f"Scaffolding {PROJECT_NAME}/ ...")
+    # Empty project (no Runtime yet); Step 5f installs the CDK deps.
     run(
         [
             "agentcore",
             "create",
             "--name",
-            AGENT_NAME,
-            "--project-name",
             PROJECT_NAME,
-            "--defaults",
-            "--no-agent",
             "--skip-git",
-            "--skip-python-setup",
             "--skip-install",
-            "--json",
         ]
     )
+
+    # The generated .gitignore re-includes agentcore/.cli/deployed-state.json
+    # (account ID, ARNs). Drop that line so the deployed state is never committed.
+    gitignore_path = os.path.join(PROJECT_NAME, ".gitignore")
+    with open(gitignore_path) as f:
+        gitignore_lines = f.read().splitlines()
+    with open(gitignore_path, "w") as f:
+        f.write(
+            "\n".join(line for line in gitignore_lines if line.strip() != "!agentcore/.cli/deployed-state.json") + "\n"
+        )
+
+    # Add the agent Runtime. `add runtime` writes only docs to app/<name>/; the code,
+    # pyproject.toml, and Dockerfile are staged in Step 5b. The Dockerfile in
+    # app/<name>/ switches the Runtime to a Container build on deploy.
     run(
         [
             "agentcore",
             "add",
-            "agent",
-            "--type",
-            "byo",
+            "runtime",
             "--name",
             AGENT_NAME,
-            "--build",
-            "Container",
             "--language",
-            "Python",
-            "--framework",
-            "Strands",
-            "--model-provider",
-            "Bedrock",
-            "--code-location",
-            f"app/{AGENT_NAME}",
-            "--entrypoint",
-            "main.py",
-            "--network-mode",
-            "PUBLIC",
+            "python",
             "--protocol",
             "HTTP",
-            "--idle-timeout",
-            "600",
-            "--max-lifetime",
-            "1800",
-            "--json",
+            "--network-mode",
+            "PUBLIC",
+            "--lifecycle-configuration",
+            json.dumps({"idleRuntimeSessionTimeout": 600, "maxLifetime": 1800}),
         ],
         cwd=PROJECT_NAME,
     )
@@ -390,6 +383,7 @@ for fname in (
     "config.py",
     "sync_registry.py",
     "catalog_live_cache.json",
+    "pyproject.toml",
     "requirements.txt",
     "Dockerfile",
 ):
@@ -411,7 +405,9 @@ AGENT_MAX_TOKENS=32000
 with open(f"{build_ctx}/.env", "w") as f:
     f.write(runtime_env)
 
-# 5d. Pin execution role and runtime version
+# 5d. Pin execution role and runtime version. For this Container build the
+# Dockerfile's python:3.13 base image sets the Python version; the AgentCore CLI
+# drops runtimeVersion from Container runtimes on deploy.
 config_path = os.path.join(PROJECT_NAME, "agentcore", "agentcore.json")
 with open(config_path) as f:
     project_config = json.load(f)
@@ -449,9 +445,10 @@ print("Deploying (5–10 min on first run)...")
 run(["agentcore", "deploy", "--yes"], cwd=PROJECT_NAME)
 print("✅ Deployed")
 
-# 5h. Capture runtime ARN
+# 5h. Capture runtime ARN (`agentcore status` prints JSON:
+# {"projectName", "target", "region", "resources": [{"resourceType", "name", "arn", ...}]})
 status_proc = subprocess.run(
-    ["agentcore", "status", "--type", "agent", "--json"],
+    ["agentcore", "status"],
     cwd=PROJECT_NAME,
     capture_output=True,
     text=True,
@@ -462,7 +459,7 @@ entries = status if isinstance(status, list) else status.get("resources", [])
 AGENT_RUNTIME_ARN = None
 for entry in entries:
     name = entry.get("name") or entry.get("agentName")
-    if name == AGENT_NAME:
+    if entry.get("resourceType", "runtime") == "runtime" and name == AGENT_NAME:
         AGENT_RUNTIME_ARN = entry.get("agentRuntimeArn") or entry.get("runtimeArn") or entry.get("arn")
         break
 if not AGENT_RUNTIME_ARN:

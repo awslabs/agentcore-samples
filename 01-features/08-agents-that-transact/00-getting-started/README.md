@@ -40,11 +40,11 @@ commands and Python snippets yourself and learn each piece as you go.
 1. **Install the tools once:**
    ```bash
    pip install -r 00-setup-agentcore-payments/requirements.txt
-   npm install -g @aws/agentcore@0.30.0          # AgentCore CLI (Node.js 20+)
-   node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-     || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-   agentcore --version | grep -q '^0\.' \
-     || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+   npm install -g @aws/agentcore@^1.3.0         # AgentCore CLI 1.3.0+ (Node.js 20.12+)
+   node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+     || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+   agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+     || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
    ```
 2. **Open [Tutorial 00 — Set Up AgentCore payments](00-setup-agentcore-payments/)** and follow it end
    to end. You'll capture wallet-provider credentials, provision the shared payment stack with the
@@ -101,7 +101,7 @@ MPP Tutorial is coming soon !
 - Python 3.10+ and AWS CLI configured (`aws sts get-caller-identity`)
 - AWS account with access to AgentCore payments, in a supported region: `us-east-1`, `us-west-2`,
   `eu-central-1`, `ap-southeast-2`
-- Node.js 20+ and the AgentCore CLI (`npm install -g @aws/agentcore@0.30.0`) for Tutorials 00, 02, 04, 07
+- Node.js 20.12+ and the AgentCore CLI 1.3.0 or later (`npm install -g @aws/agentcore@^1.3.0`) for Tutorials 00, 02, 04, 07
 - Wallet-provider credentials (Coinbase CDP or Stripe/Privy) — captured in Tutorial 00
 
 ## Cleanup
@@ -111,14 +111,15 @@ MPP Tutorial is coming soon !
 Tutorial 00's cleanup tears down the shared stack:
 ```bash
 cd 00-setup-agentcore-payments/PaymentSetup
-agentcore remove payment-connector --manager MyPaymentManager --name MyCoinbaseConnector -y
-agentcore remove payment-manager --name MyPaymentManager -y
-agentcore deploy -y            # applies the removal in AWS
-agentcore remove all -y        # removes the scaffolded runtime project
+agentcore remove payment-connector --manager MyPaymentManager --name MyCoinbaseConnector
+agentcore remove payment-manager --name MyPaymentManager
+agentcore remove credential --name MyCoinbaseCredential   # or MyPrivyCredential; skip for Quick create
+agentcore deploy --yes            # deletes the emptied project's stack in AWS
 ```
 Delete the payment instrument first with the AgentCore SDK
 (`manager.delete_payment_instrument(...)`, see Tutorial 00's Clean Up). Runtime/Gateway
-deployments from 02/04/07 are removed with `agentcore remove all -y` in their project dirs. Payment
+deployments from 02/04/07 are removed with `agentcore remove all` followed by `agentcore deploy --yes`
+in their project dirs (this deletes each project's stack and everything in it). Payment
 sessions expire automatically. If you used the boto3 `setup_agentcore_payments.py` reference-setup path instead,
 run its cleanup section and delete the four IAM roles + `/aws/vendedlogs/bedrock-agentcore/*` log
 groups from the console.

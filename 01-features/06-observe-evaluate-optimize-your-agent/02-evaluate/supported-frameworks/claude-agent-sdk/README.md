@@ -29,6 +29,7 @@ For full documentation, see: [Supported frameworks — Claude Agent SDK](https:/
 
 | Aspect | Value |
 |--------|-------|
+| Agent SDK | `claude-agent-sdk >= 0.1.8` (the first release that bundles the Claude Code CLI), with `mcp < 2` |
 | Instrumentation library | `openinference-instrumentation-claude-agent-sdk >= 0.1.3` |
 | Scope name | `openinference.instrumentation.claude_agent_sdk` |
 | Invoke agent span | `openinference.span.kind` = `AGENT` |
@@ -83,7 +84,7 @@ The evaluation service reads these spans, extracts the user prompt and agent res
 2. **Bedrock model access** enabled for:
    - `us.anthropic.claude-sonnet-4-5-20250929-v1:0` (agent model)
    - `us.amazon.nova-lite-v1:0` (judge model for evaluation)
-3. **AgentCore CLI** installed: `npm install -g @aws/agentcore@0.30.0`
+3. **AgentCore CLI** v1, version 1.3.0 or a later 1.x release: `npm install -g @aws/agentcore@^1.3.0` (with [uv](https://docs.astral.sh/uv/getting-started/installation/), which the CLI uses to package Python dependencies)
 4. **Python 3.12+** with pip
 
 ## Quick start (< 15 minutes)
@@ -116,16 +117,19 @@ python cleanup.py
 
 > ⚠️ Run `python cleanup.py` when finished to avoid ongoing charges.
 
+`deploy.py` reuses `HRClaudeSdk/` only when that AgentCore CLI project holds nothing but this sample's `HRAssistant` Runtime; otherwise it stops and names the directory. `cleanup.py` removes only `HRAssistant` (`agentcore remove runtime --name HRAssistant`, then `agentcore deploy --yes`), so other resources you add to the project survive; the stack is deleted only when that leaves the project empty. If any step fails, `cleanup.py` keeps `agent_config.json` and the `results/` files, lists what remains, and exits nonzero: fix the cause and run it again.
+
+> **Tested offline only.** The packaged agent was built with `agentcore build`, unzipped, and started the way the Runtime starts it (`opentelemetry-instrument python main.py`) with AWS unavailable; it answered `GET /ping` on port 8080. The package targets the Runtime platform (Linux arm64, Python 3.14), so that check used the same pinned dependency versions built for x86_64. Invoking the agent has not been tested live (no model call was made). `../tests/test_claude_agent_sdk_agent.py` checks `agent.py` against the installed `claude-agent-sdk` offline: it drives the entrypoint with a fake client that has only the SDK's real `query()` and `receive_response()` methods, and checks the tools' MCP result format. The Claude Agent SDK package is large: about 224 MB zipped and 474 MB unzipped, most of it the SDK's bundled Claude Code binary, so check it against the current AgentCore Runtime code-package limits on your first deploy.
+
 ## Files
 
 | File | Purpose |
 |------|---------|
 | `agent.py` | HR Assistant agent using Claude Agent SDK |
-| `deploy.py` | Deploy to AgentCore Runtime |
+| `deploy.py` | Create an AgentCore CLI project in `HRClaudeSdk/` (gitignored), copy the agent into it, and run `agentcore deploy` |
 | `evaluate.py` | On-demand + online evaluation |
-| `cleanup.py` | Delete all created resources |
+| `cleanup.py` | Delete the resources this sample created (only the `HRAssistant` Runtime in the CLI project) |
 | `requirements.txt` | Python dependencies |
-| `Dockerfile` | Container image for AgentCore |
 
 ## Related
 
