@@ -40,9 +40,12 @@ echo "=== Deploying AgentCore Runtime (region: $REGION) ==="
 POOL_ID=$($PYTHON -c "import json; print(json.load(open('$CONFIG_FILE'))['cognito']['pool_id'])")
 CLIENT_ID=$($PYTHON -c "import json; print(json.load(open('$CONFIG_FILE'))['cognito']['client_id'])")
 DISCOVERY_URL="https://cognito-idp.${REGION}.amazonaws.com/${POOL_ID}/.well-known/openid-configuration"
+# agentcore.json keeps a schema-valid placeholder URL (CLI v1 validates the discovery URL).
+DISCOVERY_URL_PLACEHOLDER="https://cognito-idp.REGION.amazonaws.com/COGNITO_USER_POOL_ID/.well-known/openid-configuration"
 
-sed -i '' "s|__COGNITO_DISCOVERY_URL__|${DISCOVERY_URL}|g" "$AGENTCORE_JSON"
-sed -i '' "s|__COGNITO_CLIENT_ID__|${CLIENT_ID}|g" "$AGENTCORE_JSON"
+# sed -i.bak works with both BSD (macOS) and GNU sed.
+sed -i.bak "s|${DISCOVERY_URL_PLACEHOLDER}|${DISCOVERY_URL}|g; s|__COGNITO_CLIENT_ID__|${CLIENT_ID}|g" "$AGENTCORE_JSON"
+rm -f "$AGENTCORE_JSON.bak"
 echo "  Injected Cognito: pool=$POOL_ID, client=$CLIENT_ID"
 
 # Generate aws-targets.json (account + region for this deployer)
@@ -64,21 +67,24 @@ if [ ! -d "agent/agentcore/cdk/node_modules" ]; then
   (cd agent/agentcore/cdk && npm install)
 fi
 
-# Deploy
+# Deploy (AgentCore CLI 1.3.0 or a later 1.x release)
+restore_placeholders() {
+  # Don't commit real values
+  sed -i.bak "s|${DISCOVERY_URL}|${DISCOVERY_URL_PLACEHOLDER}|g; s|${CLIENT_ID}|__COGNITO_CLIENT_ID__|g" "$PROJECT_DIR/$AGENTCORE_JSON"
+  rm -f "$PROJECT_DIR/$AGENTCORE_JSON.bak"
+}
+trap restore_placeholders EXIT
 cd agent
-agentcore deploy -y -v
-cd ..
-
-# Restore placeholders (don't commit real values)
-sed -i '' "s|${DISCOVERY_URL}|__COGNITO_DISCOVERY_URL__|g" "$AGENTCORE_JSON"
-sed -i '' "s|${CLIENT_ID}|__COGNITO_CLIENT_ID__|g" "$AGENTCORE_JSON"
+agentcore deploy --target default
 
 # Capture runtime URL into config.json
-ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-RUNTIME_ID=$(aws cloudformation describe-stacks \
-  --stack-name AgentCore-ClaimsAgent-default --region "$REGION" \
-  --query "Stacks[0].Outputs[?contains(OutputKey,'RuntimeId')].OutputValue" --output text)
-RUNTIME_ARN="arn:aws:bedrock-agentcore:${REGION}:${ACCOUNT_ID}:runtime/${RUNTIME_ID}"
+RUNTIME_ARN=$(agentcore status --target default --json | $PYTHON -c "
+import json, sys
+data = json.load(sys.stdin)
+print(next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'ClaimsAgent'))
+")
+cd ..
+RUNTIME_ID="${RUNTIME_ARN##*/}"
 RUNTIME_URL="https://bedrock-agentcore.${REGION}.amazonaws.com/runtimes/$($PYTHON -c "import urllib.parse; print(urllib.parse.quote('${RUNTIME_ARN}', safe=''))")/invocations"
 
 $PYTHON -c "

@@ -110,7 +110,7 @@ The frontend is a React SPA (Vite) that runs locally on the developer's machine.
 ## Prerequisites
 
 - AWS account with Bedrock model access (Claude Sonnet 4.6)
-- Node.js 20+ with `npm install -g @aws/agentcore@0.30.0`
+- Node.js 20.12+ with AgentCore CLI v1, version 1.3.0 or a later 1.x release: `npm install -g @aws/agentcore@^1.3.0`
 - Python 3.10+
 - AWS CLI configured with appropriate permissions
 - CDK bootstrapped: `npx cdk bootstrap aws://<ACCOUNT>/<REGION>`

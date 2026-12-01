@@ -1,6 +1,6 @@
 {
   "name": "ClaimsAgent",
-  "version": 1,
+  "version": 2,
   "managedBy": "CDK",
   "tags": {
     "agentcore:created-by": "agentcore-cli",
@@ -18,8 +18,10 @@
       "authorizerType": "CUSTOM_JWT",
       "authorizerConfiguration": {
         "customJwtAuthorizer": {
-          "discoveryUrl": "__COGNITO_DISCOVERY_URL__",
-          "allowedClients": ["__COGNITO_CLIENT_ID__"]
+          "discoveryUrl": "https://cognito-idp.REGION.amazonaws.com/COGNITO_USER_POOL_ID/.well-known/openid-configuration",
+          "allowedClients": [
+            "__COGNITO_CLIENT_ID__"
+          ]
         }
       }
     }
@@ -32,8 +34,5 @@
   "agentCoreGateways": [],
   "policyEngines": [],
   "configBundles": [],
-  "abTests": [],
-  "harnesses": [],
-  "datasets": [],
-  "payments": []
+  "harnesses": []
 }
