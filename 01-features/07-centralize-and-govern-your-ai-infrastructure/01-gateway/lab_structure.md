@@ -168,6 +168,11 @@ Tutorials use AgentCore CLI **1.3.0 or later 1.x**, installed globally with `npm
 
   `agentcore add runtime` enforces the runtime limit. CLI 1.3.0 checks gateway names against 100 characters, but the CDK rejects deployed gateway names over 48 at synth, so check gateway names yourself.
 
+### OTel and gateway URL
+
+- A Python runtime starts as `opentelemetry-instrument main.py` unless its `agentcore.json` entry sets `"instrumentation": {"enableOtel": false}`, and `add runtime` does not write that field. A runtime whose dependencies lack `aws-opentelemetry-distro` (the MCP servers in `app/`) then fails to start, and `agentcore build` does not catch it. Set the field right after `add runtime`, as in the template below.
+- `agentcore add gateway` without `--protocol-type` writes `"protocolType": "None"`, so `get-gateway` returns the bare gateway URL and the tutorials append `/mcp`. Do not combine `--protocol-type MCP` with that suffix: an MCP gateway URL already ends in `/mcp`.
+
 ### Credentials
 
 Register OAuth credential providers explicitly. Pass the client secret on stdin (`--client-secret -`), never as an argument; the CLI keeps it in the gitignored `agentcore/.env.local` and stores it in AgentCore Identity on deploy:
@@ -401,6 +406,18 @@ agentcore add runtime \
   --authorizer-type CUSTOM_JWT \
   --authorizer-configuration "$RUNTIME_AUTHORIZER"
 
+# Only when app/<runtime_name>/pyproject.toml does not include aws-opentelemetry-distro (true of the
+# MCP servers in app/): turn off the opentelemetry-instrument wrapper the CDK adds to the entrypoint by default.
+# CLI 1.3.0 has no flag for this, so set instrumentation.enableOtel in agentcore.json.
+python3 -c '
+import json, sys
+path = "agentcore/agentcore.json"
+spec = json.load(open(path))
+next(r for r in spec["runtimes"] if r["name"] == sys.argv[1])["instrumentation"] = {"enableOtel": False}
+with open(path, "w") as f:
+    json.dump(spec, f, indent=2)
+' <runtime_name>
+
 printf '%s' "$MCP_CLIENT_SECRET" | agentcore add credentials oauth \
   --name <runtime_name>-oauth \
   --discovery-url $DISCOVERY_URL \
@@ -418,7 +435,6 @@ export GATEWAY_AUTHORIZER=$(printf '{"customJwtAuthorizer":{"discoveryUrl":"%s",
 
 agentcore add gateway \
   --name agentcore-gateway \
-  --protocol-type MCP \
   --authorizer-type CUSTOM_JWT \
   --authorizer-configuration "$GATEWAY_AUTHORIZER" \
   --exception-level debug

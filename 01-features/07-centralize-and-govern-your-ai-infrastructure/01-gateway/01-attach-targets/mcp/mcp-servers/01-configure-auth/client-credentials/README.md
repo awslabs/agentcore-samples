@@ -72,9 +72,9 @@ export GATEWAY_CLIENT_SECRET=$(aws cognito-idp describe-user-pool-client \
 
 echo "Discovery URL:          $DISCOVERY_URL"
 echo "MCP Client ID:          $MCP_CLIENT_ID"
-echo "MCP Client Secret:      $MCP_CLIENT_SECRET"
+[ -n "$MCP_CLIENT_SECRET" ] && echo "MCP Client Secret:      retrieved" || echo "ERROR: MCP_CLIENT_SECRET is empty"
 echo "gateway Client ID:      $GATEWAY_CLIENT_ID"
-echo "gateway Client Secret:  $GATEWAY_CLIENT_SECRET"
+[ -n "$GATEWAY_CLIENT_SECRET" ] && echo "gateway Client Secret:  retrieved" || echo "ERROR: GATEWAY_CLIENT_SECRET is empty"
 echo "Token Endpoint:         $TOKEN_ENDPOINT"
 ```
 
@@ -96,6 +96,18 @@ agentcore add runtime \
   --protocol MCP \
   --authorizer-type CUSTOM_JWT \
   --authorizer-configuration "$RUNTIME_AUTHORIZER"
+
+# app/labmcp/pyproject.toml does not include aws-opentelemetry-distro, so turn off the
+# opentelemetry-instrument wrapper the CDK adds to the entrypoint by default.
+# CLI 1.3.0 has no flag for this, so set instrumentation.enableOtel in agentcore.json.
+python3 -c '
+import json, sys
+path = "agentcore/agentcore.json"
+spec = json.load(open(path))
+next(r for r in spec["runtimes"] if r["name"] == sys.argv[1])["instrumentation"] = {"enableOtel": False}
+with open(path, "w") as f:
+    json.dump(spec, f, indent=2)
+' labmcp
 ```
 
 Register the OAuth credential provider the gateway uses for outbound auth to this MCP server. The client secret is read from stdin, so it never appears on the command line; the CLI keeps it in the gitignored `agentcore/.env.local` and stores it in AgentCore Identity on deploy.
@@ -120,7 +132,6 @@ export GATEWAY_AUTHORIZER=$(printf '{"customJwtAuthorizer":{"discoveryUrl":"%s",
 
 agentcore add gateway \
   --name client-creds-gateway \
-  --protocol-type MCP \
   --authorizer-type CUSTOM_JWT \
   --authorizer-configuration "$GATEWAY_AUTHORIZER" \
   --exception-level debug

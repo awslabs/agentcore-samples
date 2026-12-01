@@ -92,7 +92,6 @@ From the [`gatewaylabproject/`](../../../gatewaylabproject/) directory, create a
 ```bash
 agentcore add gateway \
   --name lambda-iam-gateway \
-  --protocol-type MCP \
   --authorizer-type AWS_IAM \
   --exception-level debug
 

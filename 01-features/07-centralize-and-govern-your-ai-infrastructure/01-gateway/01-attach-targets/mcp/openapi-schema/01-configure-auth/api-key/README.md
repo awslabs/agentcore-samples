@@ -69,7 +69,6 @@ From the [`gatewaylabproject/`](../../../../../gatewaylabproject/) directory:
 ```bash
 agentcore add gateway \
   --name openapi-apikey-gateway \
-  --protocol-type MCP \
   --authorizer-type CUSTOM_JWT \
   --authorizer-configuration "{\"customJwtAuthorizer\":{\"discoveryUrl\":\"$DISCOVERY_URL\",\"allowedClients\":[\"$GATEWAY_CLIENT_ID\"]}}" \
   --exception-level debug

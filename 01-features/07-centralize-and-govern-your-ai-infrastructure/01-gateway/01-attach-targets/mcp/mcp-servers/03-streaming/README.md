@@ -129,6 +129,18 @@ agentcore add runtime \
   --protocol MCP \
   --authorizer-type CUSTOM_JWT \
   --authorizer-configuration "$RUNTIME_AUTHORIZER"
+
+# app/labstream/pyproject.toml does not include aws-opentelemetry-distro, so turn off the
+# opentelemetry-instrument wrapper the CDK adds to the entrypoint by default.
+# CLI 1.3.0 has no flag for this, so set instrumentation.enableOtel in agentcore.json.
+python3 -c '
+import json, sys
+path = "agentcore/agentcore.json"
+spec = json.load(open(path))
+next(r for r in spec["runtimes"] if r["name"] == sys.argv[1])["instrumentation"] = {"enableOtel": False}
+with open(path, "w") as f:
+    json.dump(spec, f, indent=2)
+' labstream
 ```
 
 ### Step 3: Create AgentCore gateway with Streaming Enabled (boto3)

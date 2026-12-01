@@ -5,6 +5,8 @@ script removes only this lab's own Context7 passthrough target. It deletes the
 shared gateway and its IAM role only when no targets remain on the gateway (that
 is, the GitHub lab has also been cleaned up). Tolerant of already-deleted
 resources.
+On any other error it keeps `.env` and exits nonzero, so you can fix the
+cause and re-run it.
 
 Usage:
     uv run python scripts/context7-passthrough/cleanup.py
@@ -39,50 +41,24 @@ def main():
     gateway_id = os.environ.get("GATEWAY_ID", "")
     region = boto3.Session().region_name
     admin = GatewayBoto3Client(region=region)
-    control = admin.client
+    failed = False
 
-    remaining_targets = None
     if gateway_id:
-        print(f"--- Deleting this lab's target '{TARGET_NAME}' ---")
+        # Deletes the shared gateway and its role only once no targets remain.
         try:
-            targets = control.list_gateway_targets(
-                gatewayIdentifier=gateway_id, maxResults=50
-            ).get("items", [])
-            for t in targets:
-                if t.get("name") == TARGET_NAME:
-                    control.delete_gateway_target(
-                        gatewayIdentifier=gateway_id, targetId=t["targetId"]
-                    )
-                    print(f"  Deleted target: {t['targetId']}")
-            # Recount after deletion to decide whether the gateway is now empty.
-            remaining_targets = control.list_gateway_targets(
-                gatewayIdentifier=gateway_id, maxResults=50
-            ).get("items", [])
-        except Exception as e:  # noqa: BLE001 - cleanup tolerates already-deleted
+            admin.delete_lab_target_from_shared_gateway(
+                gateway_id, GATEWAY_NAME, TARGET_NAME
+            )
+        except Exception as e:  # noqa: BLE001 - reported below, cleanup continues
             print(f"  Error: {e}")
-
-    # Only tear down the shared gateway when no targets are left (the GitHub MCP
-    # lab has also been cleaned up).
-    if gateway_id and remaining_targets == []:
-        print(f"--- Gateway '{GATEWAY_NAME}' has no targets left, deleting it ---")
-        try:
-            control.delete_gateway(gatewayIdentifier=gateway_id)
-            print(f"  Deleted gateway: {gateway_id}")
-        except Exception as e:  # noqa: BLE001
-            print(f"  Error: {e}")
-        print("--- Deleting gateway IAM role ---")
-        try:
-            admin.delete_gateway_role(GATEWAY_NAME)
-        except Exception as e:  # noqa: BLE001
-            print(f"  Error: {e}")
-    elif remaining_targets:
-        names = ", ".join(t.get("name", "?") for t in remaining_targets)
-        print(
-            f"--- Leaving shared gateway '{GATEWAY_NAME}' in place "
-            f"(targets still attached: {names}) ---"
-        )
+            failed = True
+    else:
+        print("--- GATEWAY_ID not set; no gateway target to delete ---")
 
     env_path = os.path.join(os.path.dirname(__file__), ".env")
+    if failed:
+        print(f"\nCleanup incomplete. Kept {env_path}; fix the error and re-run.")
+        sys.exit(1)
     if os.path.exists(env_path):
         os.remove(env_path)
         print(f"--- Removed {env_path} ---")

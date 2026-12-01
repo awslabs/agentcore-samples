@@ -270,7 +270,7 @@ uv run scripts/obo-token-exchange/token_callback_server.py \
 
 export BEARER_TOKEN="<Put Bearer Token>"
 
-echo "Bearer token: $BEARER_TOKEN"
+[ -n "$BEARER_TOKEN" ] && echo "Bearer token set" || echo "ERROR: BEARER_TOKEN is empty"
 ```
 
 Call the agent through the gateway with your **Entra ID user token** from Step 4. The gateway validates it, OBO exchanges it for a runtime scoped token, and forwards the request. HTTP targets use path based routing of the form `{GATEWAY_URL}/{targetName}/invocations`.

@@ -550,3 +550,119 @@ class GatewayBoto3Client:
         response = self.client.update_gateway_target(**kwargs)
         print(f"  Updated target: {name}")
         return response
+
+    def _list_all_targets(self, gateway_id: str) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        kwargs: dict[str, Any] = {"gatewayIdentifier": gateway_id, "maxResults": 50}
+        while True:
+            page = self.client.list_gateway_targets(**kwargs)
+            items.extend(page.get("items", []))
+            if not page.get("nextToken"):
+                return items
+            kwargs["nextToken"] = page["nextToken"]
+
+    def _wait_until_deleted(self, describe, label: str, timeout: int, poll: float):
+        """Poll describe() until it raises ResourceNotFoundException.
+
+        Raises RuntimeError if the resource leaves DELETING (the delete failed)
+        or is still there after timeout seconds.
+        """
+        not_found = self.client.exceptions.ResourceNotFoundException
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                resource = describe()
+            except not_found:
+                print(f"  {label} deleted")
+                return
+            status = resource.get("status")
+            if status != "DELETING":
+                reasons = "; ".join(resource.get("statusReasons", []))
+                raise RuntimeError(f"{label} deletion failed: {status} {reasons}")
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"{label} still DELETING after {timeout}s")
+            time.sleep(poll)
+
+    def delete_lab_target_from_shared_gateway(
+        self,
+        gateway_id: str,
+        gateway_name: str,
+        target_name: str,
+        *,
+        timeout: int = 300,
+        poll: float = 5,
+    ) -> None:
+        """Delete one lab's target from a gateway that several labs share.
+
+        Waits for the target to be gone, then deletes the gateway (and waits for
+        that) only when no targets remain, and deletes the gateway's IAM role
+        only after the gateway is confirmed deleted. A gateway that is already
+        gone counts as deleted, so a rerun after a failed role deletion finishes
+        the job. Any other error propagates: the caller should keep its .env and
+        exit nonzero so the cleanup can be retried.
+        """
+        not_found = self.client.exceptions.ResourceNotFoundException
+        print(f"--- Deleting this lab's target '{target_name}' ---")
+        try:
+            targets = self._list_all_targets(gateway_id)
+        except not_found:
+            print(f"  Gateway {gateway_id} not found (already deleted)")
+            targets = None
+            # The role is named after the gateway, so leave it if another lab
+            # has since created a new gateway with the same name.
+            kwargs: dict[str, Any] = {"maxResults": 50}
+            while True:
+                page = self.client.list_gateways(**kwargs)
+                if any(g.get("name") == gateway_name for g in page.get("items", [])):
+                    print(
+                        f"--- A newer gateway named '{gateway_name}' exists; "
+                        "leaving its IAM role in place ---"
+                    )
+                    return
+                if not page.get("nextToken"):
+                    break
+                kwargs["nextToken"] = page["nextToken"]
+
+        if targets is not None:
+            for t in targets:
+                if t.get("name") != target_name:
+                    continue
+                target_id = t["targetId"]
+                try:
+                    self.client.delete_gateway_target(
+                        gatewayIdentifier=gateway_id, targetId=target_id
+                    )
+                except not_found:
+                    pass
+                self._wait_until_deleted(
+                    lambda target_id=target_id: self.client.get_gateway_target(
+                        gatewayIdentifier=gateway_id, targetId=target_id
+                    ),
+                    f"Target {target_id}",
+                    timeout,
+                    poll,
+                )
+
+            remaining = self._list_all_targets(gateway_id)
+            if remaining:
+                names = ", ".join(t.get("name", "?") for t in remaining)
+                print(
+                    f"--- Leaving shared gateway '{gateway_name}' in place "
+                    f"(targets still attached: {names}) ---"
+                )
+                return
+
+            print(f"--- Gateway '{gateway_name}' has no targets left, deleting it ---")
+            try:
+                self.client.delete_gateway(gatewayIdentifier=gateway_id)
+            except not_found:
+                pass
+            self._wait_until_deleted(
+                lambda: self.client.get_gateway(gatewayIdentifier=gateway_id),
+                f"Gateway {gateway_id}",
+                timeout,
+                poll,
+            )
+
+        print("--- Deleting gateway IAM role ---")
+        self.delete_gateway_role(gateway_name)

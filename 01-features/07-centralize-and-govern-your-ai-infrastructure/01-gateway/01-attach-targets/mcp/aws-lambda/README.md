@@ -103,7 +103,6 @@ All tutorials share a single AgentCore CLI project at [`gatewaylabproject/`](../
 ```bash
 agentcore add gateway \
   --name lambda-oauth-gateway \
-  --protocol-type MCP \
   --authorizer-type CUSTOM_JWT \
   --authorizer-configuration "{\"customJwtAuthorizer\":{\"discoveryUrl\":\"$DISCOVERY_URL\",\"allowedClients\":[\"$GATEWAY_CLIENT_ID\"]}}" \
   --exception-level debug

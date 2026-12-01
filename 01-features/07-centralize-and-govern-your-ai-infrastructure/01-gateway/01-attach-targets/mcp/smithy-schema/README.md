@@ -73,7 +73,7 @@ export GATEWAY_CLIENT_SECRET=$(aws cognito-idp describe-user-pool-client \
 
 echo "Discovery URL:          $DISCOVERY_URL"
 echo "gateway Client ID:      $GATEWAY_CLIENT_ID"
-echo "gateway Client Secret:  $GATEWAY_CLIENT_SECRET"
+[ -n "$GATEWAY_CLIENT_SECRET" ] && echo "gateway Client Secret:  retrieved" || echo "ERROR: GATEWAY_CLIENT_SECRET is empty"
 echo "Token Endpoint:         $TOKEN_ENDPOINT"
 ```
 
@@ -84,7 +84,6 @@ Create the gateway with inbound JWT auth.
 ```bash
 agentcore add gateway \
   --name agentcore-gateway \
-  --protocol-type MCP \
   --authorizer-type CUSTOM_JWT \
   --authorizer-configuration "{\"customJwtAuthorizer\":{\"discoveryUrl\":\"$DISCOVERY_URL\",\"allowedClients\":[\"$GATEWAY_CLIENT_ID\"]}}" \
   --exception-level debug

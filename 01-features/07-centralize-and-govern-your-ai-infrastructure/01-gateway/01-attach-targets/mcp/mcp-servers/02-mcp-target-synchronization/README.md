@@ -105,6 +105,18 @@ agentcore add runtime \
   --protocol MCP \
   --authorizer-type CUSTOM_JWT \
   --authorizer-configuration "$RUNTIME_AUTHORIZER"
+
+# app/labsync/pyproject.toml does not include aws-opentelemetry-distro, so turn off the
+# opentelemetry-instrument wrapper the CDK adds to the entrypoint by default.
+# CLI 1.3.0 has no flag for this, so set instrumentation.enableOtel in agentcore.json.
+python3 -c '
+import json, sys
+path = "agentcore/agentcore.json"
+spec = json.load(open(path))
+next(r for r in spec["runtimes"] if r["name"] == sys.argv[1])["instrumentation"] = {"enableOtel": False}
+with open(path, "w") as f:
+    json.dump(spec, f, indent=2)
+' labsync
 ```
 
 Register the OAuth credential provider the gateway uses for outbound auth to this MCP server. The client secret is read from stdin, so it never appears on the command line; the CLI keeps it in the gitignored `agentcore/.env.local` and stores it in AgentCore Identity on deploy.
@@ -120,7 +132,7 @@ printf '%s' "$MCP_CLIENT_SECRET" | agentcore add credentials oauth \
 ### Step 3: Create AgentCore gateway (AgentCore CLI)
 
 > [!IMPORTANT]
-> This tutorial uses `searchType=NONE` (no semantic search) because `listingMode='DYNAMIC'` targets (Step 7) are not supported on gateways with semantic search enabled.
+> This tutorial creates the gateway without semantic search (`agentcore add gateway` leaves it off unless you pass `--enable-semantic-search`) because `listingMode='DYNAMIC'` targets (Step 7) are not supported on gateways with semantic search enabled.
 
 The gateway accepts tokens issued to the gateway client. The demo script fetches these tokens from Cognito itself, so the gateway client secret is not stored in the project.
 
@@ -130,7 +142,6 @@ export GATEWAY_AUTHORIZER=$(printf '{"customJwtAuthorizer":{"discoveryUrl":"%s",
 
 agentcore add gateway \
   --name sync-gateway \
-  --protocol-type MCP \
   --authorizer-type CUSTOM_JWT \
   --authorizer-configuration "$GATEWAY_AUTHORIZER" \
   --exception-level debug

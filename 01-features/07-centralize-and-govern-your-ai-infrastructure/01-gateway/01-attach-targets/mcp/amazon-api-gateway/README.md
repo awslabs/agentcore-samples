@@ -107,7 +107,7 @@ export API_KEY_VALUE=$(aws apigateway get-api-key \
   --query 'value' --output text)
 
 echo "API ID:        $API_ID"
-echo "API Key Value: $API_KEY_VALUE"
+[ -n "$API_KEY_VALUE" ] && echo "API key value: retrieved" || echo "ERROR: API_KEY_VALUE is empty"
 ```
 
 Wait 10-15 seconds for API gateway changes to propagate across availability zones.
@@ -122,7 +122,6 @@ export GATEWAY_AUTHORIZER=$(printf '{"customJwtAuthorizer":{"discoveryUrl":"%s",
 
 agentcore add gateway \
   --name apigw-gateway \
-  --protocol-type MCP \
   --authorizer-type CUSTOM_JWT \
   --authorizer-configuration "$GATEWAY_AUTHORIZER" \
   --exception-level debug
