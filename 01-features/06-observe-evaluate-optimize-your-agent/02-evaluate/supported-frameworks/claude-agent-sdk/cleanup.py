@@ -2,7 +2,7 @@
 Cleanup all AWS resources created by the Claude Agent SDK evaluation sample.
 
 Deletes:
-  - AgentCore Runtime
+  - AgentCore Runtime (the AgentCore CLI project's stack, when deploy.py created one)
   - Custom evaluators
   - Online evaluation config
   - IAM role (AgentCoreOnlineEvaluationRole)
@@ -16,6 +16,8 @@ Safe to run multiple times (idempotent).
 
 import argparse
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -37,6 +39,7 @@ if _config_path.exists():
 
 REGION = args.region or _cfg.get("region", "us-east-1")
 AGENT_ID = _cfg.get("agent_id", "")
+PROJECT_DIR = _SCRIPT_DIR / _cfg["project_dir"] if _cfg.get("project_dir") else None
 CW_LOG_GROUP = _cfg.get("cw_log_group", "")
 
 print("=" * 60)
@@ -93,7 +96,20 @@ else:
 
 # 3. Delete AgentCore Runtime
 print("\n[3/5] Deleting AgentCore Runtime ...")
-if AGENT_ID:
+if PROJECT_DIR and (PROJECT_DIR / "agentcore" / "agentcore.json").exists():
+    # deploy.py deployed the Runtime with the AgentCore CLI: empty the project, then deploy
+    # the empty project, which deletes its CloudFormation stack (Runtime and IAM role).
+    if shutil.which("agentcore") is None:
+        print("  ✗ agentcore not found. Run: npm install -g @aws/agentcore@^1.3.0")
+    else:
+        for cli_args in (["remove", "all", "--yes"], ["deploy", "--yes", "--region", REGION]):
+            result = subprocess.run(["agentcore", *cli_args], cwd=str(PROJECT_DIR), check=False)
+            if result.returncode != 0:
+                print(f"  ✗ agentcore {' '.join(cli_args[:2])} failed in {PROJECT_DIR}")
+                break
+        else:
+            print(f"  ✓ Stack for project {PROJECT_DIR.name}")
+elif AGENT_ID:
     _safe(
         lambda: cp_client.delete_agent_runtime(agentRuntimeId=AGENT_ID),
         f"Runtime {AGENT_ID}",

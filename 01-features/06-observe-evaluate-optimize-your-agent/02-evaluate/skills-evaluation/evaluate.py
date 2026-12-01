@@ -46,7 +46,7 @@ _EVALUATOR_IDS = (
 # (the `strands-agents-evals` distribution, imported as `strands_evals`). It is
 # NOT an AgentCore `Builtin.*` evaluator, so it runs client-side here — never
 # through the AgentCore evaluate API, the service-side batch job, or the
-# `agentcore run eval` CLI. Unlike the two LLM built-ins, it scores every
+# `agentcore eval ondemand evaluate` CLI. Unlike the two LLM built-ins, it scores every
 # session, including the no-skill control, with a deterministic yes/no.
 _STRANDS_SKILL_INVOKED_ID = "Strands.SkillInvoked"
 

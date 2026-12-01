@@ -154,51 +154,54 @@ python inner_loop_eval.py --validate-extraction
 
 ## AgentCore CLI
 
-The steps above use the Python SDK. You can also run the two `Builtin.*` skill evaluators from the AgentCore CLI, mirroring the CLI workflow in the [parent evaluation sample](../README.md#agentcore-cli). (`Strands.SkillInvoked` is client-side only and has no CLI equivalent.) Install it:
+The steps above use the Python SDK. You can also run the two `Builtin.*` skill evaluators from the AgentCore CLI, mirroring the CLI workflow in the [parent evaluation sample](../README.md#agentcore-cli). (`Strands.SkillInvoked` is client-side only and has no CLI equivalent.) These commands target **AgentCore CLI v1, version 1.3.0 or a later 1.x release**. Install it:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ```
 
-> **Target the skill-enabled runtime.** Run these commands against the separate skill-enabled runtime deployed in [step 2](#2-deploy-a-separate-skill-enabled-hr-assistant) — its name and ARN are in this folder's `agent_config.json` (`agent_id` / `agent_arn`), not the default `../utils/agent_config.json`. Substitute that runtime name for `<skill-runtime>` below.
+> **Target the skill-enabled runtime.** Run these commands against the separate skill-enabled runtime deployed in [step 2](#2-deploy-a-separate-skill-enabled-hr-assistant) — its ID and ARN are in this folder's `agent_config.json` (`agent_id` / `agent_arn`), not the default `../utils/agent_config.json`. The commands take the Runtime ID, the last part of the ARN:
+>
+> ```bash
+> export SKILL_RUNTIME_ID=$(python3 -c "import json; print(json.load(open('agent_config.json'))['agent_arn'].rsplit('/', 1)[-1])")
+> ```
 
 ### On-demand evaluation — single session
 
 ```bash
-agentcore run eval \
-  --runtime <skill-runtime> \
-  --evaluator Builtin.SkillSelectionAccuracy Builtin.SkillInstructionFollowing \
-  --session-id <session-id>
+agentcore eval ondemand evaluate \
+  --agent "$SKILL_RUNTIME_ID" \
+  --evaluators Builtin.SkillSelectionAccuracy Builtin.SkillInstructionFollowing \
+  --session-ids <session-id>
 ```
 
 ### Batch evaluation — aggregate scores across sessions
 
 ```bash
-agentcore run batch-evaluation \
-  --runtime <skill-runtime> \
-  --evaluator Builtin.SkillSelectionAccuracy Builtin.SkillInstructionFollowing
+agentcore eval batch-evaluation evaluate \
+  --name hr_skills_batch_eval \
+  --agent "$SKILL_RUNTIME_ID" \
+  --evaluators Builtin.SkillSelectionAccuracy Builtin.SkillInstructionFollowing
+agentcore eval batch-evaluation get --id <batch-evaluation-id>
 ```
 
 ### Enable online evaluation (automatic sampling in production)
 
+The skill-enabled runtime is deployed by `deploy.py`, not by an AgentCore CLI project, so create the configuration directly:
+
 ```bash
-agentcore add online-eval \
+agentcore eval online-eval create \
   --name HRSkillsProductionEval \
-  --runtime <skill-runtime> \
-  --evaluator Builtin.SkillSelectionAccuracy Builtin.SkillInstructionFollowing \
-  --sampling-rate 100 \
-  --enable-on-create
+  --agent "$SKILL_RUNTIME_ID" \
+  --evaluators Builtin.SkillSelectionAccuracy Builtin.SkillInstructionFollowing \
+  --sampling-rate 100
 ```
 
-Then deploy to provision the online evaluation configuration:
-
-```bash
-agentcore deploy
-```
+Delete it when you're done with `agentcore eval online-eval delete --id <online-eval-config-id>`.
 
 > **Note:** Both skill evaluators score at the tool-call level, so a session with no skill invocation (like the no-skill pay-stub control) returns zero results and is scored as an expected skip.
 

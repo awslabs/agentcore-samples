@@ -1,108 +1,159 @@
 """
-Deploy the Google ADK HR Assistant to AgentCore Runtime.
+Deploy the Google ADK HR Assistant to AgentCore Runtime with the AgentCore CLI v1.
 
-Creates:
-  - AgentCore Runtime (container-based)
-  - Enables observability (CloudWatch spans for evaluation)
+Creates (in ./<name>/, an AgentCore CLI project):
+  - an AgentCore Runtime named HRAssistant (CodeZip, Python), deployed by `agentcore deploy`
+    with OpenTelemetry instrumentation on (spans for evaluation)
 
 Outputs:
   - agent_config.json (agent_id, agent_arn, cw_log_group, region)
 
 Usage:
-    python deploy.py [--region REGION] [--name NAME]
+    python deploy.py [--region REGION] [--name PROJECT_NAME]
 
 Prerequisites:
     - AWS credentials configured (aws configure)
+    - AgentCore CLI 1.3.0 or a later 1.x release (npm install -g @aws/agentcore@^1.3.0)
+    - uv (the CLI packages the Python dependencies with uv)
     - Bedrock model access enabled for: us.anthropic.claude-sonnet-4-5-20250929-v1:0
-      (or set GOOGLE_API_KEY for native Gemini)
+      (the agent calls it through LiteLLM; no external API key needed)
 """
 
 import argparse
 import json
+import re
+import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
-
-import boto3
 
 _SCRIPT_DIR = Path(__file__).parent
 _CONFIG_PATH = _SCRIPT_DIR / "agent_config.json"
+_SHARED_DIR = _SCRIPT_DIR.parent / "shared"
+
+RUNTIME_NAME = "HRAssistant"
+FRAMEWORK = "google-adk"
+# Runtime dependencies (requirements.txt also lists the local evaluation tooling).
+DEPENDENCIES = [
+    "google-adk>=1.0.0",
+    "litellm>=1.40.0",
+    "openinference-instrumentation-google-adk>=0.1.13",
+    "bedrock-agentcore>=0.1.0",
+    "boto3>=1.34.0",
+    "aws-opentelemetry-distro~=0.21.0",
+]
+# Extra Runtime environment variables (none needed: LiteLLM routes to Bedrock).
+ENVIRONMENT = {}
 
 parser = argparse.ArgumentParser(description="Deploy Google ADK HR Assistant to AgentCore")
 parser.add_argument("--region", default="us-east-1", help="AWS region")
-parser.add_argument("--name", default="hr-assistant-google-adk", help="Agent runtime name")
+parser.add_argument(
+    "--name",
+    default="HRGoogleAdk",
+    help="AgentCore CLI project name (a letter, then letters or digits; max 23)",
+)
 args = parser.parse_args()
 
 REGION = args.region
-AGENT_NAME = args.name
+PROJECT_NAME = args.name
+if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,22}", PROJECT_NAME):
+    sys.exit("ERROR: --name must start with a letter and contain only letters and digits (max 23)")
+PROJECT_DIR = _SCRIPT_DIR / PROJECT_NAME
+SPEC_PATH = PROJECT_DIR / "agentcore" / "agentcore.json"
+CODE_DIR = PROJECT_DIR / "app" / RUNTIME_NAME
+
+
+def agentcore(*cli_args: str, cwd: Path, capture: bool = False) -> str:
+    """Run the AgentCore CLI with an argument list (no shell)."""
+    if shutil.which("agentcore") is None:
+        sys.exit("ERROR: agentcore not found. Run: npm install -g @aws/agentcore@^1.3.0")
+    result = subprocess.run(
+        ["agentcore", *cli_args],
+        cwd=str(cwd),
+        capture_output=capture,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        command = " ".join(arg for arg in cli_args[:2] if not arg.startswith("-"))
+        detail = f":\n{result.stderr}" if capture else ""
+        sys.exit(f"ERROR: agentcore {command} failed{detail}")
+    return result.stdout if capture else ""
+
+
+def write_pyproject() -> None:
+    deps = "\n".join(f'    "{dep}",' for dep in DEPENDENCIES)
+    (CODE_DIR / "pyproject.toml").write_text(
+        f"""[project]
+name = "hr-assistant-{FRAMEWORK}"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+{deps}
+]
+
+[tool.agentcore]
+entrypoint = "main.py"
+"""
+    )
+
 
 print("=" * 60)
 print("Deploying Google ADK HR Assistant to AgentCore")
 print("=" * 60)
-print(f"  Region: {REGION}")
-print(f"  Name  : {AGENT_NAME}")
+print(f"  Region : {REGION}")
+print(f"  Project: {PROJECT_DIR}")
 
-# --- Step 1: Deploy via AgentCore CLI ---
-print("\n[1/3] Building and deploying container image ...")
+# --- Step 1: Create the AgentCore CLI project and Runtime ---
+print("\n[1/3] Preparing the AgentCore CLI project ...")
+if not SPEC_PATH.exists():
+    agentcore("create", "--name", PROJECT_NAME, "--skip-git", cwd=_SCRIPT_DIR)
+spec = json.loads(SPEC_PATH.read_text())
+if not any(rt.get("name") == RUNTIME_NAME for rt in spec.get("runtimes", [])):
+    add_runtime = ["add", "runtime", "--name", RUNTIME_NAME, "--language", "python"]
+    if ENVIRONMENT:
+        add_runtime += ["--environment-variables", json.dumps(ENVIRONMENT)]
+    agentcore(*add_runtime, cwd=PROJECT_DIR)
 
-result = subprocess.run(
-    ["agentcore", "deploy", "--name", AGENT_NAME, "--region", REGION],
-    cwd=str(_SCRIPT_DIR),
-    capture_output=True,
-    text=True,
-)
+# Copy the agent code; it imports shared.mock_data from its own directory.
+CODE_DIR.mkdir(parents=True, exist_ok=True)
+shutil.copyfile(_SCRIPT_DIR / "agent.py", CODE_DIR / "main.py")
+shutil.copytree(_SHARED_DIR, CODE_DIR / "shared", dirs_exist_ok=True)
+write_pyproject()
 
-if result.returncode != 0:
-    print(f"  ERROR: agentcore deploy failed:\n{result.stderr}")
-    sys.exit(1)
-
+# --- Step 2: Deploy ---
+print("\n[2/3] Deploying with `agentcore deploy` ...")
+agentcore("deploy", "--region", REGION, cwd=PROJECT_DIR)
 print("  Deploy successful.")
 
-# --- Step 2: Get runtime details ---
-print("\n[2/3] Retrieving runtime details ...")
-
-cp_client = boto3.client("bedrock-agentcore-control", region_name=REGION)
-
-runtimes = cp_client.list_agent_runtimes()
-agent_runtime = None
-for rt in runtimes.get("agentRuntimeSummaries", []):
-    if AGENT_NAME in rt.get("agentRuntimeName", ""):
-        agent_runtime = rt
-        break
-
-if not agent_runtime:
-    print(f"  ERROR: Runtime '{AGENT_NAME}' not found after deploy.")
-    sys.exit(1)
-
-AGENT_ID = agent_runtime["agentRuntimeId"]
-AGENT_ARN = agent_runtime["agentRuntimeArn"]
+# --- Step 3: Read the deployed Runtime ---
+print("\n[3/3] Retrieving runtime details ...")
+status = json.loads(agentcore("status", "--json", "--region", REGION, cwd=PROJECT_DIR, capture=True))
+AGENT_ARN = next(
+    (
+        r["arn"]
+        for r in status["resources"]
+        if r["resourceType"] == "runtime" and r["name"] == RUNTIME_NAME and "arn" in r
+    ),
+    None,
+)
+if not AGENT_ARN:
+    sys.exit(f"ERROR: Runtime '{RUNTIME_NAME}' not found in `agentcore status` after deploy.")
+AGENT_ID = AGENT_ARN.rsplit("/", 1)[-1]
 print(f"  Agent ID : {AGENT_ID}")
 print(f"  Agent ARN: {AGENT_ARN}")
 
-# --- Step 3: Enable observability ---
-print("\n[3/3] Enabling observability (CloudWatch spans) ...")
-
-try:
-    cp_client.update_agent_runtime(
-        agentRuntimeId=AGENT_ID,
-        observabilityConfiguration={"enabled": True},
-    )
-    print("  Observability enabled.")
-except Exception as e:
-    print(f"  Warning: Could not enable observability: {e}")
-    print("  (May already be enabled or require manual configuration)")
-
-CW_LOG_GROUP = f"/aws/bedrock-agentcore/runtime/{AGENT_ID}"
+CW_LOG_GROUP = f"/aws/bedrock-agentcore/runtimes/{AGENT_ID}-DEFAULT"
 
 # --- Save config ---
 config = {
     "agent_id": AGENT_ID,
     "agent_arn": AGENT_ARN,
-    "agent_name": AGENT_NAME,
+    "agent_name": RUNTIME_NAME,
+    "project_dir": PROJECT_NAME,
     "cw_log_group": CW_LOG_GROUP,
     "region": REGION,
-    "framework": "google-adk",
+    "framework": FRAMEWORK,
 }
 
 _CONFIG_PATH.write_text(json.dumps(config, indent=2))

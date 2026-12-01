@@ -41,69 +41,80 @@ Both decision-model backends share the same Lambda architecture: a single functi
 
 ## Setup with AgentCore CLI
 
-The fastest way to bootstrap and deploy the agent is with the [AgentCore CLI](https://github.com/aws/agentcore-cli) (`0.30.0`).
+The fastest way to bootstrap and deploy the agent is with the [AgentCore CLI](https://github.com/aws/agentcore-cli) v1, version 1.3.0 or a later 1.x release.
 
 ### Install the CLI
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
-agentcore --version   # should print 0.30.0
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ```
 
 ### Create and deploy the agent
 
+Run these from this directory (`custom-code-based-evaluation/`):
+
 ```bash
-# Scaffold a new AgentCore project
-agentcore create --name HRAssistant --framework Strands --model-provider Bedrock --defaults
+# Scaffold a project from the Strands template; its Runtime is named "agent" (code in app/agent/)
+agentcore create --name HRAssistant --template agent-python-strands
+cd HRAssistant
 
-# Copy the HR assistant implementation
-cp ../utils/hr_assistant_agent.py app/HRAssistant/main.py
+# The HR assistant doesn't use AgentCore Memory, so drop the template's memory
+agentcore remove memory --name agentMemory
 
-# Test locally
+# Replace the template's agent code with the HR assistant implementation
+cp ../../utils/hr_assistant_agent.py app/agent/main.py
+
+# Test locally (in another terminal: agentcore invoke --runtime agent --local --payload '{"prompt": "What is my PTO balance? Employee ID: EMP-001"}')
 agentcore dev
 
-# Deploy to AWS (builds container, pushes to ECR, creates AgentCore runtime)
+# Deploy to AWS (packages the code, creates the AgentCore Runtime and its IAM role)
 agentcore deploy
+
+# The Runtime ID is the last part of its ARN
+export RUNTIME_ID=$(agentcore status --json | python3 -c "
+import sys, json
+data = json.load(sys.stdin)
+print(next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'agent').rsplit('/', 1)[-1])
+")
 ```
+
+> **Don't commit deployed state.** `agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json`, which records your stack and credential ARNs (including your AWS account ID). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
 
 ### Register a code-based evaluator via CLI
 
-`agentcore add evaluator` registers the evaluator in your project's `agentcore.json`. The evaluator
-is created in AWS when you run `agentcore deploy`.
+`agentcore add evaluator code-based` registers the evaluator in your project's `agentcore.json`. The evaluator
+is created in AWS when you run `agentcore deploy`. With `--lambda-arn`, the CLI doesn't accept
+`--timeout-seconds`; set the timeout on the Lambda function itself.
 
 ```bash
 # Register a TRACE-level code-based evaluator
-agentcore add evaluator \
+agentcore add evaluator code-based \
   --name HRResponseLength \
   --level TRACE \
-  --type code-based \
-  --lambda-arn arn:aws:lambda:<region>:<account-id>:function:hr-response-length \
-  --timeout 30
+  --lambda-arn arn:aws:lambda:<region>:<account-id>:function:hr-response-length
 
 # Register a SESSION-level code-based evaluator
-agentcore add evaluator \
+agentcore add evaluator code-based \
   --name HRFactChecker \
   --level SESSION \
-  --type code-based \
-  --lambda-arn arn:aws:lambda:<region>:<account-id>:function:hr-fact-checker \
-  --timeout 60
+  --lambda-arn arn:aws:lambda:<region>:<account-id>:function:hr-fact-checker
 ```
 
 ### Run on-demand evaluation via CLI
 
+`--evaluators` takes evaluator IDs. A custom evaluator's ID is the last part of its `arn` in `agentcore status --json` (after `agentcore deploy`).
+
 ```bash
-# Mix code-based (--evaluator-arn) with builtin (--evaluator) in one command
-agentcore run eval \
-  --runtime-arn <agent-runtime-arn> \
-  --evaluator-arn <hr-response-length-evaluator-arn> \
-  --evaluator-arn <hr-fact-checker-evaluator-arn> \
-  --evaluator Builtin.Correctness \
-  --evaluator Builtin.Helpfulness \
-  --session-id <session-id> \
+# Mix code-based and built-in evaluators in one command
+agentcore eval ondemand evaluate \
+  --agent "$RUNTIME_ID" \
+  --evaluators <hr-response-length-evaluator-id> <hr-fact-checker-evaluator-id> \
+               Builtin.Correctness Builtin.Helpfulness \
+  --session-ids <session-id> \
   --region <aws-region>
 ```
 
@@ -113,11 +124,10 @@ agentcore run eval \
 # sampling-rate is a percentage (0.01–100)
 agentcore add online-eval \
   --name hr_online_eval \
-  --runtime HRAssistant \
-  --evaluator HRResponseLength \
-  --evaluator HRFactChecker \
-  --sampling-rate 100 \
-  --enable-on-create
+  --agent agent \
+  --evaluators HRResponseLength HRFactChecker \
+  --sampling-rate 100
+agentcore deploy
 ```
 
 ---
@@ -498,10 +508,9 @@ re-create online eval config
 # sampling-rate is a percentage (0.01–100); 50 = evaluate 50% of sessions
 agentcore add online-eval \
   --name my_online_eval \
-  --runtime MyAgent \
-  --evaluator MyCodeEvaluator \
-  --sampling-rate 50 \
-  --enable-on-create
+  --agent MyAgent \
+  --evaluators MyCodeEvaluator \
+  --sampling-rate 50
 ```
 
 ---
@@ -669,12 +678,10 @@ AgentCore Evaluations DP
 
 ```bash
 # Register a Jev-backed evaluator via CLI
-agentcore add evaluator \
+agentcore add evaluator code-based \
   --name JevGroundedness \
   --level TRACE \
-  --type code-based \
-  --lambda-arn arn:aws:lambda:<region>:<account>:function:jev-evaluator \
-  --timeout 90
+  --lambda-arn arn:aws:lambda:<region>:<account>:function:jev-evaluator
 ```
 
 ---
@@ -798,12 +805,10 @@ These are the same logical checks as the Jev evaluators, adapted to text-state i
 #### AgentCore CLI
 
 ```bash
-agentcore add evaluator \
+agentcore add evaluator code-based \
   --name DeciderGroundedness \
   --level TRACE \
-  --type code-based \
-  --lambda-arn arn:aws:lambda:<region>:<account>:function:strands-decider-evaluator \
-  --timeout 90
+  --lambda-arn arn:aws:lambda:<region>:<account>:function:strands-decider-evaluator
 ```
 
 ---
