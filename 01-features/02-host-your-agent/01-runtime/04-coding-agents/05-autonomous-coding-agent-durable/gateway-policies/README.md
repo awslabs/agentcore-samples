@@ -22,9 +22,40 @@ The gateway and policy engine are provisioned via the `cdk/stacks/gateway_policy
 ### Using AgentCore CLI
 
 Requires AgentCore CLI 1.3.0 or later (`npm install -g @aws/agentcore@^1.3.0`). Run these from a
-CLI project that declares a Gateway named `cagent-sandbox-gateway`. Policy Engine and Policy names
-start with a letter and use only letters, digits, and underscores. The deployed name
-`<project>_<target>_<name>` must fit in 48 characters, so keep the names short.
+CLI project that declares a Gateway named `cagent-sandbox-gateway` with a Target named `sandbox`.
+
+The statements name actions as `<target>___<tool>`, and the service validates each policy against
+the schema built from the Gateway's tool manifest. A Gateway without that Target builds locally and
+then fails policy validation at deploy. `gateway.cedar` names four tools, all on the `sandbox`
+Target, and reads these input fields from them:
+
+| Action | Tool input fields the statements read |
+|--------|---------------------------------------|
+| `sandbox___run_command` (one permit, three forbids) | `cmd`, `timeout` |
+| `sandbox___get_details` | none |
+| `sandbox___write_file` | `path` |
+| `sandbox___read_file` | `path` |
+
+This sample does not deploy a server you can use as that Target. The sandbox Runtime is an HTTP
+Runtime that dispatches on an `action` field, and the four tools are in-process MCP tools inside the
+coding agent (`coding-agent/app.py`) that call the sandbox Runtime directly. `cdk/stacks/gateway_policy_stack.py`
+creates the Gateway and engine with no Target, and `cdk/app.py` does not deploy it. So you supply an
+MCP server that exposes `run_command` (`cmd`, `cwd`, `timeout`), `get_details`, `write_file` (`path`,
+`content`) and `read_file` (`path`), for example by wrapping the sandbox Runtime, and add it as the
+Target:
+
+```bash
+agentcore add gateway-target --gateway cagent-sandbox-gateway --name sandbox \
+  --endpoint https://<your-mcp-server>/mcp
+```
+
+`--endpoint` adds an `mcpServer` Target; use `--outbound-auth oauth` or `api-key` with
+`--credential-name` if the server requires credentials. If you name the Target something other than
+`sandbox`, pass that name as the last argument to `split_cedar.py` in step 3: it rewrites the
+`sandbox___` prefix in every per-statement file.
+
+Policy Engine and Policy names start with a letter and use only letters, digits, and underscores.
+The deployed name `<project>_<target>_<name>` must fit in 48 characters, so keep the names short.
 
 A policy that names a specific action must also name a specific Gateway ARN: the service rejects a
 bare `resource`. Each `agentcore add policy` also stores its file as one policy, and
@@ -49,7 +80,8 @@ echo "$GATEWAY_ARN"
 ```
 
 **Step 3.** Save this helper as `split_cedar.py`. It splits a Cedar file into one file per statement and
-constrains each bare `resource` to the Gateway ARN, which it takes as an argument and checks:
+constrains each bare `resource` to the Gateway ARN, which it takes as an argument and checks. An
+optional last argument replaces the `<target>___` prefix of each action with another Target name:
 
 ```bash
 cat > split_cedar.py <<'EOF'
@@ -58,6 +90,9 @@ import re
 import sys
 
 src, arn, out, prefix = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3]), sys.argv[4]
+target = sys.argv[5] if len(sys.argv) > 5 else None
+if target is not None and not re.fullmatch(r"[A-Za-z0-9]+(-[A-Za-z0-9]+)*", target):
+    sys.exit(f"not a Gateway Target name: {target!r}")
 if not re.fullmatch(
     r"arn:aws[a-z-]*:bedrock-agentcore:[a-z0-9-]+:\d{12}:gateway/[A-Za-z0-9_-]+", arn
 ):
@@ -104,6 +139,10 @@ for n, stmt in enumerate(statements, 1):
     )
     if count == 0 and resource not in stmt:
         sys.exit(f"statement {n}: no bare `resource` to constrain:\n{stmt}")
+    if target is not None:
+        stmt = re.sub(
+            r'(Action::")[A-Za-z0-9-]+___', lambda m: m[1] + target + "___", stmt
+        )
     effect = stmt.split("(", 1)[0].strip()
     action = re.search(r'Action::"[^"]*___([A-Za-z0-9_]+)"', stmt)
     name = f"{prefix}{n}_{effect}" + (f"_{action[1]}" if action else "")
@@ -113,7 +152,8 @@ EOF
 ```
 
 Split `gateway.cedar`, add each statement as its own policy (`sbx1_permit_run_command`,
-`sbx2_permit_get_details`, ...), and deploy:
+`sbx2_permit_get_details`, ...), and deploy. For a Target not named `sandbox`, append its name to
+the `split_cedar.py` line:
 
 ```bash
 python3 split_cedar.py <path-to-this-sample>/gateway-policies/gateway.cedar "$GATEWAY_ARN" gateway-policies sbx

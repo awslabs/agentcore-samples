@@ -85,7 +85,16 @@ agentcore invoke --runtime agent --payload '{"prompt":"Hello, what can you help 
 
 `--payload` is the raw request body, sent as is. The template's entrypoint reads `prompt` from it.
 
-Other templates scaffold a working Runtime named `agent` for the other protocols: `mcp-python-fastmcp` (MCP tool server), `a2a-python-strands` (A2A) and `agui-python-strands` (AG-UI). Use one of them in place of `agent-python-strands` above.
+Other templates scaffold a working Runtime named `agent` for the other protocols: `mcp-python-fastmcp` (MCP tool server), `a2a-python-strands` (A2A) and `agui-python-strands` (AG-UI). Use one of them in place of `agent-python-strands` above, but change the invoke payload too: only the HTTP template reads `{"prompt": ...}`, and `--payload` reaches the others unchanged, so they reject it. Each template's `app/agent/README.md` documents its payload:
+
+- MCP (`mcp-python-fastmcp`): an MCP JSON-RPC request, such as `tools/list` or `tools/call`.
+- A2A (`a2a-python-strands`): an A2A JSON-RPC request (`message/send` or `message/stream`). The generated README invokes it with the AWS CLI (`aws bedrock-agentcore invoke-agent-runtime`).
+- AG-UI (`agui-python-strands`): an AG-UI `RunAgentInput` body. The response streams back as AG-UI server-sent events:
+
+  ```bash
+  agentcore invoke --runtime agent \
+    --payload '{"threadId":"t1","runId":"r1","state":{},"messages":[{"id":"m1","role":"user","content":"Hello!"}],"tools":[],"context":[],"forwardedProps":{}}'
+  ```
 
 ### Path B: bring your own code
 
@@ -138,7 +147,7 @@ agentcore status
 agentcore invoke --runtime MyAgent --payload '{"prompt":"Hello"}'
 ```
 
-Replace `main.py` with your agent and add your framework to `dependencies`. `aws-opentelemetry-distro` is required: AgentCore starts your code with `opentelemetry-instrument`. For an MCP, A2A or AG-UI server, pass `--protocol MCP`, `A2A` or `AGUI` to `add runtime`; `app/MyAgent/README.md` describes each protocol's contract. For an entrypoint other than `main.py`, set `entrypoint = "server.py"` under `[tool.agentcore]` in the `pyproject.toml`.
+Replace `main.py` with your agent and add your framework to `dependencies`. `aws-opentelemetry-distro` is required: AgentCore starts your code with `opentelemetry-instrument`. For an MCP, A2A or AG-UI server, pass `--protocol MCP`, `A2A` or `AGUI` to `add runtime`; `app/MyAgent/README.md` describes each protocol's contract. The `{"prompt": ...}` payload above then no longer applies: invoke with that protocol's request body (MCP or A2A JSON-RPC, or an AG-UI `RunAgentInput`), as in the template notes under Path A. For an entrypoint other than `main.py`, set `entrypoint = "server.py"` under `[tool.agentcore]` in the `pyproject.toml`.
 
 `agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
 
