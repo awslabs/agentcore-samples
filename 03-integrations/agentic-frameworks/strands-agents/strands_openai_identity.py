@@ -50,7 +50,7 @@ async def text_events(prompt, key):
         ):
             model = OpenAIModel(
                 client=client,
-                model_id=os.getenv("OPENAI_MODEL_ID", "gpt-5-mini"),
+                model_id=os.getenv("OPENAI_MODEL_ID", "gpt-6.1-terra"),
                 params={"max_completion_tokens": 2048},
             )
             agent = Agent(

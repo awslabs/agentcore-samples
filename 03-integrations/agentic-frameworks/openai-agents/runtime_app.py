@@ -43,7 +43,7 @@ def runtime_app(agent: Agent, default_prompt: str):
             key = await get_key()
             # Never copy a vended key into the environment or a process-global SDK client.
             async with AsyncOpenAI(api_key=key, base_url="https://api.openai.com/v1", max_retries=0) as client:
-                model = OpenAIResponsesModel(model=os.getenv("OPENAI_MODEL_ID", "gpt-5-mini"), openai_client=client)
+                model = OpenAIResponsesModel(model=os.getenv("OPENAI_MODEL_ID", "gpt-6.1-terra"), openai_client=client)
                 run = await Runner.run(
                     agent, prompt, run_config=RunConfig(model=model, tracing_disabled=True), max_turns=6
                 )

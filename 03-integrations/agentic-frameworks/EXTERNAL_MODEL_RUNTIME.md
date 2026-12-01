@@ -34,9 +34,15 @@ cd "$(mktemp -d)"
 agentcore create --name "$project" --template empty --skip-install --skip-git
 cd "$project"; pwd
 if [[ $runtime == pydantic ]]; then value=${BEDROCK_MODEL_ID:?}; else value=${PROVIDER_NAME:?}; fi
-# Both OpenAI examples default to gpt-5-mini. Set OPENAI_MODEL_ID to override it;
-# choose a model supporting Responses + web search (handoff) or streamed tool calls (Strands).
-config=$(python3 -c 'import json,os,sys; cfg={sys.argv[1]:sys.argv[2]}; cfg.update({"OPENAI_MODEL_ID":os.environ["OPENAI_MODEL_ID"]} if sys.argv[1]=="OPENAI_PROVIDER_NAME" and os.environ.get("OPENAI_MODEL_ID") else {}); print(json.dumps(cfg))' "$provider_var" "$value")
+# Optional shell variables (no export needed). Unset or empty keeps the sample default.
+# ADK needs Gemini Search. Both OpenAI samples default to gpt-6.1-terra; overrides
+# must support Responses + web search (handoff) or streamed Chat Completions tools (Strands).
+env_pairs=("$provider_var" "$value")
+case "$runtime" in
+  adk) if [[ -n ${GEMINI_MODEL_ID:-} ]]; then env_pairs+=(GEMINI_MODEL_ID "$GEMINI_MODEL_ID"); fi ;;
+  handoff|stream) if [[ -n ${OPENAI_MODEL_ID:-} ]]; then env_pairs+=(OPENAI_MODEL_ID "$OPENAI_MODEL_ID"); fi ;;
+esac
+config=$(python3 -c 'import json,sys; print(json.dumps(dict(zip(sys.argv[1::2], sys.argv[2::2], strict=True))))' "${env_pairs[@]}")
 agentcore add runtime --name "$runtime" --language python --role-arn "$ROLE_ARN" --environment-variables "$config"
 for file in "${files[@]}"; do cp "$sample/$file" "app/$runtime/"; done
 python3 - <<'PY'

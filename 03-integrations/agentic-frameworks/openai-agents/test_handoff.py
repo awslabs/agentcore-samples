@@ -10,20 +10,23 @@ import runtime_app
 from openai import AsyncOpenAI
 
 
-@pytest.mark.parametrize("specialist", ["travel_expert", "food_expert"])
-def test_runtime_routes_to_specialist(monkeypatch, caplog, specialist):
+@pytest.mark.parametrize("specialist,override", [("travel_expert", None), ("food_expert", "fixture-model")])
+def test_runtime_routes_to_specialist(monkeypatch, caplog, specialist, override):
     requests = []
     marker = "fixture-only-not-a-credential"
     monkeypatch.setenv("LOCAL_DEV", "1")
     monkeypatch.setenv("OPENAI_API_KEY", marker)
 
-    monkeypatch.setenv("OPENAI_MODEL_ID", "fixture-model")
+    if override is None:
+        monkeypatch.delenv("OPENAI_MODEL_ID", raising=False)
+    else:
+        monkeypatch.setenv("OPENAI_MODEL_ID", override)
 
     def respond(request):
         assert request.url.host == "api.openai.com"
         assert request.headers["authorization"] == f"Bearer {marker}"
         body = json.loads(request.content)
-        assert body["model"] == "fixture-model"
+        assert body["model"] == (override or "gpt-6.1-terra")
         requests.append(body)
         if len(requests) == 1:
             tool = f"transfer_to_{specialist}"

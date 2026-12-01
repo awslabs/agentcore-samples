@@ -25,6 +25,12 @@ def frame(delta, finish=None):
 
 class StreamingTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_tool_then_incremental_text(self):
+        await self.check_tool_stream(None)
+
+    async def test_real_tool_with_model_override(self):
+        await self.check_tool_stream("fixture-model")
+
+    async def check_tool_stream(self, override):
         release = threading.Event()
         requests = []
         clients = []
@@ -40,7 +46,7 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(request.url.host, "api.openai.com")
             self.assertEqual(request.headers["authorization"], "Bearer fixture-key")
             body = json.loads(request.content)
-            self.assertEqual(body["model"], "fixture-model")
+            self.assertEqual(body["model"], override or "gpt-6.1-terra")
             self.assertEqual(body["max_completion_tokens"], 2048)
             requests.append(body)
             if len(requests) == 1:
@@ -65,9 +71,13 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
             return AsyncOpenAI(**kwargs, http_client=transport)
 
         with (
-            patch.dict(os.environ, LOCAL_DEV="1", OPENAI_API_KEY="fixture-key", OPENAI_MODEL_ID="fixture-model"),
+            patch.dict(os.environ, LOCAL_DEV="1", OPENAI_API_KEY="fixture-key"),
             patch.object(app, "AsyncOpenAI", side_effect=create_client),
         ):
+            if override is None:
+                os.environ.pop("OPENAI_MODEL_ID", None)
+            else:
+                os.environ["OPENAI_MODEL_ID"] = override
             stream = await app.strands_agent_open_ai({"prompt": "Tell me the Seattle fixture forecast"})
             try:
                 self.assertEqual(await asyncio.wait_for(anext(stream), 3), "Demo: ")
