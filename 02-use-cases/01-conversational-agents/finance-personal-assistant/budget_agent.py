@@ -28,7 +28,6 @@ def make_model():
         model_id=os.environ["BEDROCK_MODEL_ID"],
         guardrail_id=os.environ["GUARDRAIL_ID"],
         guardrail_version=version,
-        temperature=0,
     )
 
 

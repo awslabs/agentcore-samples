@@ -86,4 +86,5 @@ class Budget(unittest.TestCase):
             os.environ, {"GUARDRAIL_VERSION": "1", "GUARDRAIL_ID": "fixture", "BEDROCK_MODEL_ID": "fixture"}, clear=True
         ):
             config = make_model().get_config()
+            self.assertIsNone(config.get("temperature"))
             self.assertEqual((config["guardrail_id"], config["guardrail_version"]), ("fixture", "1"))
