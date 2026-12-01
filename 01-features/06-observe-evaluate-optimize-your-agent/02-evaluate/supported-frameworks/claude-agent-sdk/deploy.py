@@ -107,6 +107,21 @@ print("\n[1/3] Preparing the AgentCore CLI project ...")
 if not SPEC_PATH.exists():
     agentcore("create", "--name", PROJECT_NAME, "--skip-git", cwd=_SCRIPT_DIR)
 spec = json.loads(SPEC_PATH.read_text())
+# cleanup.py removes this sample's Runtime from the project, so only reuse a project that
+# holds nothing but that Runtime; never adopt a project with other resources.
+other = [
+    f"{key}: {item.get('name', '?') if isinstance(item, dict) else item}"
+    for key, items in spec.items()
+    if isinstance(items, list)
+    for item in items
+    if not (key == "runtimes" and isinstance(item, dict) and item.get("name") == RUNTIME_NAME)
+]
+if other:
+    sys.exit(
+        f"ERROR: {PROJECT_DIR} is an AgentCore CLI project with resources this sample did not "
+        f"create ({', '.join(other)}).\n"
+        "Refusing to reuse it. Pass a different --name, or move that directory away."
+    )
 if not any(rt.get("name") == RUNTIME_NAME for rt in spec.get("runtimes", [])):
     add_runtime = ["add", "runtime", "--name", RUNTIME_NAME, "--language", "python"]
     if ENVIRONMENT:

@@ -2,7 +2,9 @@
 Cleanup all AWS resources created by the Claude Agent SDK evaluation sample.
 
 Deletes:
-  - AgentCore Runtime (the AgentCore CLI project's stack, when deploy.py created one)
+  - AgentCore Runtime HRAssistant: `agentcore remove runtime --name HRAssistant`, then
+    `agentcore deploy --yes` in the CLI project (other project resources are kept; the
+    stack is deleted only when the project is left empty)
   - Custom evaluators
   - Online evaluation config
   - IAM role (AgentCoreOnlineEvaluationRole)
@@ -11,7 +13,8 @@ Deletes:
 Usage:
     python cleanup.py [--region REGION] [--config PATH]
 
-Safe to run multiple times (idempotent).
+Safe to run multiple times (idempotent). If any step fails, local state files are kept,
+the script lists what remains, and it exits nonzero so you can fix the cause and re-run it.
 """
 
 import argparse
@@ -50,6 +53,8 @@ print(f"  Region: {REGION}")
 cp_client = boto3.client("bedrock-agentcore-control", region_name=REGION)
 iam_client = boto3.client("iam")
 logs_client = boto3.client("logs", region_name=REGION)
+RUNTIME_NAME = _cfg.get("agent_name", "HRAssistant")
+_failures: list[str] = []
 
 
 def _safe(fn, label):
@@ -62,8 +67,10 @@ def _safe(fn, label):
             print(f"  - {label} (already deleted)")
         else:
             print(f"  ✗ {label}: {e}")
+            _failures.append(label)
     except Exception as e:  # noqa: BLE001 - best-effort teardown, report and continue
         print(f"  ✗ {label}: {e}")
+        _failures.append(label)
 
 
 # 1. Delete online evaluation config
@@ -96,19 +103,48 @@ else:
 
 # 3. Delete AgentCore Runtime
 print("\n[3/5] Deleting AgentCore Runtime ...")
-if PROJECT_DIR and (PROJECT_DIR / "agentcore" / "agentcore.json").exists():
-    # deploy.py deployed the Runtime with the AgentCore CLI: empty the project, then deploy
-    # the empty project, which deletes its CloudFormation stack (Runtime and IAM role).
+_spec_path = PROJECT_DIR / "agentcore" / "agentcore.json" if PROJECT_DIR else None
+
+
+def _remove_runtime_with_cli() -> None:
+    """Remove only this sample's Runtime from the CLI project, then deploy the change."""
+    label = f"Runtime {RUNTIME_NAME} in project {PROJECT_DIR}"
     if shutil.which("agentcore") is None:
         print("  ✗ agentcore not found. Run: npm install -g @aws/agentcore@^1.3.0")
+        _failures.append(label)
+        return
+    spec = json.loads(_spec_path.read_text())
+    steps = []
+    if any(rt.get("name") == RUNTIME_NAME for rt in spec.get("runtimes", [])):
+        steps.append(["remove", "runtime", "--name", RUNTIME_NAME])
+    others = [
+        f"{key}: {item.get('name', '?') if isinstance(item, dict) else item}"
+        for key, items in spec.items()
+        if isinstance(items, list)
+        for item in items
+        if not (key == "runtimes" and isinstance(item, dict) and item.get("name") == RUNTIME_NAME)
+    ]
+    if others:
+        print(f"  Keeping the project's other resources: {', '.join(others)}")
+        print("  `agentcore deploy --yes` updates the stack without this Runtime.")
     else:
-        for cli_args in (["remove", "all", "--yes"], ["deploy", "--yes", "--region", REGION]):
-            result = subprocess.run(["agentcore", *cli_args], cwd=str(PROJECT_DIR), check=False)
-            if result.returncode != 0:
-                print(f"  ✗ agentcore {' '.join(cli_args[:2])} failed in {PROJECT_DIR}")
-                break
-        else:
-            print(f"  ✓ Stack for project {PROJECT_DIR.name}")
+        print("  The project is left empty, so `agentcore deploy --yes` deletes its stack.")
+    steps.append(["deploy", "--yes", "--region", REGION])
+    for cli_args in steps:
+        result = subprocess.run(["agentcore", *cli_args], cwd=str(PROJECT_DIR), check=False)
+        if result.returncode != 0:
+            print(f"  ✗ agentcore {' '.join(cli_args[:2])} failed in {PROJECT_DIR}")
+            _failures.append(label)
+            return
+    print(f"  ✓ {label}")
+
+
+if _spec_path and _spec_path.exists():
+    _remove_runtime_with_cli()
+elif PROJECT_DIR:
+    # deploy.py deployed the Runtime with the CLI; deleting it directly would orphan the stack.
+    print(f"  ✗ AgentCore CLI project not found at {PROJECT_DIR}; cannot remove its stack.")
+    _failures.append(f"Runtime {RUNTIME_NAME} (stack of project {PROJECT_DIR.name})")
 elif AGENT_ID:
     _safe(
         lambda: cp_client.delete_agent_runtime(agentRuntimeId=AGENT_ID),
@@ -140,6 +176,19 @@ if _online_path.exists():
     results_lg = _online_cfg.get("results_log_group", "")
     if results_lg:
         _safe(lambda: logs_client.delete_log_group(logGroupName=results_lg), results_lg)
+
+if _failures:
+    print("\n" + "=" * 60)
+    print("Cleanup INCOMPLETE. Still present (or not confirmed deleted):")
+    for item in _failures:
+        print(f"  - {item}")
+    print(
+        "Local state files were kept: "
+        + ", ".join(str(f) for f in [_config_path, _results_path, _online_path] if f.exists())
+    )
+    print("Fix the errors above, then re-run: python cleanup.py" + (f" --region {REGION}" if args.region else ""))
+    print("=" * 60)
+    sys.exit(1)
 
 # Clean local files
 print("\n  Removing local config files ...")

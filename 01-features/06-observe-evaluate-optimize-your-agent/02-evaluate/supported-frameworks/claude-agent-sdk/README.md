@@ -116,6 +116,10 @@ python cleanup.py
 
 > ⚠️ Run `python cleanup.py` when finished to avoid ongoing charges.
 
+`deploy.py` reuses `HRClaudeSdk/` only when that AgentCore CLI project holds nothing but this sample's `HRAssistant` Runtime; otherwise it stops and names the directory. `cleanup.py` removes only `HRAssistant` (`agentcore remove runtime --name HRAssistant`, then `agentcore deploy --yes`), so other resources you add to the project survive; the stack is deleted only when that leaves the project empty. If any step fails, `cleanup.py` keeps `agent_config.json` and the `results/` files, lists what remains, and exits nonzero: fix the cause and run it again.
+
+> **Tested offline only.** The packaged agent was built with `agentcore build`, unzipped, and started the way the Runtime starts it (`opentelemetry-instrument python main.py`) with AWS unavailable; it answered `GET /ping` on port 8080. The package targets the Runtime platform (Linux arm64, Python 3.14), so that check used the same pinned dependency versions built for x86_64. Invoking the deployed agent has not been tested here. The Claude Agent SDK package is large: about 224 MB zipped and 474 MB unzipped, most of it the SDK's bundled Claude Code binary, so check it against the current AgentCore Runtime code-package limits on your first deploy.
+
 ## Files
 
 | File | Purpose |
@@ -123,7 +127,7 @@ python cleanup.py
 | `agent.py` | HR Assistant agent using Claude Agent SDK |
 | `deploy.py` | Create an AgentCore CLI project in `HRClaudeSdk/` (gitignored), copy the agent into it, and run `agentcore deploy` |
 | `evaluate.py` | On-demand + online evaluation |
-| `cleanup.py` | Delete all created resources |
+| `cleanup.py` | Delete the resources this sample created (only the `HRAssistant` Runtime in the CLI project) |
 | `requirements.txt` | Python dependencies |
 
 ## Related
