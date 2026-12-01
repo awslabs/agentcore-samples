@@ -1,0 +1,124 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  S3 Files for Claude Code on AgentCore Runtime in PUBLIC network mode.
+  No VPC and no mount targets: the Runtime mounts through the regional public endpoint.
+
+Parameters:
+  BucketName:
+    Type: String
+    Description: Existing S3 bucket that backs the file system (agentcore-<account-id>-<region>)
+  S3FilesPrefix:
+    Type: String
+    Default: "claude-code-public/"
+
+Resources:
+
+  # ── Role that S3 Files assumes to sync with the bucket ─────────────────────
+
+  S3FilesRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      cfn_nag:
+        rules_to_suppress:
+          - id: W28
+            reason: Sample resources use generated names for repeatable cleanup
+    Properties:
+      RoleName: !Sub "s3files-${BucketName}-public-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: elasticfilesystem.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:aws:s3files:${AWS::Region}:${AWS::AccountId}:file-system/*"
+      Policies:
+        - PolicyName: s3files-bucket-access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: S3BucketPermissions
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:ListBucketVersions
+                  - s3:GetBucketLocation
+                Resource: !Sub "arn:aws:s3:::${BucketName}"
+              - Sid: S3ObjectPermissions
+                Effect: Allow
+                Action:
+                  - s3:AbortMultipartUpload
+                  - s3:DeleteObject*
+                  - s3:GetObject*
+                  - s3:List*
+                  - s3:PutObject*
+                Resource: !Sub "arn:aws:s3:::${BucketName}/*"
+              - Sid: UseKmsKeyWithS3Files
+                Effect: Allow
+                Action:
+                  - kms:GenerateDataKey
+                  - kms:Encrypt
+                  - kms:Decrypt
+                  - kms:ReEncryptFrom
+                  - kms:ReEncryptTo
+                Condition:
+                  StringLike:
+                    kms:ViaService: !Sub "s3.${AWS::Region}.amazonaws.com"
+                    kms:EncryptionContext:aws:s3:arn:
+                      - !Sub "arn:aws:s3:::${BucketName}"
+                      - !Sub "arn:aws:s3:::${BucketName}/*"
+                Resource: !Sub "arn:aws:kms:${AWS::Region}:${AWS::AccountId}:*"
+              - Sid: EventBridgeManage
+                Effect: Allow
+                Action:
+                  - events:DeleteRule
+                  - events:DisableRule
+                  - events:EnableRule
+                  - events:PutRule
+                  - events:PutTargets
+                  - events:RemoveTargets
+                Condition:
+                  StringEquals:
+                    events:ManagedBy: elasticfilesystem.amazonaws.com
+                Resource: !Sub "arn:aws:events:${AWS::Region}:${AWS::AccountId}:rule/DO-NOT-DELETE-S3-Files*"
+              - Sid: EventBridgeRead
+                Effect: Allow
+                Action:
+                  - events:DescribeRule
+                  - events:ListRuleNamesByTarget
+                  - events:ListRules
+                  - events:ListTargetsByRule
+                Resource: !Sub "arn:aws:events:${AWS::Region}:${AWS::AccountId}:rule/*"
+
+  # ── S3 Files file system and access point (no mount targets) ───────────────
+
+  S3FilesFileSystem:
+    Type: AWS::S3Files::FileSystem
+    Properties:
+      Bucket: !Sub "arn:aws:s3:::${BucketName}"
+      Prefix: !Ref S3FilesPrefix
+      RoleArn: !GetAtt S3FilesRole.Arn
+
+  S3FilesAccessPoint:
+    Type: AWS::S3Files::AccessPoint
+    Properties:
+      FileSystemId: !Ref S3FilesFileSystem
+      PosixUser:
+        Uid: 1000
+        Gid: 1000
+      RootDirectory:
+        Path: /claude-code
+        CreationPermissions:
+          OwnerUid: 1000
+          OwnerGid: 1000
+          Permissions: "755"
+
+Outputs:
+  S3FilesFileSystemId:
+    Value: !Ref S3FilesFileSystem
+  S3FilesAccessPointArn:
+    Value: !GetAtt S3FilesAccessPoint.AccessPointArn
