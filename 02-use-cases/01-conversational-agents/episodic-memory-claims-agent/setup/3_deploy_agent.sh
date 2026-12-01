@@ -43,6 +43,15 @@ DISCOVERY_URL="https://cognito-idp.${REGION}.amazonaws.com/${POOL_ID}/.well-know
 # agentcore.json keeps a schema-valid placeholder URL (CLI v1 validates the discovery URL).
 DISCOVERY_URL_PLACEHOLDER="https://cognito-idp.REGION.amazonaws.com/COGNITO_USER_POOL_ID/.well-known/openid-configuration"
 
+# Restore the placeholders on any exit, so real Cognito values never stay in a tracked file,
+# even if a step below fails. Install the trap before the values are injected.
+restore_placeholders() {
+  # Don't commit real values
+  sed -i.bak "s|${DISCOVERY_URL}|${DISCOVERY_URL_PLACEHOLDER}|g; s|${CLIENT_ID}|__COGNITO_CLIENT_ID__|g" "$PROJECT_DIR/$AGENTCORE_JSON"
+  rm -f "$PROJECT_DIR/$AGENTCORE_JSON.bak"
+}
+trap restore_placeholders EXIT
+
 # sed -i.bak works with both BSD (macOS) and GNU sed.
 sed -i.bak "s|${DISCOVERY_URL_PLACEHOLDER}|${DISCOVERY_URL}|g; s|__COGNITO_CLIENT_ID__|${CLIENT_ID}|g" "$AGENTCORE_JSON"
 rm -f "$AGENTCORE_JSON.bak"
@@ -68,12 +77,6 @@ if [ ! -d "agent/agentcore/cdk/node_modules" ]; then
 fi
 
 # Deploy (AgentCore CLI 1.3.0 or a later 1.x release)
-restore_placeholders() {
-  # Don't commit real values
-  sed -i.bak "s|${DISCOVERY_URL}|${DISCOVERY_URL_PLACEHOLDER}|g; s|${CLIENT_ID}|__COGNITO_CLIENT_ID__|g" "$PROJECT_DIR/$AGENTCORE_JSON"
-  rm -f "$PROJECT_DIR/$AGENTCORE_JSON.bak"
-}
-trap restore_placeholders EXIT
 cd agent
 agentcore deploy --target default
 

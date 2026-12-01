@@ -428,11 +428,12 @@ export RUNTIME_ID=$(cut -d/ -f2 .agent_arn)
 **Create an online evaluation config:**
 ```bash
 agentcore eval online-eval create \
-  --name "market_trends_online_code_eval" \
+  --name "market_trends_online_code_eval_cli" \
   --agent "$RUNTIME_ID" \
   --evaluators "<evaluator-id>" \
-  --sampling-rate 1.0
-# Note the online evaluation config ID from the output.
+  --sampling-rate 100   # percentage, 0.01-100
+# Note the online evaluation config ID from the output. (deploy.py already creates
+# `market_trends_online_code_eval`; its IDs are in evaluators/scripts/.deploy_output.json.)
 ```
 
 **Run an on-demand evaluation against a specific session:**
