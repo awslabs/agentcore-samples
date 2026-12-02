@@ -139,7 +139,8 @@ followed by combined multi-flow examples in `03-m2m-3lo/` and `04-entra-obo-mcp-
 - Microsoft Graph → `04-entra-obo-mcp-runtime/`, `obo-training/`
 
 **By deployment method:**
-- AgentCore CLI (`agentcore create/deploy`) → `03-m2m-3lo/`, `07-consent-portal-auth-code-flow-targets/`, `obo-training/3-examples/`
+- AgentCore CLI v1 (`agentcore create/deploy`) → `03-m2m-3lo/`, `06-okta-xaa/`, `07-consent-portal-auth-code-flow-targets/`, `08-okta-xaa-delegation-chain/`
+- AgentCore CLI v0 (`@aws/agentcore@0.30.0`, not yet moved to v1) → `obo-training/3-examples/`
 - Python SDK (`boto3` `bedrock-agentcore-control`) → all other folders
 - AWS CDK → `01-inbound-auth/04-inbound-auth-pingfederate/`
 
@@ -152,7 +153,8 @@ followed by combined multi-flow examples in `03-m2m-3lo/` and `04-entra-obo-mcp-
 
 - Python 3.10+
 - AWS CLI configured with credentials
-- Node.js 20+ and `@aws/agentcore` npm package (for `03-m2m-3lo/`, `07-consent-portal-auth-code-flow-targets/`, and `obo-training/3-examples/`)
+- Node.js 20.12+ and the `@aws/agentcore` npm package, CLI 1.3.0 or later 1.x (for `03-m2m-3lo/`, `06-okta-xaa/`, `07-consent-portal-auth-code-flow-targets/`, and `08-okta-xaa-delegation-chain/`)
+- `obo-training/3-examples/` still uses AgentCore CLI v0 (`@aws/agentcore@0.30.0`); follow the install and version check in its own READMEs
 - AWS CDK (`npm install -g aws-cdk`) for `04-inbound-auth-pingfederate/`, and for any folder deployed with the AgentCore CLI
 - boto3/botocore **≥ 1.44.17** and `bedrock-agentcore` **≥ 1.30.0** for `09-agent-workload-identity/` — earlier releases have no IAM workload identity APIs, and earlier SDKs don't attach the agent's identity to its credentials
 - boto3/botocore **≥ 1.43.88** for `07-consent-portal-auth-code-flow-targets/` — earlier releases have no consent-portal operations in the `bedrock-agentcore-control` model
@@ -233,56 +235,62 @@ python outbound_private_key_jwt_obo.py
 
 ## AgentCore CLI
 
-The AgentCore CLI supports both inbound and outbound auth configuration. Install it:
+The AgentCore CLI supports both inbound and outbound auth configuration. `03-m2m-3lo/`, `06-okta-xaa/`, `07-consent-portal-auth-code-flow-targets/`, `08-okta-xaa-delegation-chain/` and the examples below use CLI v1, version 1.3.0 or later (`obo-training/3-examples/` has not moved yet and still uses CLI v0, `@aws/agentcore@0.30.0`, with commands that v1 does not have). Install it:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ```
 
 ### Inbound auth — protect a runtime with a JWT authorizer
 
-Pass `--authorizer-type CUSTOM_JWT` when adding an agent to require bearer token authentication
-on every inbound request:
+Pass `--authorizer-type CUSTOM_JWT` with an `--authorizer-configuration` when adding a runtime to require bearer token authentication
+on every inbound request. The runtime's code lives in `app/<name>/` of the project:
 
 ```bash
-agentcore add agent \
+agentcore create --name MyProject --skip-git
+cd MyProject
+mkdir -p app/MyAgent   # put main.py and pyproject.toml here
+
+export RUNTIME_AUTHORIZER=$(printf '{"customJwtAuthorizer":{"discoveryUrl":"%s","allowedClients":["%s"]}}' \
+  "$COGNITO_DISCOVERY_URL" "$COGNITO_CLIENT_ID")
+
+agentcore add runtime \
   --name MyAgent \
-  --type byo \
-  --code-location app/MyAgent \
-  --entrypoint main.py \
-  --language Python \
+  --language python \
   --authorizer-type CUSTOM_JWT \
-  --discovery-url $COGNITO_DISCOVERY_URL \
-  --allowed-clients $COGNITO_CLIENT_ID
+  --authorizer-configuration "$RUNTIME_AUTHORIZER"
 
 agentcore deploy
 ```
 
+> [!NOTE]
+> The `.gitignore` that `agentcore create` writes re-includes `agentcore/.cli/deployed-state.json`, which records your account ID and resource ARNs. Delete that `!agentcore/.cli/deployed-state.json` line before you commit a project.
+
 ### Outbound auth — store credentials for agents to call external APIs
+
+Secrets are read from stdin (`-`) or a file (`file://path`); the CLI rejects them as plain arguments, keeps them in the gitignored `agentcore/.env.local`, and stores them in AgentCore Identity on deploy.
 
 Store an API key (e.g. OpenAI):
 
 ```bash
-agentcore add credential \
+printf '%s' "$OPENAI_API_KEY" | agentcore add credentials api-key \
   --name OpenAIKey \
-  --type api-key \
-  --api-key $OPENAI_API_KEY
+  --api-key -
 ```
 
 Store OAuth2 client credentials for M2M (machine-to-machine) access:
 
 ```bash
-agentcore add credential \
+printf '%s' "$GITHUB_CLIENT_SECRET" | agentcore add credentials oauth \
   --name GitHubM2M \
-  --type oauth \
   --discovery-url $GITHUB_DISCOVERY_URL \
   --client-id $GITHUB_CLIENT_ID \
-  --client-secret $GITHUB_CLIENT_SECRET \
-  --scopes repo,read:user
+  --scopes repo read:user \
+  --client-secret -
 ```
 
 Then deploy to provision all configured resources:
