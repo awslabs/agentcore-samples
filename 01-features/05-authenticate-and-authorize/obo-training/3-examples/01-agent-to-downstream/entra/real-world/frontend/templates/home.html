@@ -23,7 +23,7 @@
   {% if not agent_configured %}
     <div class="box warn">
       <strong>⚠ Agent not yet deployed.</strong>
-      Deploy the agent with the AgentCore CLI (<code>agentcore deploy -y -v</code>), grab the invoke URL from <code>agentcore status</code>, add it to <code>.env</code> as <code>AGENT_RUNTIME_INVOKE_URL</code>, and restart this frontend.
+      Deploy the agent with the AgentCore CLI (<code>agentcore deploy</code>), build the invoke URL from the runtime ARN in <code>agentcore status --json</code> (README step 11), add it to <code>.env</code> as <code>AGENT_RUNTIME_INVOKE_URL</code>, and restart this frontend.
     </div>
   {% endif %}
 

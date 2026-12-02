@@ -11,8 +11,9 @@ Permissions added (scoped to this workload and to AgentCore-managed secrets):
   - bedrock-agentcore:GetResourceOauth2Token
   - secretsmanager:GetSecretValue on `bedrock-agentcore-identity!default/oauth2/*`
 
-Idempotent. Run whenever the agent is (re)deployed — the role name changes on
-each deploy, but this script discovers it from CloudFormation.
+Idempotent. Run whenever the agent is (re)deployed. The script discovers the
+role with the AgentCore CLI: `agentcore status --json` gives the runtime ARN, and
+`agentcore runtime get --id <runtime-id> --json` gives its `roleArn`.
 
 Run from inside the CLI project folder (e.g., real-world/<AGENT_RUNTIME_NAME>/):
     python ../deploy/03_grant_agent_iam_permissions.py
@@ -22,13 +23,12 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
 import boto3
-from botocore.exceptions import ClientError
 from dotenv import load_dotenv
-
 
 INLINE_POLICY_NAME = "AgentCoreObo"
 
@@ -41,39 +41,62 @@ def must_env(name: str) -> str:
     return value
 
 
-def _find_agent_execution_role(cfn, agent_runtime_name: str) -> str:
-    """Find the IAM role the CLI created for the agent.
-
-    The CLI's CDK stack name is `AgentCore-<AGENT_RUNTIME_NAME>-default`.
-    The role we want has a name containing `ApplicationAgent` and the agent name.
-    """
-    stack_name = f"AgentCore-{agent_runtime_name}-default"
+def _agentcore_json(project_dir: Path, *args: str) -> dict:
+    """Run `agentcore <args> --json` inside the CLI project and parse its output."""
+    cmd = ["agentcore", *args, "--json"]
     try:
-        resp = cfn.describe_stack_resources(StackName=stack_name)
-    except ClientError as e:
+        result = subprocess.run(cmd, cwd=project_dir, capture_output=True, text=True, check=False, timeout=120)
+    except FileNotFoundError:
+        print("ERROR: `agentcore` CLI not found on PATH (README step 3).", file=sys.stderr)
+        sys.exit(1)
+    except subprocess.TimeoutExpired:
+        print(f"ERROR: `{' '.join(cmd)}` timed out after 120s.", file=sys.stderr)
+        sys.exit(1)
+    if result.returncode != 0:
+        print(f"ERROR: `{' '.join(cmd)}` failed:\n{result.stderr or result.stdout}", file=sys.stderr)
+        sys.exit(1)
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError:
+        print(f"ERROR: `{' '.join(cmd)}` did not print JSON:\n{result.stdout}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _find_agent_execution_role(project_dir: Path, agent_runtime_name: str, region: str) -> str:
+    """Find the IAM execution role the CLI created for the agent.
+
+    `agentcore status --json` lists the project's deployed resources; the
+    runtime's ARN ends in `runtime/<runtime-id>`. `agentcore runtime get`
+    returns that runtime's `roleArn`.
+    """
+    if not (project_dir / "agentcore" / "agentcore.json").exists():
         print(
-            f"ERROR: Could not describe stack '{stack_name}': {e}\n"
-            f"Has the agent been deployed? Run `agentcore deploy -y -v` first.",
+            f"ERROR: {project_dir}/agentcore/agentcore.json does not exist. "
+            f"Create and deploy the project first (README steps 5-9).",
             file=sys.stderr,
         )
         sys.exit(1)
 
-    for resource in resp.get("StackResources", []):
-        if resource.get("ResourceType") != "AWS::IAM::Role":
-            continue
-        logical_id = resource.get("LogicalResourceId", "")
-        if "ApplicationAgent" in logical_id:
-            return resource["PhysicalResourceId"]
+    status = _agentcore_json(project_dir, "status")
+    runtimes = [r for r in status.get("resources", []) if r.get("resourceType") == "runtime" and r.get("arn")]
+    runtime = next((r for r in runtimes if r.get("name") == agent_runtime_name), None)
+    if runtime is None:
+        print(
+            f"ERROR: `agentcore status` shows no deployed runtime named '{agent_runtime_name}'.\n"
+            f"Has the agent been deployed? Run `agentcore deploy` first (README step 9).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
-    print(
-        f"ERROR: Could not find an IAM role with 'ApplicationAgent' in its LogicalResourceId "
-        f"inside stack {stack_name}.",
-        file=sys.stderr,
+    runtime_id = runtime["arn"].rsplit("/", 1)[-1]
+    details = _agentcore_json(
+        project_dir, "runtime", "get", "--id", runtime_id, "--region", status.get("region") or region
     )
-    for r in resp.get("StackResources", []):
-        if r.get("ResourceType") == "AWS::IAM::Role":
-            print(f"  - {r.get('LogicalResourceId')} → {r.get('PhysicalResourceId')}")
-    sys.exit(1)
+    role_arn = details.get("roleArn")
+    if not role_arn:
+        print(f"ERROR: `agentcore runtime get --id {runtime_id}` returned no roleArn.", file=sys.stderr)
+        sys.exit(1)
+    return role_arn.rsplit("/", 1)[-1]
 
 
 def _build_policy(region: str, account_id: str, workload_name: str) -> dict:
@@ -123,7 +146,6 @@ def main() -> None:
     agent_runtime_name = must_env("AGENT_RUNTIME_NAME")
 
     sts = boto3.client("sts", region_name=region)
-    cfn = boto3.client("cloudformation", region_name=region)
     iam = boto3.client("iam", region_name=region)
 
     account_id = sts.get_caller_identity()["Account"]
@@ -131,7 +153,7 @@ def main() -> None:
     print(f"Region:   {region}")
     print(f"Workload: {workload_name}")
 
-    role_name = _find_agent_execution_role(cfn, agent_runtime_name)
+    role_name = _find_agent_execution_role(example_root / agent_runtime_name, agent_runtime_name, region)
     print(f"Role:     {role_name}")
     print()
 

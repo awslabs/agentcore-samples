@@ -2,10 +2,10 @@
 Pretty-print a side-by-side comparison of CLAIMS_INBOUND and CLAIMS_OUTBOUND
 emitted by the agent's debug logging (Learning Guide Chapter 4).
 
-Uses `agentcore logs --since <N>m` to fetch logs, extracts the most recent
-matching CLAIMS_INBOUND / CLAIMS_OUTBOUND pair, and prints a table showing
-which claims stayed the same (user identity) and which changed (audience,
-actor, scope).
+Uses `agentcore logs runtime --name <AGENT_RUNTIME_NAME> --since <N>m` to
+fetch logs, extracts the most recent matching CLAIMS_INBOUND / CLAIMS_OUTBOUND
+pair, and prints a table showing which claims stayed the same (user identity)
+and which changed (audience, actor, scope).
 
 Run from inside the CLI project folder (e.g., real-world/oboUc1EntraAgent/):
     python ../deploy/compare_obo_claims.py
@@ -20,11 +20,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any
 
+from dotenv import load_dotenv
 
 # Claims we expect to see — ordered by teaching relevance.
 # Entra calls the actor "appid" (v1.0) or "azp" (v2.0); we display whichever is present.
@@ -43,11 +46,11 @@ INTERESTING_CLAIMS = [
 ]
 
 
-def _fetch_logs(since: str) -> str:
-    """Run `agentcore logs --since <since>` and return combined stdout+stderr."""
+def _fetch_logs(runtime_name: str, since: str) -> str:
+    """Run `agentcore logs runtime --name <runtime_name> --since <since>` and return combined stdout+stderr."""
     try:
         result = subprocess.run(
-            ["agentcore", "logs", "--since", since],
+            ["agentcore", "logs", "runtime", "--name", runtime_name, "--since", since],
             capture_output=True,
             text=True,
             check=False,
@@ -169,11 +172,19 @@ def _teaching_summary(inbound: dict, outbound: dict) -> None:
 
 
 def main() -> None:
+    # AGENT_RUNTIME_NAME comes from <real-world>/.env, like the other deploy scripts.
+    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--name",
+        default=os.environ.get("AGENT_RUNTIME_NAME", "oboUc1EntraAgent"),
+        help="Runtime name in the CLI project (default: AGENT_RUNTIME_NAME from .env).",
+    )
     parser.add_argument(
         "--since",
         default="5m",
-        help="Time window for `agentcore logs --since` (default: 5m).",
+        help="Time window for `agentcore logs runtime --since` (default: 5m).",
     )
     parser.add_argument(
         "--all-claims",
@@ -182,14 +193,14 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    log_text = _fetch_logs(args.since)
+    log_text = _fetch_logs(args.name, args.since)
     pair = _extract_claims_pair(log_text)
     if pair is None:
         print(
             f"No CLAIMS_INBOUND/CLAIMS_OUTBOUND pair found in the last {args.since}.\n"
             "Make sure:\n"
             "  1. You added the debug logging to agent/agent.py (Learning Guide Ch 4).\n"
-            "  2. You redeployed the agent (agentcore deploy -y -v).\n"
+            "  2. You redeployed the agent (agentcore deploy).\n"
             "  3. You invoked the agent from the frontend at least once recently.\n"
             f"Try --since 15m if your last invocation was a while ago.",
             file=sys.stderr,

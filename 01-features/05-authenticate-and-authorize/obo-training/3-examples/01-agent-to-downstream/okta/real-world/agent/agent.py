@@ -13,10 +13,11 @@ Inside the handler we:
   4. Let the LLM compose a natural-language response from the profile.
 
 Deploy:
-    After running `agentcore create --defaults` and
-    `python deploy/02_patch_agentcore_json.py`, copy this file as:
-        cp agent/agent.py app/<AGENT_RUNTIME_NAME>/main.py
-    then run `agentcore deploy`.
+    README steps 5-9: `agentcore create`, copy this file (with
+    agent/pyproject.toml) into the CLI project as:
+        cp agent/agent.py <AGENT_RUNTIME_NAME>/app/<AGENT_RUNTIME_NAME>/main.py
+    then `agentcore add runtime`, `python ../deploy/02_patch_agentcore_json.py`
+    and `agentcore deploy`.
 """
 
 from __future__ import annotations
@@ -29,7 +30,6 @@ import requests
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from botocore.exceptions import ClientError
 from strands import Agent, tool
-
 
 WORKLOAD_NAME = os.environ.get("WORKLOAD_NAME", "obo-usecase1-okta-realworld")
 ACTOR_PROVIDER_NAME = os.environ.get("ACTOR_PROVIDER_NAME", "obo-uc1-okta-realworld-actor")
@@ -116,7 +116,7 @@ def get_my_profile() -> dict[str, Any]:
             "error": (
                 "Agent deployment missing OKTA_DOMAIN environment variable. "
                 "Re-run `python ../deploy/02_patch_agentcore_json.py` followed by "
-                "`agentcore deploy -y -v` to push the Okta coordinates into the "
+                "`agentcore deploy` to push the Okta coordinates into the "
                 "deployed container, then try again."
             ),
             "_hint_for_llm": "Report this error verbatim to the user. Do not paraphrase.",
