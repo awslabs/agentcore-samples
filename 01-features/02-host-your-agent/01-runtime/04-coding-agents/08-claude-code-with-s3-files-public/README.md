@@ -9,6 +9,13 @@ The Runtime uses **`PUBLIC` network mode**: no VPC, subnets, NAT gateway, securi
 group, or S3 Files mount targets. The Runtime mounts the access point through the
 regional S3 Files endpoint over TLS, authorized by its execution role.
 
+> [!WARNING]
+> `PUBLIC` describes the network path of the mount, not anonymous access to the
+> Runtime. Invoking it still requires AWS credentials allowed to call
+> `bedrock-agentcore:InvokeAgentRuntime`. The agent runs Claude Code with
+> `--dangerously-skip-permissions` on a writable mount shared by every session, so use
+> this sample only with trusted invokers and trusted prompts.
+
 It also uses a **build warmup hook**, so the Claude Code CLI is already in memory
 when a session starts on Runtime V2, which `PUBLIC` mode requires.
 
@@ -143,5 +150,5 @@ not enough, because that VM is not snapshotted.
 | `HTTP 400 ... in PUBLIC network mode require platformVersion V2` | The request did not set `platformVersion: "V2"`. |
 | `HTTP 400 ... require VPC network mode` | The Region does not support file systems in `PUBLIC` network mode yet. Use a supported Region. |
 | `HTTP 400` on an access point ARN | The access point is in another account or Region, or it does not exist. |
-| `HTTP 424 ... mount failed: access denied` | The execution role lacks a PUBLIC mount action (`CreateMountSession` or `s3files-endpoint:ClientMount`), or a file system policy requires access through a mount target. |
+| `HTTP 424 ... mount failed: access denied` | The execution role lacks a PUBLIC mount action (`CreateMountSession` or `s3files-endpoint:ClientMount`), its `s3files:AccessPointArn` condition does not match the configured access point, or a file system policy requires access through a mount target. |
 | Writes fail with `Read-only file system` | The execution role lacks `s3files:ClientWrite` / `s3files-endpoint:ClientWrite`. |

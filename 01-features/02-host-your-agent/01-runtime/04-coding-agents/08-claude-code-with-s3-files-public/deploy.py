@@ -69,20 +69,33 @@ def permissions_policy() -> dict:
     return {
         "Version": "2012-10-17",
         "Statement": [
+            # PUBLIC mount: no mount-target actions. The Runtime opens a mount session
+            # on the regional public endpoint and mounts over TLS.
             {
-                # PUBLIC mount: no mount-target actions. The runtime opens a mount
-                # session on the regional public endpoint and mounts over TLS.
-                "Sid": "S3FilesPublicMount",
+                "Sid": "S3FilesDescribeAccessPoint",
+                "Effect": "Allow",
+                "Action": ["s3files:GetAccessPoint"],
+                "Resource": AP_ARN,
+            },
+            {
+                "Sid": "S3FilesCreateMountSession",
+                "Effect": "Allow",
+                "Action": ["s3files:CreateMountSession"],
+                "Resource": FS_ARN,
+            },
+            {
+                # Mount and write only through the configured access point, which
+                # enforces its POSIX user and root directory.
+                "Sid": "S3FilesMountThroughAccessPoint",
                 "Effect": "Allow",
                 "Action": [
-                    "s3files:GetAccessPoint",
-                    "s3files:CreateMountSession",
                     "s3files:ClientMount",
                     "s3files:ClientWrite",
                     "s3files-endpoint:ClientMount",
                     "s3files-endpoint:ClientWrite",
                 ],
-                "Resource": [FS_ARN, AP_ARN],
+                "Resource": FS_ARN,
+                "Condition": {"ArnEquals": {"s3files:AccessPointArn": AP_ARN}},
             },
             {
                 "Sid": "BedrockModelInvocation",
