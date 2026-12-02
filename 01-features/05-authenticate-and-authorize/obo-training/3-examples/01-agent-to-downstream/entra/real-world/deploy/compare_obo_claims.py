@@ -65,6 +65,26 @@ def _fetch_logs(runtime_name: str, since: str) -> str:
     return result.stdout + result.stderr
 
 
+def _message_text(line: str) -> str:
+    """Return the log message carried by one `agentcore logs runtime` output line.
+
+    The CLI prints `<ISO timestamp>  <message>`, and the agent's `app.logger`
+    (BedrockAgentCoreApp) writes each record as a JSON object, so the message
+    usually looks like `{"timestamp": ..., "message": "CLAIMS_INBOUND: {\\"aud\\": ...}", ...}`.
+    Unwrap that object so the claims JSON is not escaped; plain lines pass through.
+    """
+    start = line.find("{")
+    if start == -1:
+        return line
+    try:
+        record = json.loads(line[start:])
+    except json.JSONDecodeError:
+        return line
+    if isinstance(record, dict) and isinstance(record.get("message"), str):
+        return record["message"]
+    return line
+
+
 def _extract_claims_pair(log_text: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
     """Find the most recent (inbound, outbound) claims pair in the log stream.
 
@@ -81,7 +101,8 @@ def _extract_claims_pair(log_text: str) -> tuple[dict[str, Any], dict[str, Any]]
     pairs: list[tuple[dict, dict]] = []
     last_inbound: dict | None = None
 
-    for line in log_text.splitlines():
+    for raw_line in log_text.splitlines():
+        line = _message_text(raw_line)
         m_in = inbound_re.search(line)
         if m_in:
             try:

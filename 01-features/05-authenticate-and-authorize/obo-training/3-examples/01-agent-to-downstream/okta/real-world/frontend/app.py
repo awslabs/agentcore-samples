@@ -24,6 +24,7 @@ from typing import Any
 
 import httpx
 import uvicorn
+from authlib.integrations.base_client import OAuthError
 from authlib.integrations.starlette_client import OAuth
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
@@ -97,8 +98,8 @@ async def login(request: Request):
 async def callback(request: Request) -> RedirectResponse:
     try:
         token = await oauth.okta.authorize_access_token(request)
-    except Exception as e:
-        raise HTTPException(400, f"OAuth callback failed: {e}")
+    except (OAuthError, httpx.HTTPError) as e:
+        raise HTTPException(400, f"OAuth callback failed: {e}") from e
 
     access_token = token.get("access_token")
     if not access_token:

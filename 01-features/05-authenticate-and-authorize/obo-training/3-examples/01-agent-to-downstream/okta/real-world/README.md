@@ -186,9 +186,9 @@ cp agent/pyproject.toml "$AGENT_RUNTIME_NAME"/app/"$AGENT_RUNTIME_NAME"/
 cd "$AGENT_RUNTIME_NAME"
 ```
 
-[`agent/pyproject.toml`](./agent/pyproject.toml) declares the runtime's dependencies (including `aws-opentelemetry-distro`, which AgentCore Runtime uses to instrument CodeZip Python agents). All further `agentcore …` commands run from inside `$AGENT_RUNTIME_NAME/`. Helper Python scripts (`python ../deploy/...`) still live one level up.
+[`agent/pyproject.toml`](./agent/pyproject.toml) declares the runtime's dependencies (including `aws-opentelemetry-distro`, which AgentCore Runtime uses to instrument CodeZip Python agents). `agentcore add runtime` sets the runtime's `runtimeVersion` to `PYTHON_3_14` (the CLI default for CodeZip Python; it shows in `agentcore/agentcore.json`), and these dependencies install on Python 3.14. All further `agentcore …` commands run from inside `$AGENT_RUNTIME_NAME/`. Helper Python scripts (`python ../deploy/...`) still live one level up.
 
-> The project folder is ignored by `obo-training/.gitignore`. The project's own `.gitignore`, written by `agentcore create`, re-includes `agentcore/.cli/deployed-state.json` (your account ID and resource ARNs); delete that line if you ever commit the project.
+> `obo-training/.gitignore` ignores project folders named `oboUc*Agent/` (the default name qualifies), and the `agentcore/` and `app/` folders of any `*Agent/` project. If you set a different `AGENT_RUNTIME_NAME`, add `real-world/<your name>/` to that `.gitignore` before you commit anything: `agentcore/agentcore.json` holds your tenant and client IDs. The project's own `.gitignore`, written by `agentcore create`, re-includes `agentcore/.cli/deployed-state.json` (your account ID and resource ARNs); delete that line if you ever commit the project.
 
 ### 7. Add the runtime with Okta JWT inbound auth
 
@@ -353,7 +353,7 @@ real-world/
 ├── agent/                 ← canonical OBO Strands agent
 │   ├── agent.py           ← copied into app/<name>/main.py by you in step 6
 │   ├── pyproject.toml     ← runtime dependencies, copied next to main.py in step 6
-│   ├── requirements.txt   ← same set, for running agent.py locally
+│   ├── requirements.txt   ← same dependencies, for running agent.py locally
 │   └── README.md
 │
 ├── deploy/                ← helper scripts around the AgentCore CLI

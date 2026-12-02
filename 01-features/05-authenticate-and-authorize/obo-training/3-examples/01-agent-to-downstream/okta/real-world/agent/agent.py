@@ -176,7 +176,7 @@ def _decode_token_claims(token: str) -> dict[str, Any]:
         payload = token.split(".")[1]
         payload += "=" * (-len(payload) % 4)
         return _json.loads(_b64.urlsafe_b64decode(payload))
-    except Exception:
+    except (IndexError, ValueError):  # not a JWT; binascii.Error and JSONDecodeError are ValueErrors
         return {}
 
 

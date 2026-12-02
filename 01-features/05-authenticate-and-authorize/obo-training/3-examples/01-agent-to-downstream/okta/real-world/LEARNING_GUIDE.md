@@ -263,10 +263,10 @@ A+B+C triangulate:
 
 4. Ask another question in the UI.
 
-5. Compare in Terminal 2. Requires `jq` (`brew install jq`):
+5. Compare in Terminal 2. Requires `jq` (`brew install jq`). Each line `agentcore logs runtime` prints is `<timestamp>  <log record>`, and the agent's logger writes each record as JSON (`{"timestamp": ..., "message": "CLAIMS_INBOUND: {...}", ...}`), so the first line strips the timestamp and unwraps `message`:
 
    ```bash
-   logs=$(agentcore logs runtime --name oboUc1OktaAgent --since 2m)
+   logs=$(agentcore logs runtime --name oboUc1OktaAgent --since 2m | sed -E 's/^[^ ]+  //' | jq -Rr '(fromjson? | .message?) // .')
    inb=$(echo "$logs" | grep "CLAIMS_INBOUND:"  | tail -1 | sed -E 's/.*CLAIMS_INBOUND: //')
    out=$(echo "$logs" | grep "CLAIMS_OUTBOUND:" | tail -1 | sed -E 's/.*CLAIMS_OUTBOUND: //')
 

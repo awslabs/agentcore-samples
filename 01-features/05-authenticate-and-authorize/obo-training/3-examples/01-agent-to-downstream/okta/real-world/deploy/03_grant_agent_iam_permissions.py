@@ -63,7 +63,7 @@ def _agentcore_json(project_dir: Path, *args: str) -> dict:
 
 
 def _find_agent_execution_role(project_dir: Path, agent_runtime_name: str, region: str) -> str:
-    """Find the IAM execution role the CLI created for the agent.
+    """Find the ARN of the IAM execution role the CLI created for the agent.
 
     `agentcore status --json` lists the project's deployed resources; the
     runtime's ARN ends in `runtime/<runtime-id>`. `agentcore runtime get`
@@ -96,7 +96,7 @@ def _find_agent_execution_role(project_dir: Path, agent_runtime_name: str, regio
     if not role_arn:
         print(f"ERROR: `agentcore runtime get --id {runtime_id}` returned no roleArn.", file=sys.stderr)
         sys.exit(1)
-    return role_arn.rsplit("/", 1)[-1]
+    return role_arn
 
 
 def _build_policy(region: str, account_id: str, workload_name: str) -> dict:
@@ -153,7 +153,17 @@ def main() -> None:
     print(f"Region:   {region}")
     print(f"Workload: {workload_name}")
 
-    role_name = _find_agent_execution_role(example_root / agent_runtime_name, agent_runtime_name, region)
+    role_arn = _find_agent_execution_role(example_root / agent_runtime_name, agent_runtime_name, region)
+    role_account = role_arn.split(":")[4] if role_arn.count(":") >= 5 else ""
+    if role_account != account_id:
+        print(
+            f"ERROR: the runtime's execution role {role_arn} is not in the account of your current "
+            f"AWS credentials ({account_id}).\n"
+            f"Use the credentials you deployed with (`agentcore deploy`), or check agentcore/aws-targets.json.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    role_name = role_arn.rsplit("/", 1)[-1]
     print(f"Role:     {role_name}")
     print()
 

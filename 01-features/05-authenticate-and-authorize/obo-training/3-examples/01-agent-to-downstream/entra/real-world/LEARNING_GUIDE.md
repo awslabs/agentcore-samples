@@ -303,14 +303,20 @@ If all three line up, you have end-to-end proof that a user JWT was exchanged fo
 
 6. Compare in Terminal 2.
 
+   Each line `agentcore logs runtime` prints is `<timestamp>  <log record>`, and the agent's logger writes each record as JSON (`{"timestamp": ..., "message": "CLAIMS_INBOUND: {...}", ...}`). The `sed` + `jq` step below strips the timestamp and unwraps `message`, so the claims JSON comes out unescaped. All three views need `jq` (`brew install jq` on macOS).
+
    **Raw view** — just dump the two JSON blobs and look:
    ```bash
-   agentcore logs runtime --name oboUc1EntraAgent --since 2m | grep -E "CLAIMS_INBOUND|CLAIMS_OUTBOUND"
+   agentcore logs runtime --name oboUc1EntraAgent --since 2m \
+     | sed -E 's/^[^ ]+  //' | jq -Rr '(fromjson? | .message?) // .' \
+     | grep -E "CLAIMS_INBOUND|CLAIMS_OUTBOUND"
    ```
 
    **Pretty-printed (each token on its own):**
    ```bash
-   agentcore logs runtime --name oboUc1EntraAgent --since 2m | grep -E "CLAIMS_INBOUND|CLAIMS_OUTBOUND" \
+   agentcore logs runtime --name oboUc1EntraAgent --since 2m \
+     | sed -E 's/^[^ ]+  //' | jq -Rr '(fromjson? | .message?) // .' \
+     | grep -E "CLAIMS_INBOUND|CLAIMS_OUTBOUND" \
      | sed -E 's/.*CLAIMS_(INBOUND|OUTBOUND): (.*)/\1: \2/' \
      | while IFS= read -r line; do
          label="${line%%:*}"
@@ -320,9 +326,9 @@ If all three line up, you have end-to-end proof that a user JWT was exchanged fo
        done
    ```
 
-   **Side-by-side of the teaching-relevant claims** — this is what makes the OBO transformation click. Requires `jq` (`brew install jq` on macOS):
+   **Side-by-side of the teaching-relevant claims** — this is what makes the OBO transformation click:
    ```bash
-   logs=$(agentcore logs runtime --name oboUc1EntraAgent --since 2m)
+   logs=$(agentcore logs runtime --name oboUc1EntraAgent --since 2m | sed -E 's/^[^ ]+  //' | jq -Rr '(fromjson? | .message?) // .')
    inb=$(echo "$logs" | grep "CLAIMS_INBOUND:"  | tail -1 | sed -E 's/.*CLAIMS_INBOUND: //')
    out=$(echo "$logs" | grep "CLAIMS_OUTBOUND:" | tail -1 | sed -E 's/.*CLAIMS_OUTBOUND: //')
 

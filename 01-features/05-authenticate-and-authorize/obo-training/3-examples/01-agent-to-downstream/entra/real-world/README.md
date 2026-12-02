@@ -224,11 +224,11 @@ cp agent/pyproject.toml "$AGENT_RUNTIME_NAME"/app/"$AGENT_RUNTIME_NAME"/
 cd "$AGENT_RUNTIME_NAME"
 ```
 
-`agent/agent.py` in this repo is the canonical OBO-aware Strands agent; it becomes the runtime's `main.py` entrypoint. [`agent/pyproject.toml`](./agent/pyproject.toml) declares the runtime's dependencies (`bedrock-agentcore`, `boto3`, `requests`, `strands-agents`, and `aws-opentelemetry-distro`, which AgentCore Runtime uses to instrument CodeZip Python agents).
+`agent/agent.py` in this repo is the canonical OBO-aware Strands agent; it becomes the runtime's `main.py` entrypoint. [`agent/pyproject.toml`](./agent/pyproject.toml) declares the runtime's dependencies (`bedrock-agentcore`, `boto3`, `requests`, `strands-agents`, and `aws-opentelemetry-distro`, which AgentCore Runtime uses to instrument CodeZip Python agents). `agentcore add runtime` sets the runtime's `runtimeVersion` to `PYTHON_3_14` (the CLI default for CodeZip Python; it shows in `agentcore/agentcore.json`), and these dependencies install on Python 3.14.
 
 > For the rest of the README, all `agentcore …` commands should be run from inside the `$AGENT_RUNTIME_NAME/` folder. Helper Python scripts (`python deploy/...`) still live one level up in `real-world/` — the path is handled in each script.
 
-> The project folder is ignored by `obo-training/.gitignore`. The project's own `.gitignore`, written by `agentcore create`, re-includes `agentcore/.cli/deployed-state.json` (your account ID and resource ARNs); delete that line if you ever commit the project.
+> `obo-training/.gitignore` ignores project folders named `oboUc*Agent/` (the default name qualifies), and the `agentcore/` and `app/` folders of any `*Agent/` project. If you set a different `AGENT_RUNTIME_NAME`, add `real-world/<your name>/` to that `.gitignore` before you commit anything: `agentcore/agentcore.json` holds your tenant and client IDs. The project's own `.gitignore`, written by `agentcore create`, re-includes `agentcore/.cli/deployed-state.json` (your account ID and resource ARNs); delete that line if you ever commit the project.
 
 ### 7. Add the runtime with Entra JWT inbound auth
 
@@ -515,7 +515,7 @@ cd ..
 python deploy/teardown.py                                  # deletes AgentCore Identity resources
 
 # Optional: delete the scaffolded CLI project (to start fresh)
-rm -rf oboUc1EntraAgent/
+rm -rf "$AGENT_RUNTIME_NAME"/
 
 # Optional: clear the invoke URL so step 11 has something to fill next time
 sed -i.bak 's|^AGENT_RUNTIME_INVOKE_URL=.*|AGENT_RUNTIME_INVOKE_URL=|' .env && rm .env.bak
@@ -546,7 +546,7 @@ real-world/
 ├── agent/                 ← canonical OBO Strands agent
 │   ├── agent.py           ← copied into app/<name>/main.py by you in step 6
 │   ├── pyproject.toml     ← runtime dependencies, copied next to main.py in step 6
-│   ├── requirements.txt   ← same set, for running agent.py locally
+│   ├── requirements.txt   ← same dependencies, for running agent.py locally
 │   └── README.md
 │
 ├── deploy/                ← helper scripts that complement the AgentCore CLI
