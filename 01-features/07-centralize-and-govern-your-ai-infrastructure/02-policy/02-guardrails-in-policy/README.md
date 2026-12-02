@@ -209,6 +209,16 @@ when guardrails {
 | `<operator>` | `.greaterThan()` · `.greaterThanOrEqual()` · `.lessThan()` · `.lessThanOrEqual()` |
 | `<threshold>` | Decimal string e.g. `"0.5"`. Scores are discrete: `0, 0.2, 0.4, 0.6, 0.8, 1.0` |
 
+`SensitiveInformation` returns detections rather than a score per category, so it doesn't support
+`["<CATEGORY>"]` indexing; the service rejects such a policy. Use an aggregation instead, as
+`block_ssn` and `block_credit_cards` do:
+
+```cedar
+BedrockGuardrails::SensitiveInformation(["US_SOCIAL_SECURITY_NUMBER"], [context.input.message])
+  .maxConfidenceScore()
+  .greaterThanOrEqual(decimal("0.5"))
+```
+
 ### Available guardrail categories
 
 **ContentFilter** (`BedrockGuardrails::ContentFilter`):
@@ -234,7 +244,7 @@ You can apply comparison operators to any of the following aggregations:
 
 | Aggregation | Description | Example |
 |:------------|:------------|:--------|
-| `["<CATEGORY>"].confidenceScore` | Score for a specific category | `["HATE"].confidenceScore` |
+| `["<CATEGORY>"].confidenceScore` | Score for a specific category. Not available for `SensitiveInformation` | `["HATE"].confidenceScore` |
 | `.maxConfidenceScore()` | Maximum confidence across all scanned categories | `.maxConfidenceScore()` |
 | `.minConfidenceScore()` | Minimum confidence across all scanned categories | `.minConfidenceScore()` |
 | `.count()` | Number of findings detected | `.count()` |

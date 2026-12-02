@@ -453,6 +453,10 @@ def create_all_guardrail_policies(ctrl, engine_id: str, gateway_arn: str) -> dic
     Create all guardrail policies for the insurance underwriting gateway.
 
     Guardrail policies use Cedar 'when guardrails { BedrockGuardrails::... }' syntax.
+    SensitiveInformation returns detections rather than per-category scores, so the
+    service rejects ["<CATEGORY>"].confidenceScore on it; those two policies use the
+    maxConfidenceScore() aggregation over the single category they name.
+
     The guardrails scan the `message` argument of create_application for:
       - Violent/threatening content (contentFilter: VIOLENCE)
       - Jailbreak/prompt injection attempts (promptAttack: JAILBREAK)
@@ -513,8 +517,8 @@ def create_all_guardrail_policies(ctrl, engine_id: str, gateway_arn: str) -> dic
         "block_ssn",
         f"forbid({scope})\n"
         f"when guardrails {{\n"
-        f'  BedrockGuardrails::SensitiveInformation(["US_SOCIAL_SECURITY_NUMBER"], [context.input.message])["US_SOCIAL_SECURITY_NUMBER"]\n'
-        f"  .confidenceScore\n"
+        f'  BedrockGuardrails::SensitiveInformation(["US_SOCIAL_SECURITY_NUMBER"], [context.input.message])\n'
+        f"  .maxConfidenceScore()\n"
         f'  .greaterThanOrEqual(decimal("0.5"))\n'
         f"}};",
     )
@@ -527,8 +531,8 @@ def create_all_guardrail_policies(ctrl, engine_id: str, gateway_arn: str) -> dic
         "block_credit_cards",
         f"forbid({scope})\n"
         f"when guardrails {{\n"
-        f'  BedrockGuardrails::SensitiveInformation(["CREDIT_DEBIT_CARD_NUMBER"], [context.input.message])["CREDIT_DEBIT_CARD_NUMBER"]\n'
-        f"  .confidenceScore\n"
+        f'  BedrockGuardrails::SensitiveInformation(["CREDIT_DEBIT_CARD_NUMBER"], [context.input.message])\n'
+        f"  .maxConfidenceScore()\n"
         f'  .greaterThanOrEqual(decimal("0.5"))\n'
         f"}};",
     )
