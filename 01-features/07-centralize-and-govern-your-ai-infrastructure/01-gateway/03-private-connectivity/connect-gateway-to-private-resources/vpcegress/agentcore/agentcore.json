@@ -1,7 +1,6 @@
 {
-  "$schema": "https://schema.agentcore.aws.dev/v1/agentcore.json",
   "name": "vpcegress",
-  "version": 1,
+  "version": 2,
   "managedBy": "CDK",
   "tags": {
     "agentcore:created-by": "agentcore-cli",
@@ -14,7 +13,5 @@
   "onlineEvalConfigs": [],
   "agentCoreGateways": [],
   "policyEngines": [],
-  "configBundles": [],
-  "abTests": [],
-  "httpGateways": []
+  "configBundles": []
 }
