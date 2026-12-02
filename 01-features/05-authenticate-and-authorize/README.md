@@ -88,6 +88,7 @@ AgentCore identity integrates seamlessly with other AgentCore components:
 | `06-okta-xaa/` | Okta Cross-App Access: an agent reaches a resource app through Okta's identity-assertion grant |
 | `07-consent-portal-auth-code-flow-targets/` | Managed consent dashboard end-to-end: FastAPI BFF → agent on Runtime → Gateway → GitHub MCP server over the authorization code flow (3LO). Users connect GitHub themselves on the AWS-hosted consent portal (Entra ID or Okta) |
 | `08-okta-xaa-delegation-chain/` | Okta **Cross App Access** (ID-JAG) performed by a **gateway interceptor** rather than the agent: user → BFF → Runtime → Gateway → API, with an OBO exchange on the way in and a two-leg ID-JAG on the way out. The API receives a token whose `sub` is the human and whose `act` is the agent |
+| `09-agent-workload-identity/` | IAM **agent and workload identity** (preview): give a Runtime agent its own identity, so an S3 bucket policy admits one agent instead of every agent on the execution role, and CloudTrail shows which agent the role acted for |
 | `obo-training/` | On-Behalf-Of training curriculum: concept guides plus worked Entra and Okta examples for agent-to-downstream and agent-via-gateway |
 | [Historical Okta three-tier demo](okta-auth-three-tier-end-to-end-demo/) | Choosing between inbound authentication, workload authorization and delegated user access; replacement paths and ownership notes |
 | `auth0-multi-agent-obo/` | Multi-agent RFC 8693 On-Behalf-Of token exchange via Auth0: coordinator mints attenuated tokens per sub-agent rather than forwarding the user JWT |
@@ -119,6 +120,7 @@ followed by combined multi-flow examples in `03-m2m-3lo/` and `04-entra-obo-mcp-
 | Okta Cross-App Access | 06-okta-xaa/ | Agent reaches a resource app via Okta's identity-assertion grant |
 | Consent portal + authorization-code-flow MCP target | 07-consent-portal-auth-code-flow-targets/ | Hosted consent dashboard where end users grant the agent GitHub access out of band |
 | Cross App Access (ID-JAG) at the gateway | 08-okta-xaa-delegation-chain/ | Gateway interceptor runs the ID-JAG legs; the agent never holds the resource credential |
+| Agent and workload identity (IAM) | 09-agent-workload-identity/ | Resource policies and CloudTrail that tell apart agents sharing one execution role (`aws:OriginIdentity/Subject`) |
 | Auth0 OBO (multi-agent) | auth0-multi-agent-obo/ | Coordinator mints scoped tokens per sub-agent using RFC 8693 via Auth0 |
 
 ## Finding Things
@@ -152,6 +154,7 @@ followed by combined multi-flow examples in `03-m2m-3lo/` and `04-entra-obo-mcp-
 - AWS CLI configured with credentials
 - Node.js 20+ and `@aws/agentcore` npm package (for `03-m2m-3lo/`, `07-consent-portal-auth-code-flow-targets/`, and `obo-training/3-examples/`)
 - AWS CDK (`npm install -g aws-cdk`) for `04-inbound-auth-pingfederate/`, and for any folder deployed with the AgentCore CLI
+- boto3/botocore **≥ 1.44.17** and `bedrock-agentcore` **≥ 1.30.0** for `09-agent-workload-identity/` — earlier releases have no IAM workload identity APIs, and earlier SDKs don't attach the agent's identity to its credentials
 - boto3/botocore **≥ 1.43.88** for `07-consent-portal-auth-code-flow-targets/` — earlier releases have no consent-portal operations in the `bedrock-agentcore-control` model
 - Bedrock model access: enable `claude-haiku-4-5` and/or `claude-sonnet-4-5` in the Bedrock console
 - identity provider accounts as needed (see individual sub-folder READMEs)
