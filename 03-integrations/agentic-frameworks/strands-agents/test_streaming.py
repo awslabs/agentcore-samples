@@ -54,7 +54,9 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
                     headers={"Content-Type": "text/event-stream"},
                     content=(
                         frame("response.output_item.added", item=tool)
-                        + frame("response.function_call_arguments.done", item_id="fc_demo", arguments='{"city":"Seattle"}')
+                        + frame(
+                            "response.function_call_arguments.done", item_id="fc_demo", arguments='{"city":"Seattle"}'
+                        )
                         + frame("response.completed", response={})
                     ),
                 )

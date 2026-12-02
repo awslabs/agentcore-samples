@@ -2,6 +2,8 @@
 
 A travel assistant routes trip planning to a Travel Expert and dining questions to a Food Expert. Each specialist has OpenAI's hosted web search tool. The triage decision and search results are model-dependent. Both this example and the simpler `openai_agents_hello_world.py` accept `{"prompt": "..."}` and return `{"result": "..."}`. This is the OpenAI **Agents SDK**, not the Assistants API or a Strands model adapter.
 
+The handoff defaults to `gpt-6.1-terra`. Set `OPENAI_MODEL_ID` to override it with a model that supports the Responses API, function calls and hosted web search. The deployment walkthrough packages the handoff entrypoint, not the separate hello-world example.
+
 ## Try the handoff without credentials
 
 From this sample directory, with uv and Python 3.13:
