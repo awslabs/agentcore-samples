@@ -7,6 +7,7 @@ The first run creates the IAM execution role and the Runtime. Later runs (for ex
 after setup.sh pushed a new image) update the same Runtime. An update replaces the
 whole configuration, so every field below is sent every time.
 """
+
 from __future__ import annotations
 
 import json
@@ -14,7 +15,6 @@ import sys
 import time
 
 import botocore
-
 from common import REGION, cfg, control, load_runtime, save_runtime, session
 
 MOUNT_PATH = "/mnt/s3files"
@@ -33,8 +33,7 @@ def check_sdk() -> None:
     """This sample needs boto3/botocore 1.44.15 or newer."""
     version = tuple(int(part) for part in botocore.__version__.split(".")[:3])
     if version < MIN_BOTOCORE:
-        sys.exit(f"Error: botocore {botocore.__version__} is too old. "
-                 "Run: pip install --upgrade 'boto3>=1.44.15'")
+        sys.exit(f"Error: botocore {botocore.__version__} is too old. Run: pip install --upgrade 'boto3>=1.44.15'")
 
 
 check_sdk()
@@ -52,15 +51,17 @@ ROLE_NAME = f"agentcore-{AGENT_NAME}-role"
 def trust_policy() -> dict:
     return {
         "Version": "2012-10-17",
-        "Statement": [{
-            "Effect": "Allow",
-            "Principal": {"Service": "bedrock-agentcore.amazonaws.com"},
-            "Action": "sts:AssumeRole",
-            "Condition": {
-                "StringEquals": {"aws:SourceAccount": ACCOUNT_ID},
-                "ArnLike": {"aws:SourceArn": f"arn:aws:bedrock-agentcore:{REGION}:{ACCOUNT_ID}:*"},
-            },
-        }],
+        "Statement": [
+            {
+                "Effect": "Allow",
+                "Principal": {"Service": "bedrock-agentcore.amazonaws.com"},
+                "Action": "sts:AssumeRole",
+                "Condition": {
+                    "StringEquals": {"aws:SourceAccount": ACCOUNT_ID},
+                    "ArnLike": {"aws:SourceArn": f"arn:aws:bedrock-agentcore:{REGION}:{ACCOUNT_ID}:*"},
+                },
+            }
+        ],
     }
 
 
@@ -122,8 +123,12 @@ def permissions_policy() -> dict:
             {
                 "Sid": "Logs",
                 "Effect": "Allow",
-                "Action": ["logs:CreateLogGroup", "logs:DescribeLogStreams",
-                           "logs:CreateLogStream", "logs:PutLogEvents"],
+                "Action": [
+                    "logs:CreateLogGroup",
+                    "logs:DescribeLogStreams",
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents",
+                ],
                 "Resource": [log_group, f"{log_group}:log-stream:*"],
             },
             {
@@ -149,12 +154,12 @@ def ensure_role() -> str:
     except iam.exceptions.EntityAlreadyExistsException:
         role_arn = f"arn:aws:iam::{ACCOUNT_ID}:role/{ROLE_NAME}"
         print(f"IAM role exists: {role_arn}")
-        iam.update_assume_role_policy(RoleName=ROLE_NAME,
-                                      PolicyDocument=json.dumps(trust_policy()))
+        iam.update_assume_role_policy(RoleName=ROLE_NAME, PolicyDocument=json.dumps(trust_policy()))
         created = False
 
-    iam.put_role_policy(RoleName=ROLE_NAME, PolicyName=f"{AGENT_NAME}-policy",
-                        PolicyDocument=json.dumps(permissions_policy()))
+    iam.put_role_policy(
+        RoleName=ROLE_NAME, PolicyName=f"{AGENT_NAME}-policy", PolicyDocument=json.dumps(permissions_policy())
+    )
     print("Waiting for IAM propagation...")
     time.sleep(15 if created else 10)
     return role_arn
@@ -215,17 +220,19 @@ def main() -> None:
         runtime_id = resp["agentRuntimeId"]
 
     rt = wait_ready(ctl, runtime_id)
-    save_runtime({
-        "agent_name": AGENT_NAME,
-        "runtime_id": runtime_id,
-        "runtime_arn": resp["agentRuntimeArn"],
-        "role_name": ROLE_NAME,
-        "region": REGION,
-        "ecr_uri": ECR_URI,
-        "platform_version": rt.get("platformVersion"),
-        "s3files_access_point_arn": AP_ARN,
-        "s3files_mount_path": MOUNT_PATH,
-    })
+    save_runtime(
+        {
+            "agent_name": AGENT_NAME,
+            "runtime_id": runtime_id,
+            "runtime_arn": resp["agentRuntimeArn"],
+            "role_name": ROLE_NAME,
+            "region": REGION,
+            "ecr_uri": ECR_URI,
+            "platform_version": rt.get("platformVersion"),
+            "s3files_access_point_arn": AP_ARN,
+            "s3files_mount_path": MOUNT_PATH,
+        }
+    )
 
     print("\nReady. Saved runtime_config.json")
     print('  Next: python invoke.py "what skills do you have?"')

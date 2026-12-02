@@ -7,6 +7,7 @@ Usage:
 Without --session, each call starts a new Runtime session (a fresh microVM that
 mounts the same S3 Files access point).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -14,7 +15,6 @@ import json
 import uuid
 
 from botocore.exceptions import ClientError
-
 from common import data, load_runtime
 
 
@@ -46,8 +46,8 @@ def main() -> None:
     print(f"Request ID: {resp['ResponseMetadata'].get('RequestId', 'N/A')}")
     print(f"Status:     {resp.get('statusCode', 'N/A')}\n")
     print(body.get("response") or body.get("error") or body)
-    print(f"\nContinue this session:  python invoke.py --session {session_id} \"...\"")
-    print(f"Run a command in it:    python exec_cmd.py --session {session_id} \"ls -R /mnt/s3files\"")
+    print(f'\nContinue this session:  python invoke.py --session {session_id} "..."')
+    print(f'Run a command in it:    python exec_cmd.py --session {session_id} "ls -R /mnt/s3files"')
 
 
 if __name__ == "__main__":

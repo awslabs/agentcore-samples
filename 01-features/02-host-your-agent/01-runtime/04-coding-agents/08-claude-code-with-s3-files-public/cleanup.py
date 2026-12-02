@@ -3,6 +3,7 @@
 Usage:
     python cleanup.py
 """
+
 from __future__ import annotations
 
 import os
@@ -44,8 +45,7 @@ def delete_stack(stack_name: str) -> None:
     cfn = session().client("cloudformation")
     print(f"Deleting stack {stack_name} (S3 Files file system and access point)...")
     cfn.delete_stack(StackName=stack_name)
-    cfn.get_waiter("stack_delete_complete").wait(
-        StackName=stack_name, WaiterConfig={"Delay": 15, "MaxAttempts": 40})
+    cfn.get_waiter("stack_delete_complete").wait(StackName=stack_name, WaiterConfig={"Delay": 15, "MaxAttempts": 40})
     print("  Stack deleted")
 
 

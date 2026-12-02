@@ -23,6 +23,7 @@ and a non-2xx answer fails the build, so the handler always answers 200.
 The warmup never touches /mnt/s3files: the file system is mounted per session, not
 during the build.
 """
+
 from __future__ import annotations
 
 import ctypes
@@ -42,7 +43,7 @@ SKILLS_DIR = os.path.join(MOUNT_PATH, "skills")
 CLAUDE = os.environ.get("CLAUDE_BIN", "/opt/claude-code/bin/claude")
 MODEL = os.environ.get("CLAUDE_MODEL", "global.anthropic.claude-sonnet-5-5")
 CLAUDE_TIMEOUT_S = 300
-MAX_BODY_BYTES = 1 << 20          # reject request bodies over 1 MiB
+MAX_BODY_BYTES = 1 << 20  # reject request bodies over 1 MiB
 SESSION_ID_RE = re.compile(r"[A-Za-z0-9-]{1,64}")  # Claude Code session IDs are UUIDs
 
 WARMUP_MODE = os.environ.get("WARMUP_MODE", "off")
@@ -79,14 +80,22 @@ def _set_busy(delta: int) -> None:
 def run_claude(prompt: str, session_id: str | None) -> dict:
     # The ~/.claude/skills symlink points here; create it on first use of the mount.
     os.makedirs(SKILLS_DIR, exist_ok=True)
-    args = [CLAUDE, "-p", "--dangerously-skip-permissions", "--output-format", "json",
-            "--model", MODEL]
+    args = [CLAUDE, "-p", "--dangerously-skip-permissions", "--output-format", "json", "--model", MODEL]
     args += ["--resume", session_id] if session_id else ["--continue"]
 
     # The prompt goes through stdin, never argv, so it cannot be parsed as a CLI flag.
     start = time.monotonic()
-    proc = subprocess.run(args, input=prompt, capture_output=True, text=True, cwd=HOME,
-                          env={**os.environ, "HOME": HOME}, timeout=CLAUDE_TIMEOUT_S)
+    # check=False: the exit code is handled below.
+    proc = subprocess.run(
+        args,
+        input=prompt,
+        capture_output=True,
+        text=True,
+        cwd=HOME,
+        env={**os.environ, "HOME": HOME},
+        timeout=CLAUDE_TIMEOUT_S,
+        check=False,
+    )
     log("claude", exit=proc.returncode, ms=ms_since(start), resume=bool(session_id))
     if proc.returncode != 0:
         # Details go to the Runtime's logs, not to the caller.
@@ -94,8 +103,7 @@ def run_claude(prompt: str, session_id: str | None) -> dict:
         raise RuntimeError(f"claude exited with code {proc.returncode}")
     try:
         parsed = json.loads(proc.stdout)
-        return {"response": parsed.get("result", proc.stdout.strip()),
-                "sessionId": parsed.get("session_id")}
+        return {"response": parsed.get("result", proc.stdout.strip()), "sessionId": parsed.get("session_id")}
     except json.JSONDecodeError:
         return {"response": proc.stdout.strip(), "sessionId": None}
 
@@ -159,8 +167,7 @@ def run_cli_once() -> dict:
     start = time.monotonic()
     env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/tmp", "DISABLE_AUTOUPDATER": "1"}
     try:
-        proc = subprocess.run([CLAUDE, "--version"], capture_output=True, text=True,
-                              env=env, timeout=60)
+        proc = subprocess.run([CLAUDE, "--version"], capture_output=True, text=True, env=env, timeout=60, check=False)
         return {"ms": ms_since(start), "exit": proc.returncode, "out": proc.stdout.strip()[:80]}
     except Exception as exc:  # noqa: BLE001 - recorded, never fatal
         return {"ms": ms_since(start), "error": f"{type(exc).__name__}: {exc}"[:200]}
@@ -233,8 +240,7 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(prompt, str) or not prompt.strip():
             self._json({"error": "prompt must be a non-empty string"}, 400)
             return
-        if session_id is not None and not (isinstance(session_id, str)
-                                           and SESSION_ID_RE.fullmatch(session_id)):
+        if session_id is not None and not (isinstance(session_id, str) and SESSION_ID_RE.fullmatch(session_id)):
             self._json({"error": "sessionId must be a Claude Code session ID"}, 400)
             return
 
