@@ -73,7 +73,7 @@ Budget enforcement is structural; memory is additive intelligence layered on top
 
 AgentCore gives you two ways to create the Memory resource, and both are first-class:
 
-- **AgentCore CLI** — `agentcore add memory --name ResearchFacts --strategies SEMANTIC --expiry 30` provisions a semantic memory in one line. This is the right choice for most agents.
+- **AgentCore CLI** — `agentcore add memory --name ResearchFacts --strategies SEMANTIC --event-expiry-duration 30` (CLI 1.3.0+, run in a CLI project, then `agentcore deploy`) provisions a semantic memory in one line. This is the right choice for most agents.
 - **AgentCore SDK** — `MemoryControlPlaneClient.create_memory(...)` lets you set a **custom per-user `namespaceTemplates`** (`/actor/{USER_ID}/facts/`) and hands you the returned `MEMORY_ID` to use with `MemoryClient` for `batch_create_memory_records` and `retrieve_memory_records`.
 
 This tutorial needs that fine-grained namespace control (memory is scoped per end user, `/actor/{USER_ID}/facts/`), so it uses the SDK path. The payment session is minted with the `PaymentManager` SDK for the same reason — sessions are per-user, so your backend creates them scoped to the user you serve, with a custom budget and expiry.
@@ -264,9 +264,18 @@ The Memory resource is deleted whether the run succeeds or crashes. Payment sess
 
 ## Inspect / verify
 
-- **Payment stack & live status** (`agentcore status` is project-scoped — run it from Tutorial 00's scaffolded project dir):
+- **Payment stack** (`agentcore status` is project-scoped and prints JSON — run it from Tutorial 00's scaffolded project dir):
   ```bash
-  cd ../00-setup-agentcore-payments/PaymentSetup && agentcore status --type payment
+  cd ../00-setup-agentcore-payments/PaymentSetup
+  agentcore status | python3 -c '
+  import json, sys
+  for r in json.load(sys.stdin)["resources"]:
+      if r["resourceType"] == "payment-manager":
+          print("manager  ", r["name"], r.get("arn", "(not deployed)"))
+          for c in r.get("children", []):
+              print("connector", c["name"], c.get("id", "(not deployed)"))
+  '
+  cd -
   ```
 - **Session spend** — read the remaining budget for a session with the `PaymentManager` SDK (use the `paymentSessionId` the script printed):
   ```python

@@ -48,7 +48,7 @@ App Backend                          AgentCore Runtime
 
 ### How the agent code works (`payment_agent.py`)
 
-1. **`BedrockAgentCoreApp` + `@app.entrypoint`** — the standard AgentCore Runtime service contract. This file is copied into the scaffolded project as `app/PaymentAgent/main.py`.
+1. **`BedrockAgentCoreApp` + `@app.entrypoint`** — the standard AgentCore Runtime service contract. This file is copied into the scaffolded project as `app/agent/main.py`.
 2. **Payload-driven config** — the agent reads all payment context (`payment_manager_arn`, `user_id`, `payment_session_id`, `payment_instrument_id`) from the invocation payload. This keeps the agent stateless.
 3. **`AgentCorePaymentsPlugin`** — built per request from the payload context (network preferences `eip155:84532` / `base-sepolia`); it intercepts HTTP 402 responses and calls `ProcessPayment` automatically within the session budget.
 
@@ -61,8 +61,8 @@ The OpenAI variant uses the same payload contract. Its thin
 - **Tutorial 00 completed** — the shared `.env` (one directory up, `00-getting-started/.env`) is populated with `PAYMENT_MANAGER_ARN`, `USER_ID`, `INSTRUMENT_ID`, `AWS_REGION`, etc.
 - **Tutorial 01 completed** — you understand the local agent + plugin flow.
 - **Funded wallet** — the instrument from Tutorial 00 has testnet USDC and delegated signing granted ([faucet.circle.com](https://faucet.circle.com/)).
-- **AgentCore CLI** (Node.js 20+): `npm install -g @aws/agentcore@0.30.0`
-- **AWS CDK** (used by `agentcore deploy`): `npm install -g aws-cdk`
+- **AgentCore CLI 1.3.0 or later** (Node.js 20.12+): `npm install -g @aws/agentcore@^1.3.0`. The CLI bundles the AWS CDK
+  toolkit it deploys with, and `agentcore deploy` bootstraps the account/region if needed.
 - **Python 3.10+** and AWS CLI configured (`aws sts get-caller-identity`).
 - **OpenAI GPT-5.5 access on Amazon Bedrock** if you deploy the OpenAI variant.
 
@@ -87,45 +87,34 @@ curl -s http://localhost:8080/ping
 
 ### Step 2 — Scaffold the AgentCore project
 
-`agentcore create` generates a runtime project (CDK app, Dockerfile, and an `app/PaymentAgent/` package) wired for a Strands agent served over HTTP with a Bedrock model and no memory.
+`agentcore create --template agent-python-minimal` generates a runtime project (CDK app and an `app/agent/` package) with a minimal Python HTTP Runtime named `agent` and no memory. You replace its code with the Strands payment agent in Step 3 and add the Strands dependencies in Step 4.
 
 ```bash
-agentcore create --name PaymentAgent --framework Strands --protocol HTTP --model-provider Bedrock --memory none
+agentcore create --name PaymentAgent --template agent-python-minimal
 cd PaymentAgent
 ```
+
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
 
 ### Step 3 — Copy the agent into the project
 
 Replace the scaffold's placeholder entrypoint with your payment agent.
 
 ```bash
-cp ../payment_agent.py app/PaymentAgent/main.py
+cp ../payment_agent.py app/agent/main.py
 ```
 
 ### Step 4 — Set the project dependencies
 
-The runtime build installs from `app/PaymentAgent/pyproject.toml`. `payment_agent.py` imports `strands_tools`, `dotenv`, and the payments plugin (`bedrock_agentcore.payments.integrations.strands`), so list those libraries in `[project].dependencies`, then remove the stale lock so the build regenerates it with the new deps.
-
-Edit `app/PaymentAgent/pyproject.toml` so its `[project]` dependencies include:
-
-```toml
-[project]
-name = "payment-agent"
-version = "0.1.0"
-requires-python = ">=3.10"
-dependencies = [
-    "bedrock-agentcore[strands-agents]>=1.9.0",
-    "strands-agents>=1.0.0",
-    "strands-agents-tools>=0.2.0",
-    "python-dotenv>=1.0.0",
-    "boto3>=1.43.5",
-]
-```
-
-Then remove the old lock so it is regenerated with these dependencies:
+The runtime build installs from `app/agent/pyproject.toml` (and its `uv.lock`). `payment_agent.py` imports `strands_tools`, `dotenv`, and the payments plugin (`bedrock_agentcore.payments.integrations.strands`), so add those libraries with `uv add`, which updates both files. Keep the template's `aws-opentelemetry-distro` dependency: the Runtime starts the entrypoint with `opentelemetry-instrument`.
 
 ```bash
-rm -f app/PaymentAgent/uv.lock
+(cd app/agent && uv add \
+  "bedrock-agentcore[strands-agents]>=1.9.0" \
+  "strands-agents>=1.0.0" \
+  "strands-agents-tools>=0.2.0" \
+  "python-dotenv>=1.0.0" \
+  "boto3>=1.43.5")
 ```
 
 ### Step 5 — Deploy and attach payment permissions
@@ -133,16 +122,22 @@ rm -f app/PaymentAgent/uv.lock
 `agentcore deploy` builds the image and provisions the Runtime, its execution role, and CloudWatch (~2–3 min on first run while IAM roles propagate).
 
 ```bash
-agentcore deploy -y
+agentcore deploy
 agentcore status
 ```
 
-Tutorial 00 already provisioned the Payment Manager and connector, so this project deploys a plain runtime. After the deploy, attach the payment data-plane permissions the agent needs at request time — `ProcessPayment`, `GetPaymentInstrument`, and `GetPaymentSession` — to the auto-created execution role. Find the role name in the `agentcore status` output (it contains `PaymentAgent` and `Execution`), then attach an inline policy scoped to your payment manager:
+Tutorial 00 already provisioned the Payment Manager and connector, so this project deploys a plain runtime. After the deploy, attach the payment data-plane permissions the agent needs at request time — `ProcessPayment`, `GetPaymentInstrument`, and `GetPaymentSession` — to the auto-created execution role. `agentcore status` lists the Runtime ARN; look up its role, then attach an inline policy scoped to your payment manager:
 
 ```bash
-# Replace <EXECUTION_ROLE_NAME> and <PAYMENT_MANAGER_ARN> with your values.
+# Look up the Runtime's auto-created execution role (`agentcore status` prints JSON)
+RUNTIME_ARN=$(agentcore status | python3 -c 'import json, sys; print(next(r["arn"] for r in json.load(sys.stdin)["resources"] if r["resourceType"] == "runtime"))')
+EXECUTION_ROLE_ARN=$(aws bedrock-agentcore-control get-agent-runtime \
+  --agent-runtime-id "${RUNTIME_ARN##*/}" --query roleArn --output text)
+EXECUTION_ROLE_NAME=${EXECUTION_ROLE_ARN##*/}
+
+# Replace <PAYMENT_MANAGER_ARN> with your value.
 aws iam put-role-policy \
-  --role-name <EXECUTION_ROLE_NAME> \
+  --role-name "$EXECUTION_ROLE_NAME" \
   --policy-name PaymentDataPlaneAccess \
   --policy-document '{
     "Version": "2012-10-17",
@@ -163,7 +158,7 @@ aws iam put-role-policy \
 
 ### Step 6 — Mint a budgeted session (AgentCore SDK)
 
-Sessions are per-request and carry a spend budget, so you create one before each invoke, scoped to the user you serve and the budget you want to allow. The **simplest path** is to let the CLI manage the session for you: `agentcore invoke --auto-session` creates (and reuses) a session with the manager's default spend limit, so you can skip straight to Step 7. When you want to **control the budget explicitly**, mint the session with the AgentCore SDK `PaymentManager` and pass its ID to `agentcore invoke`.
+Sessions are per-request and carry a spend budget, so you create one before each invoke, scoped to the user you serve and the budget you want to allow. Mint the session with the AgentCore SDK `PaymentManager` and pass its ID in the invoke payload. (AgentCore CLI 1.3.0's `agentcore invoke` does not create payment sessions, so there is no CLI-managed session to fall back on.)
 
 Run this short script from the tutorial directory to mint a $0.50 session and print its ID:
 
@@ -200,14 +195,12 @@ Copy the printed `paymentSessionId` for the invoke in Step 7.
 
 ### Step 7 — Invoke the deployed agent
 
-This agent reads its payment context from the payload, so pass the manager ARN, user, session, and instrument in the JSON — the agent requires all four. Use the `SESSION_ID` you minted in Step 6. `agentcore invoke` is project-scoped, so run it from inside the scaffolded `PaymentAgent/` directory (where `agentcore.json` lives):
+This agent reads its payment context from the payload, so pass the manager ARN, user, session, and instrument in the JSON — the agent requires all four. Use the `SESSION_ID` you minted in Step 6. `agentcore invoke` is project-scoped, so run it from inside the scaffolded `PaymentAgent/` directory (where `agentcore.json` lives). `--payload` is the raw request body, sent as is:
 
 ```bash
 cd PaymentAgent   # agentcore invoke reads the project config here
-agentcore invoke '{"prompt": "Access this paid weather API and tell me what data you get back: https://x402-test.genesisblock.ai/api/weather", "payment_manager_arn": "<MANAGER_ARN>", "user_id": "<USER_ID>", "payment_session_id": "<SESSION_ID>", "payment_instrument_id": "<INSTRUMENT_ID>"}'
+agentcore invoke --runtime agent --payload '{"prompt": "Access this paid weather API and tell me what data you get back: https://x402-test.genesisblock.ai/api/weather", "payment_manager_arn": "<MANAGER_ARN>", "user_id": "<USER_ID>", "payment_session_id": "<SESSION_ID>", "payment_instrument_id": "<INSTRUMENT_ID>"}'
 ```
-
-If you skipped the explicit session in Step 6, let the CLI manage it instead: add `--auto-session` (with `--payment-user-id <USER_ID>`) and `agentcore invoke` creates or reuses a session with the manager's default spend limit, so you omit `payment_session_id` from the payload.
 
 > **This agent is payload-driven.** `handle_request` reads `payment_manager_arn`, `user_id`, `payment_session_id`, and `payment_instrument_id` from the payload dict and returns `{"error": "Missing required fields in payload: ..."}` if any are absent.
 
@@ -251,29 +244,23 @@ session, and the runtime can only use that existing session.
 Run from this tutorial directory:
 
 ```bash
-agentcore create \
-  --project-name OpenAIPaymentAgent \
-  --name OpenAIPaymentAgent \
-  --framework Strands \
-  --model-provider Bedrock \
-  --memory none \
-  --protocol HTTP
+agentcore create --name OpenAIPaymentAgent --template agent-python-minimal
 
-cp openai_payment_runtime.py OpenAIPaymentAgent/app/OpenAIPaymentAgent/main.py
+cp openai_payment_runtime.py OpenAIPaymentAgent/app/agent/main.py
 cp ../01-agents-payments-and-limits/openai_payment_agent.py \
-  OpenAIPaymentAgent/app/OpenAIPaymentAgent/openai_payment_agent.py
+  OpenAIPaymentAgent/app/agent/openai_payment_agent.py
 cp ../01-agents-payments-and-limits/openai_x402_tool.py \
-  OpenAIPaymentAgent/app/OpenAIPaymentAgent/openai_x402_tool.py
+  OpenAIPaymentAgent/app/agent/openai_x402_tool.py
 ```
 
-AgentCore CLI 0.22 cannot scaffold the `OpenAIAgents` framework with the Bedrock model provider.
-The Strands selection creates the standard Python/Bedrock Runtime shell; the copied entrypoint
-replaces the generated agent implementation with the OpenAI Agents SDK implementation.
+AgentCore CLI 1.3.0 has no OpenAI Agents SDK template. The minimal template creates a plain Python
+HTTP Runtime named `agent` with no memory; the copied entrypoint supplies the OpenAI Agents SDK
+implementation.
 
 Add the OpenAI dependencies to the generated app:
 
 ```bash
-cd OpenAIPaymentAgent/app/OpenAIPaymentAgent
+cd OpenAIPaymentAgent/app/agent
 uv add \
   "aws-bedrock-token-generator>=1.1.0" \
   "bedrock-agentcore>=1.18.0" \
@@ -284,21 +271,27 @@ uv add \
 cd ../../..
 ```
 
-### 2 — Validate, deploy, and grant runtime access
+### 2 — Deploy and grant runtime access
 
 ```bash
 cd OpenAIPaymentAgent
-agentcore validate
-agentcore deploy -y
+agentcore deploy
 agentcore status
 ```
 
-Attach the payment policy from Step 5 to the `OpenAIPaymentAgent` execution role. The OpenAI model
-endpoint also needs these two Bedrock Mantle actions:
+Attach the payment policy from Step 5 to the `OpenAIPaymentAgent` project's execution role (look it up
+from this project directory the same way as in Step 5). The OpenAI model endpoint also needs these two
+Bedrock Mantle actions:
 
 ```bash
+# Look up the Runtime's auto-created execution role (`agentcore status` prints JSON)
+RUNTIME_ARN=$(agentcore status | python3 -c 'import json, sys; print(next(r["arn"] for r in json.load(sys.stdin)["resources"] if r["resourceType"] == "runtime"))')
+EXECUTION_ROLE_ARN=$(aws bedrock-agentcore-control get-agent-runtime \
+  --agent-runtime-id "${RUNTIME_ARN##*/}" --query roleArn --output text)
+EXECUTION_ROLE_NAME=${EXECUTION_ROLE_ARN##*/}
+
 aws iam put-role-policy \
-  --role-name <OPENAI_EXECUTION_ROLE_NAME> \
+  --role-name "$EXECUTION_ROLE_NAME" \
   --policy-name OpenAIBedrockAccess \
   --policy-document '{
     "Version": "2012-10-17",
@@ -328,8 +321,8 @@ Create a session with Step 6, then invoke from the scaffolded project:
 
 ```bash
 agentcore invoke \
-  --runtime OpenAIPaymentAgent \
-  --json '{"prompt":"Access this paid endpoint and summarize the result: https://x402-test.genesisblock.ai/api/market-news. Report whether payment succeeded.","payment_manager_arn":"<MANAGER_ARN>","payment_session_id":"<SESSION_ID>","payment_instrument_id":"<INSTRUMENT_ID>","user_id":"<USER_ID>"}'
+  --runtime agent \
+  --payload '{"prompt":"Access this paid endpoint and summarize the result: https://x402-test.genesisblock.ai/api/market-news. Report whether payment succeeded.","payment_manager_arn":"<MANAGER_ARN>","payment_session_id":"<SESSION_ID>","payment_instrument_id":"<INSTRUMENT_ID>","user_id":"<USER_ID>"}'
 ```
 
 A successful response contains the agent's final answer, reporting HTTP 200 and `payment_made: true`.
@@ -363,8 +356,8 @@ Run these from the scaffolded project directory (`PaymentAgent/`), where the Age
 # Runtime status (deployed agent)
 agentcore status
 
-# Stream runtime logs
-agentcore logs
+# Search recent runtime logs (add --tail to follow)
+agentcore logs runtime --name agent
 ```
 
 Confirm the Runtime ARN was written to the shared `.env`:
@@ -379,11 +372,11 @@ CloudWatch GenAI observability dashboard: `https://<region>.console.aws.amazon.c
 
 | Error | Cause | Fix |
 |---|---|---|
-| `agentcore: command not found` | AgentCore CLI not installed | `npm install -g @aws/agentcore@0.30.0` (Node.js 20+) |
-| Deploy build fails on import (`strands_tools` / `dotenv` / payments plugin) | Project `pyproject.toml` missing the agent's dependencies | Add the Step 4 dependencies and `rm -f app/PaymentAgent/uv.lock`, then redeploy |
+| `agentcore: command not found` | AgentCore CLI not installed | `npm install -g @aws/agentcore@^1.3.0` (Node.js 20.12+) |
+| Deploy build fails on import (`strands_tools` / `dotenv` / payments plugin) | Project `pyproject.toml` missing the agent's dependencies | Add the Step 4 dependencies with `uv add` in `app/agent/`, then redeploy |
 | Deploy fails with CDK bootstrap error | Account/region not bootstrapped | `cdk bootstrap aws://<account-id>/<region>` |
 | `Missing required fields in payload` | Payload missing one of `payment_manager_arn`, `user_id`, `payment_session_id`, `payment_instrument_id` | Include all four fields in the invoke JSON (this agent is payload-driven) |
-| Access-denied on `ProcessPayment` after deploy | Execution role lacks payment data-plane permissions | Attach `ProcessPayment`/`GetPaymentInstrument`/`GetPaymentSession` to the execution role with the `aws iam put-role-policy` command in Step 5 |
+| Access-denied on `ProcessPayment` after deploy | Execution role lacks payment data-plane permissions | Attach `ProcessPayment`/`GetPaymentInstrument`/`GetPaymentSession` to the execution role with the role lookup and `aws iam put-role-policy` commands in Step 5 |
 | Access-denied on `CreateInference` or `CallWithBearerToken` | OpenAI runtime role lacks Bedrock Mantle access | Attach the OpenAI-only policy from the OpenAI variant section |
 | `Instrument not found` at invoke | `user_id` doesn't match the instrument's owner | Use the exact `USER_ID` from Tutorial 00's `.env` |
 | `Delegated signing grant is not active` | Wallet consent not completed | Complete the funding/delegation step from Tutorial 00 / 03 |
@@ -394,10 +387,12 @@ CloudWatch GenAI observability dashboard: `https://<region>.console.aws.amazon.c
 
 ```bash
 cd PaymentAgent  # or OpenAIPaymentAgent
-agentcore remove all -y
+agentcore remove all      # empties the project (asks for confirmation)
+agentcore deploy --yes    # deletes the project's stack and every resource in it
 ```
 
-This deletes the AgentCore Runtime deployment and its AWS resources (CDK stack, CloudWatch logs). Payment sessions expire automatically. The shared Payment Manager, connector, and instrument from Tutorial 00 remain in place — tear those down with Tutorial 00's cleanup. The connector and manager teardown uses the AgentCore CLI (`agentcore remove payment-connector` / `remove payment-manager`, then `agentcore deploy -y` to apply). The instrument is deleted with the AgentCore SDK `PaymentManager` — pass the connector id and user id alongside the instrument id (all read from the shared `.env`):
+This deletes the AgentCore Runtime deployment and its AWS resources (CDK stack, CloudWatch logs). The inline
+`PaymentDataPlaneAccess` / `OpenAIBedrockAccess` policies go with the deleted execution role. Payment sessions expire automatically. The shared Payment Manager, connector, and instrument from Tutorial 00 remain in place — tear those down with Tutorial 00's cleanup. The connector and manager teardown uses the AgentCore CLI (`agentcore remove payment-connector` / `remove payment-manager`, then `agentcore deploy --yes` to apply). The instrument is deleted with the AgentCore SDK `PaymentManager` — pass the connector id and user id alongside the instrument id (all read from the shared `.env`):
 
 ```python
 import os

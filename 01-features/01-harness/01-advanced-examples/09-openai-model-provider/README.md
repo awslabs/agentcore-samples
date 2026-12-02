@@ -11,11 +11,11 @@ the AgentCore CLI.
 | Type              | Feature sample                                               |
 | Agent             | General-purpose assistant (Harness — no orchestration code)  |
 | Model provider    | `bedrock` (OpenAI GPT-OSS — `openai.gpt-oss-20b-1:0`)        |
-| CLI               | `@aws/agentcore@0.30.0`      |
+| CLI               | `@aws/agentcore@^1.3.0` (1.3.0 or later 1.x) |
 | Complexity        | Beginner                                                     |
 
 OpenAI's GPT-OSS models are served **through Amazon Bedrock**, so the harness
-uses `--model-provider bedrock` — auth is handled by the harness execution role
+uses the `bedrock` model provider — auth is handled by the harness execution role
 (IAM). No OpenAI API key and no credential resource are needed.
 
 > This is the Bedrock-hosted path. The CLI also has a native `open_ai` provider
@@ -24,19 +24,19 @@ uses `--model-provider bedrock` — auth is handled by the harness execution rol
 
 ## Prerequisites
 
-- **Node.js 20+** and the CLI:
+- **Node.js 20.12+** and the CLI:
   ```bash
-  npm install -g @aws/agentcore@0.30.0
-  node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-    || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-  agentcore --version | grep -q '^0\.' \
-    || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
-  agentcore --version          # 0.30.0
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+  agentcore --version          # 1.3.0 or later
   ```
 - **AWS credentials** for a harness preview region: `us-east-1`, `us-west-2`,
   `ap-southeast-2`, or `eu-central-1`.
   ```bash
-  export AWS_DEFAULT_REGION=us-west-2
+  export AWS_REGION=us-west-2 AWS_DEFAULT_REGION=us-west-2   # the CLI reads AWS_REGION first
   ```
 - **Bedrock model access** enabled for the OpenAI GPT-OSS models in your account.
   Check what's available:
@@ -50,13 +50,14 @@ uses `--model-provider bedrock` — auth is handled by the harness execution rol
 ### 1. Create an empty project
 
 ```bash
-agentcore create --project-name openaiharness --no-agent
+agentcore create --name openaiharness
 cd openaiharness
 ```
 
-`--no-agent` gives you a project with no code-based agent — just the structure a
-harness needs. (Don't pass `--skip-install`: the CDK toolchain must be installed
-or `deploy` fails its TypeScript build.)
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
+`create` without `--template` gives you an empty project with no code-based agent,
+just the structure a harness needs.
 
 ### 2. Add the harness
 
@@ -65,30 +66,25 @@ No credential step — the bedrock provider uses your execution role:
 ```bash
 agentcore add harness \
   --name openai_gptoss \
-  --model-provider bedrock \
-  --model-id openai.gpt-oss-20b-1:0 \
-  --no-memory
+  --model '{"provider":"bedrock","modelId":"openai.gpt-oss-20b-1:0"}' \
+  --memory '{"mode":"disabled"}'
 ```
 
-### 3. Set the deployment target
+This writes `app/openai_gptoss/harness.yaml` with a `bedrockModelConfig` model and
+`memory: { disabled: {} }`, plus `app/openai_gptoss/system-prompt.md`.
 
-If `agentcore/aws-targets.json` is empty (`[]`), add a `default` target:
+### 3. Deploy and invoke
 
-```json
-[
-  { "name": "default", "account": "<account-id>", "region": "us-west-2" }
-]
-```
-
-### 4. Deploy and invoke
+On the first deploy, the CLI creates the `default` target in
+`agentcore/aws-targets.json` from your current AWS account and region.
 
 ```bash
-agentcore deploy --yes
+agentcore deploy
 
 agentcore invoke \
   --harness openai_gptoss \
   --session-id "$(uuidgen)" \
-  "What model are you?"
+  --prompt "What model are you?"
 ```
 
 Verified reply: *"I'm ChatGPT, a large language model … OpenAI's GPT-4
@@ -104,9 +100,12 @@ agentcore status
 ## Clean up
 
 ```bash
-agentcore remove harness --name openai_gptoss --yes
+agentcore remove harness --name openai_gptoss
 agentcore deploy --yes
 ```
+
+With nothing left in the project, `deploy --yes` deletes the project's stack and
+every resource in it. Run it only in this sample project.
 
 > Deleting a harness reserves its name for a while (minutes–hours). To redeploy
 > sooner, use a new harness name.
@@ -123,13 +122,11 @@ MODEL_ID=openai.gpt-oss-120b-1:0 ./demo.sh    # larger model
 
 ## Notes
 
-- Last verified end-to-end on `1.0.0-preview.12`; not yet re-verified on `0.30.0` (deploy + live invoke,
+- Last verified end-to-end on `1.0.0-preview.12`; not yet re-verified on `1.3.0` (deploy + live invoke,
   `openai.gpt-oss-20b-1:0`, us-west-2).
 - Bedrock-hosted models need no API key — the execution role's
   `bedrock:InvokeModel*` permission covers it.
-- Step 3 (writing the `default` target) is manual because no non-interactive
-  flag sets it; interactive `agentcore create` prompts for it.
-- Swap `--model-id` to `openai.gpt-oss-120b-1:0` for the larger model.
+- Swap `modelId` in `--model` to `openai.gpt-oss-120b-1:0` for the larger model.
 
 ## References
 

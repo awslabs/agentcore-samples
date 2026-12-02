@@ -92,13 +92,13 @@ specialist receives its own plugin scoped to its own budget.
 - **Both wallets funded** with testnet USDC from [faucet.circle.com](https://faucet.circle.com/)
   (Base Sepolia), with delegated signing granted — both instruments must be `ACTIVE`.
 - **Python 3.10+** and AWS CLI configured (`aws sts get-caller-identity`).
-- **Node.js 20+ and the AgentCore CLI** (the runtime deploy uses it):
+- **Node.js 20.12+ and the AgentCore CLI 1.3.0 or later** (the runtime deploy uses it):
   ```bash
-  npm install -g @aws/agentcore@0.30.0
-  node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-    || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-  agentcore --version | grep -q '^0\.' \
-    || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
   ```
 - Python deps:
   ```bash
@@ -154,36 +154,52 @@ and mints the per-agent sessions in-code.
 entrypoint and declare its dependencies before deploying (this follows the same model as Tutorial 02):
 
 ```bash
-# Scaffold the runtime project
-agentcore create --name PaymentOrchestrator --framework Strands --protocol HTTP \
-  --model-provider Bedrock --memory none
-# (agentcore create --name PaymentOrchestrator --defaults is also valid)
+# Scaffold the runtime project: a minimal Python HTTP Runtime named "agent", no memory
+agentcore create --name PaymentOrchestrator --template agent-python-minimal
 cd PaymentOrchestrator
 
 # Wire our entrypoint into the scaffold (overwrites the generated stub)
-cp ../payment_orchestrator.py app/PaymentOrchestrator/main.py
+cp ../payment_orchestrator.py app/agent/main.py
 
-# Declare the entrypoint's dependencies, then refresh the lockfile.
-# Edit app/PaymentOrchestrator/pyproject.toml so its [project] dependencies include:
-#   "bedrock-agentcore[strands-agents]", "strands-agents", "strands-agents-tools", "boto3"
-rm -f app/PaymentOrchestrator/uv.lock
+# Declare the entrypoint's dependencies; uv updates pyproject.toml and uv.lock.
+# Keep the template's aws-opentelemetry-distro dependency (the Runtime starts the
+# entrypoint with opentelemetry-instrument).
+(cd app/agent && uv add "bedrock-agentcore[strands-agents]" strands-agents strands-agents-tools boto3)
 ```
+
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
 
 The entrypoint reads `PAYMENT_MANAGER_ARN` (and `AWS_REGION`) from the runtime environment, so give
-the deployed runtime both values. Pull them from the shared getting-started `.env` into the
-scaffold's environment file:
+the deployed runtime both values. Copy them from the shared getting-started `.env` into the Runtime's
+`envVars` in `agentcore/agentcore.json` (neither is a secret):
 
 ```bash
-# from inside PaymentOrchestrator/, copy the two values into the scaffold's .env
-grep -E '^(PAYMENT_MANAGER_ARN|AWS_REGION)=' ../../.env >> app/PaymentOrchestrator/.env
+# from inside PaymentOrchestrator/
+python3 - <<'EOF'
+import json
+from dotenv import dotenv_values
+
+env = dotenv_values("../../.env")
+spec_path = "agentcore/agentcore.json"
+with open(spec_path) as f:
+    spec = json.load(f)
+runtime = next(r for r in spec["runtimes"] if r["name"] == "agent")
+runtime["envVars"] = [{"name": k, "value": env[k]} for k in ("PAYMENT_MANAGER_ARN", "AWS_REGION")]
+with open(spec_path, "w") as f:
+    json.dump(spec, f, indent=2)
+EOF
 ```
 
-Now deploy — this provisions the IAM roles (`ProcessPaymentRole`, `ResourceRetrievalRole`) and the
-runtime:
+Now deploy — this provisions the runtime and its execution role:
 
 ```bash
-agentcore deploy -y
+agentcore deploy
 ```
+
+The orchestrator calls the payment data plane, so attach the same `PaymentDataPlaneAccess` policy
+(`ProcessPayment`, `GetPaymentInstrument`, `GetPaymentSession`, scoped to your payment manager) to
+this Runtime's execution role, using the role lookup and `aws iam put-role-policy` commands in
+[Tutorial 02, Step 5](../02-deploy-to-agentcore-runtime/#step-5--deploy-and-attach-payment-permissions).
 
 First-time deploy takes a few minutes while IAM roles propagate; subsequent deploys are faster.
 
@@ -192,13 +208,13 @@ First-time deploy takes a few minutes while IAM roles propagate; subsequent depl
 Score every invocation automatically with built-in evaluators, then redeploy to apply:
 
 ```bash
+# Evaluation is enabled on deploy by default (--enable-on-create false adds it paused)
 agentcore add online-eval \
   --name PaymentMonitor \
-  --runtime PaymentOrchestrator \
-  --evaluator Builtin.GoalSuccessRate Builtin.ToolSelectionAccuracy Builtin.Helpfulness \
-  --sampling-rate 100 \
-  --enable-on-create
-agentcore deploy -y
+  --agent agent \
+  --evaluators Builtin.GoalSuccessRate Builtin.ToolSelectionAccuracy Builtin.Helpfulness \
+  --sampling-rate 100
+agentcore deploy
 ```
 
 | Evaluator | Level | What it checks |
@@ -210,10 +226,11 @@ agentcore deploy -y
 ### Step 5 — Invoke the deployed orchestrator (CLI)
 
 The app backend passes the session and instrument IDs (from Step 1 / your `.env`) in the payload.
-The entrypoint unwraps this JSON and hands each specialist its scoped budget:
+`--payload` is the raw request body; the entrypoint reads these fields and hands each specialist its
+scoped budget:
 
 ```bash
-agentcore invoke '{"prompt": "Search Bazaar and call the found endpoints, then report spend.", "user_id": "test-user-001", "research_session_id": "<SESSION_A>", "research_instrument_id": "<COINBASE_INSTRUMENT_ID>", "discovery_session_id": "<SESSION_B>", "discovery_instrument_id": "<PRIVY_INSTRUMENT_ID>"}'
+agentcore invoke --runtime agent --payload '{"prompt": "Search Bazaar and call the found endpoints, then report spend.", "user_id": "test-user-001", "research_session_id": "<SESSION_A>", "research_instrument_id": "<COINBASE_INSTRUMENT_ID>", "discovery_session_id": "<SESSION_B>", "discovery_instrument_id": "<PRIVY_INSTRUMENT_ID>"}'
 ```
 
 ## What the agent does
@@ -227,13 +244,17 @@ construction).
 ## Inspect / verify
 
 ```bash
-# Managers, connectors, and live payment status (run from the scaffolded project dir)
+# Deployed Runtime and online evaluation (run from the scaffolded project dir)
 cd PaymentOrchestrator
-agentcore status --type payment
+agentcore status
+
+# Managers and connectors are declared in the payment setup project, not this one.
+# multi_provider_setup.py writes their IDs to 00-getting-started/.env (checked below);
+# if you used Tutorial 00's CLI project, run `agentcore status` from its PaymentSetup/ dir.
 
 # Runtime traces and logs
-agentcore traces list
-agentcore logs
+agentcore traces runtime list --name agent
+agentcore logs runtime --name agent
 ```
 
 Confirm these keys exist in `00-getting-started/.env`: `PAYMENT_MANAGER_ARN`, `USER_ID`,
@@ -246,16 +267,17 @@ Confirm these keys exist in `00-getting-started/.env`: `PAYMENT_MANAGER_ARN`, `U
 | `ValueError: multi-provider config required` | The multi-provider setup hasn't been run | Run `setup_agentcore_payments.py` then `multi_provider_setup.py` in `../00-setup-agentcore-payments/` — they write the Coinbase + Privy IDs to `.env` |
 | Instrument not `ACTIVE` | Wallet unfunded or delegated signing not granted | Fund at [faucet.circle.com](https://faucet.circle.com/) (Base Sepolia). Privy: open `localhost:3000`, log in as `LINKED_EMAIL`, choose **Connect agent**. Coinbase: enable Delegated Signing in the CDP Portal |
 | Demo 2 failover doesn't trigger | The endpoint cost is below the tiny $0.0005 budget, so no rejection occurs | Point at a pricier endpoint — the demo uses `https://x402-test.genesisblock.ai/api/market-news` (~$0.002) |
-| `{"error": "PAYMENT_MANAGER_ARN is not set ..."}` at invoke | The runtime environment is missing the ARN | Add `PAYMENT_MANAGER_ARN` and `AWS_REGION` to `app/PaymentOrchestrator/.env` (Step 3), then `agentcore deploy -y` |
-| `agentcore: command not found` | AgentCore CLI not installed | `npm install -g @aws/agentcore@0.30.0` (Node.js 20+) |
+| `{"error": "PAYMENT_MANAGER_ARN is not set ..."}` at invoke | The runtime environment is missing the ARN | Add `PAYMENT_MANAGER_ARN` and `AWS_REGION` to the Runtime's `envVars` in `agentcore/agentcore.json` (Step 3), then `agentcore deploy` |
+| `agentcore: command not found` | AgentCore CLI not installed | `npm install -g @aws/agentcore@^1.3.0` (Node.js 20.12+) |
 
 ## Clean Up
 
 > **Warning:** irreversible.
 
 ```bash
-# Remove the runtime deployment (from the scaffolded project dir)
-cd PaymentOrchestrator && agentcore remove all -y
+# Remove the runtime deployment (from the scaffolded project dir). `remove all` empties the
+# project (it asks for confirmation); `deploy --yes` then deletes its stack and every resource in it.
+cd PaymentOrchestrator && agentcore remove all && agentcore deploy --yes
 ```
 
 Payment **sessions** expire automatically (the demos set a 60-minute expiry). The shared payment
@@ -290,9 +312,10 @@ for instrument_id, connector_id in (
 
 ```bash
 # Then remove the connectors and manager, and apply the teardown
-agentcore remove payment-connector --manager <MANAGER_NAME> --name <CONNECTOR_NAME> -y
-agentcore remove payment-manager --name <MANAGER_NAME> -y
-agentcore deploy -y   # remove updates local config; deploy applies the teardown in AWS
+agentcore remove payment-connector --manager <MANAGER_NAME> --name <CONNECTOR_NAME>
+agentcore remove payment-manager --name <MANAGER_NAME>
+agentcore remove credential --name <CredentialName>   # if the connector used one
+agentcore deploy --yes   # deletes the emptied project's stack in AWS
 ```
 
 ## Next steps
