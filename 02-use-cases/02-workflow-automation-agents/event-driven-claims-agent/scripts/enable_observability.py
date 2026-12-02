@@ -6,7 +6,7 @@ Normal Runtime/Gateway/Memory logs/traces are already CloudFormation-owned.
 
 import sys
 
-from lifecycle import main
+from claims_lifecycle import main
 
 if __name__ == "__main__":
     sys.argv.insert(1, "identity-tracing")

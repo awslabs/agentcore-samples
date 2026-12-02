@@ -16,8 +16,8 @@ from botocore.validate import validate_parameters
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+import claims_lifecycle as lifecycle
 import configure_target as config
-import lifecycle
 
 
 def missing(operation="Get"):
@@ -63,6 +63,17 @@ class FreshTests(unittest.TestCase):
             path.write_text(json.dumps(value))
             with self.assertRaises(ValueError):
                 lifecycle.load(self.root)
+
+    def test_foreign_receipt_and_unexpected_credential_fields_do_not_replace_journal(self):
+        state = self.configure()
+        path = self.root / ".claims-v1.json"
+        before = path.read_bytes()
+        for record in ({"status": "CREATED", "secretArn": "foreign-reference"}, {**state, "clientSecret": "fixture"}):
+            with self.assertRaisesRegex(ValueError, "journal schema"):
+                lifecycle.save(self.root, record)
+            self.assertEqual(before, path.read_bytes())
+        lifecycle.save(self.root, state)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_invalid_stored_reference_is_refused_without_overwriting_journal(self):
         state = self.configure()

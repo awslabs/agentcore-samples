@@ -14,8 +14,8 @@ from wire_contract import parsed_response
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+import claims_lifecycle as lifecycle
 import configure_target
-import lifecycle
 
 MISSING = object()
 

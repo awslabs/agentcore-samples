@@ -14,7 +14,7 @@ import urllib.request
 import uuid
 
 import boto3
-from lifecycle import ROOT, assert_owner, load, verify_auth
+from claims_lifecycle import ROOT, assert_owner, load, verify_auth
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 

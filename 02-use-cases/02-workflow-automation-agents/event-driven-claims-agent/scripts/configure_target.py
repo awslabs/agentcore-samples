@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 import re
 import uuid
 from pathlib import Path
@@ -49,7 +50,7 @@ def configure_fresh(root: Path, account: str, region: str, suffix: str) -> dict:
         "phase": "configured",
     }
     # Reserve identity first: partial local configuration also refuses a retry.
-    with (root / ".claims-v1.json").open("x") as stream:
+    with open(root / ".claims-v1.json", "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as stream:
         json.dump(state, stream, indent=2)
     with (root / "agentcore/aws-targets.json").open("x") as stream:
         json.dump([{"name": "dev", "account": account, "region": region}], stream, indent=2)

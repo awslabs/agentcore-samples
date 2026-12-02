@@ -5,7 +5,7 @@ normal Runtime/Gateway/Memory log/trace resources are CloudFormation-owned.
 No account-level observability settings are changed here.
 """
 
-from lifecycle import OWNER_TAG, absent, assert_owner, pages, save, stack_or_none
+from claims_lifecycle import OWNER_TAG, absent, assert_owner, pages, save, stack_or_none
 
 
 def setup(root, state, clients):
