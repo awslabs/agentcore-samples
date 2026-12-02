@@ -601,7 +601,7 @@ aws bedrock-agentcore-control create-policy \
 ```
 
 **Policy 3: Cumulative daily transfer cap**
-Sums `amount` across all `transfer_funds` requests in the session within the last 24 hours. This `forbid` checks earlier requests, not the proposed transfer. It blocks the next transfer when the prior total is at least $60,000; a transfer can cross that threshold. It is not a hard spending cap.
+Sums `amount` across all `transfer_funds` requests in the session within the last 24 hours. The expected policy evaluation includes the current request: deny the proposed transfer when the sum including its amount reaches or exceeds $60,000. The running totals below are amounts evaluated, not amounts successfully transferred.
 
 <details>
 <summary>Policy statement and test sequences</summary>
@@ -634,8 +634,7 @@ Each row keeps the destination balance fresh (Policy 1) and every amount is at o
 | 3   | Re-check ACC-2002 and transfer another $10,000 from ACC-1001 to ACC-2002       | $10,000 | $30,000       | ALLOW                |
 | 4   | Re-check ACC-2002 and transfer another $10,000 from ACC-1001 to ACC-2002       | $10,000 | $40,000       | ALLOW                |
 | 5   | Re-check ACC-2002 and transfer another $10,000 from ACC-1001 to ACC-2002       | $10,000 | $50,000       | ALLOW                |
-| 6   | Re-check ACC-2002 and transfer another $10,000 from ACC-1001 to ACC-2002       | $10,000 | $60,000       | ALLOW (prior total $50k) |
-| 7   | Re-check ACC-2002 and attempt another transfer                                 | $1      | $60,000       | DENY (prior total $60k) |
+| 6   | Re-check ACC-2002 and transfer another $10,000 from ACC-1001 to ACC-2002       | $10,000 | $60,000       | DENY (including this request: $60k) |
 
 </details>
 
@@ -879,9 +878,9 @@ aws bedrock-agentcore-control create-policy \
   --region ${REGION}
 ```
 
-**Policy 4: Threshold on previously reported trade costs**
+**Policy 4: Threshold on reported trade costs**
 
-The gateway sums caller-supplied `cost` on earlier requests in the last 24 hours; it does not price trades or validate cost against shares and a trusted market quote. Signed sales can reduce the total. This illustrates temporal aggregation, **not an enforceable trading budget**. A real spending limit requires trusted pricing and atomic reservation before execution. The example below assumes accurately reported positive costs.
+The expected aggregate includes the current request's caller-supplied `cost` as well as reported costs within the past 24 hours; it does not price trades or validate cost against shares and a trusted market quote. Signed sales can reduce the total. This illustrates temporal aggregation, **not an enforceable trading budget**. A real spending limit requires trusted pricing and atomic reservation before execution. The example below assumes accurately reported positive costs.
 
 <details>
 <summary>Policy statement and test sequences</summary>
@@ -911,8 +910,7 @@ Run the sequence in one session, refreshing the profile and price for each trade
 | :-- | :--------------------------------------------------------------------------------------- | :--------- | :------------ | :------------------- |
 | 1   | Get the profile for CLIENT-001 and price for AAPL, then buy $20,000 of AAPL in PORT-8821 | $20,000    | $20,000       | ALLOW                |
 | 2   | Refresh the price, then buy another $20,000 of AAPL in PORT-8821                         | $20,000    | $40,000       | ALLOW                |
-| 3   | Refresh the price, then buy another $20,000 of AAPL in PORT-8821                         | $20,000    | $60,000       | ALLOW (prior total $40k) |
-| 4   | Refresh the price and attempt another buy | $1 | $60,000 | DENY (prior total $60k) |
+| 3   | Refresh the price, then buy another $20,000 of AAPL in PORT-8821                         | $20,000    | $60,000       | DENY (including this request: $60k) |
 
 </details>
 
@@ -920,7 +918,7 @@ Run the sequence in one session, refreshing the profile and price for each trade
 aws bedrock-agentcore-control create-policy \
   --policy-engine-id ${ENGINE_ID} \
   --name portfolio_budget_cap \
-  --description "Total trade cost per session cannot exceed 60000 in 24h" \
+  --description "Denies a trade when reported trade costs in the session reach 60000 within 24h" \
   --validation-mode IGNORE_ALL_FINDINGS \
   --definition "{\"cedar\":{\"statement\":\"forbid(principal, action == AgentCore::Action::\\\"banking-assistant-tools___execute_trade\\\", resource == AgentCore::Gateway::\\\"${GATEWAY_ARN}\\\") when temporal { exists (total: Long). (sum amount for (amount: Long), (t: Timepoint). where (formerly within 24h ( AgentCore::Action::\\\"banking-assistant-tools___execute_trade\\\"::request{ eventResource: resource, input.cost: amount } && tp(t) ))) == total && total >= 60000 };\"}}" \
   --region ${REGION}

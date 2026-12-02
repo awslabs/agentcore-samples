@@ -76,6 +76,17 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(self.tools.PORTFOLIOS, before)
                     self.assertEqual(self.tools.TRADE_LOG, [])
 
+    async def test_trade_action_must_match_case_sensitive_policy(self):
+        before = copy.deepcopy(self.tools.PORTFOLIOS)
+        for action in ("BUY", "SELL", "Buy", "Sell"):
+            result = await self.client.call_tool(
+                "execute_trade",
+                {"portfolio_id": "PORT-8821", "symbol": "AAPL", "action": action, "shares": 1, "cost": 179},
+            )
+            self.assertIn("lowercase", result.structured_content["error"])
+            self.assertEqual(self.tools.PORTFOLIOS, before)
+            self.assertEqual(self.tools.TRADE_LOG, [])
+
     async def test_portfolio_workflow_keeps_signed_cost(self):
         await self.client.call_tool("get_client_profile", {"client_id": "CLIENT-001"})
         await self.client.call_tool("load_portfolio", {"portfolio_id": "PORT-8821"})

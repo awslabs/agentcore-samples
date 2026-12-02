@@ -481,9 +481,10 @@ def execute_trade(portfolio_id: str, symbol: str, action: str, shares: int, cost
     if portfolio_id not in PORTFOLIOS:
         return {"error": f"Portfolio {portfolio_id} not found"}
     symbol = symbol.upper()
-    action = action.upper()
-    if action not in ("BUY", "SELL"):
-        return {"error": "action must be BUY or SELL"}
+    # Match the case-sensitive action values used by the Gateway's temporal policies.
+    if action not in ("buy", "sell"):
+        return {"error": "action must be lowercase buy or sell"}
+    action = action.upper()  # Preserve the existing trade receipt format.
     port = PORTFOLIOS[portfolio_id]
     price = MARKET_PRICES.get(symbol)
     if price is None:
