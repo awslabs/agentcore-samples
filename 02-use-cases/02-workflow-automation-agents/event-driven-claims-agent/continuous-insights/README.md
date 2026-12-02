@@ -103,6 +103,9 @@ pip install -r requirements.txt
 **Run.**
 
 ```bash
+# Match the ARN to your parent deployment, then set RUNTIME_NAME to its exact name.
+aws bedrock-agentcore-control list-agent-runtimes --region "${AWS_REGION:?Set the deployment Region}" \
+  --query 'agentRuntimes[].[agentRuntimeName,agentRuntimeArn,status]' --output table
 python scripts/register_agent.py --name ClaimsAgent --runtime-name "${RUNTIME_NAME:?Set the exact deployed Runtime name}" --region "${AWS_REGION:?Set the deployment Region}"
 ```
 

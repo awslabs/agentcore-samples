@@ -77,7 +77,9 @@ def state_path(name: str) -> Path:
 def load_state(name: str) -> dict:
     path = state_path(name)
     if not path.exists():
-        sys.exit(f"{path.name} not found. Run: python scripts/register_agent.py --name {name} --runtime-name <deployed-runtime-name>")
+        sys.exit(
+            f"{path.name} not found. Run: python scripts/register_agent.py --name {name} --runtime-name <deployed-runtime-name>"
+        )
     return json.loads(path.read_text(encoding="utf-8"))
 
 
