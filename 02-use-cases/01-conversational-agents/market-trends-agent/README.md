@@ -403,54 +403,70 @@ Results are stored in CloudWatch at:
 
 ### Using the AgentCore CLI for Evaluations
 
-The [agentcore CLI](https://github.com/aws/agentcore-cli) provides a convenient interface for managing evaluators and running on-demand evaluations.
+The [agentcore CLI](https://github.com/aws/agentcore-cli) provides a convenient interface for managing evaluators and running on-demand evaluations. These commands target **AgentCore CLI v1, version 1.3.0 or a later 1.x release**.
 
 **Install the CLI:**
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+```
+
+`deploy.py` deploys the agent directly (not through an AgentCore CLI project), so the commands below take the Runtime ID, the last part of the ARN that `deploy.py` saves in `.agent_arn`:
+
+```bash
+export RUNTIME_ID=$(cut -d/ -f2 .agent_arn)
 ```
 > See the [AgentCore CLI repository](https://github.com/aws/agentcore-cli) for alternative install methods and latest version info.
 
 **Create a code-based evaluator:**
 
-> **Note:** Code-based (Lambda-backed) evaluators are not configurable via the CLI. Use the `deploy.py` script under `evaluators/scripts/` which calls `bedrock-agentcore-control` directly, or register them via the AWS console/SDK.
+> **Note:** The `deploy.py` script under `evaluators/scripts/` creates the Lambda-backed evaluators by calling `bedrock-agentcore-control` directly. To register an existing evaluator Lambda from the CLI instead, use `agentcore eval evaluator code-based create --name <name> --level <SESSION|TRACE|TOOL_CALL> --lambda-arn <lambda-arn>`.
 
-**Add an online evaluation config to your project:**
+**Create an online evaluation config:**
+
+Pass the evaluation role that `deploy.py` already created (`MarketTrendsEvalExecutionRole`, saved as `evaluationExecutionRoleArn` in `evaluators/scripts/.deploy_output.json`). With that role, [Cleanup Evaluators](#cleanup-evaluators) removes everything this config uses. The role can invoke only the `market-trends-eval-*` Lambdas, so use it with the code-based evaluators that `deploy.py` registers.
+
 ```bash
-agentcore add online-eval \
-  --name "market_trends_online_code_eval" \
-  --runtime "market_trends_agent" \
-  --evaluator "<evaluator-id>" \
-  --sampling-rate 1.0 \
-  --enable-on-create
+export EVAL_ROLE_ARN=$(python3 -c "import json; print(json.load(open('evaluators/scripts/.deploy_output.json'))['evaluationExecutionRoleArn'])")
+agentcore eval online-eval create \
+  --name "market_trends_online_code_eval_cli" \
+  --agent "$RUNTIME_ID" \
+  --evaluators "<evaluator-id>" \
+  --sampling-rate 100 \
+  --role-arn "$EVAL_ROLE_ARN"
+# --sampling-rate is a percentage, 0.01-100. Note the online evaluation config ID from the
+# output. (deploy.py already creates `market_trends_online_code_eval`; its IDs are in
+# evaluators/scripts/.deploy_output.json.)
 ```
+
+> **Note:** If you omit `--role-arn`, CLI 1.3.0 creates an IAM role named `AgentCoreOnlineEval-<config name>` (here `AgentCoreOnlineEval-market_trends_online_code_eval_cli`). It attaches inline policies with hash-based names (`AgentCoreOnlineEvalExecutionPolicy-<hash>`), and `online-eval delete` doesn't remove the role. The policy grants `lambda:InvokeFunction` and `lambda:GetFunction` on **every** Lambda function in the account and Region (`function:*`), plus Bedrock model invocation. That's broader than this sample needs. If you used the auto-created role, delete it as shown at the end of [Cleanup Evaluators](#cleanup-evaluators).
 
 **Run an on-demand evaluation against a specific session:**
 ```bash
-agentcore run eval \
-  --runtime "market_trends_agent" \
-  --session-id "<session-id>" \
-  --evaluator "<evaluator-id>"
+agentcore eval ondemand evaluate \
+  --agent "$RUNTIME_ID" \
+  --session-ids "<session-id>" \
+  --evaluators "<evaluator-id>"
 ```
 
-**View evaluation history:**
+**List online evaluation configs:**
 ```bash
-agentcore evals history
+agentcore eval online-eval list
+agentcore eval online-eval get --id <online-eval-config-id>
 ```
 
 **Stream live online evaluation logs:**
 ```bash
-agentcore logs evals
+agentcore eval online-eval logs --id <online-eval-config-id> --tail
 ```
 
 **Pause / resume online evaluation:**
 ```bash
-agentcore pause online-eval market_trends_online_code_eval
-agentcore resume online-eval market_trends_online_code_eval
+agentcore eval online-eval pause --id <online-eval-config-id>
+agentcore eval online-eval resume --id <online-eval-config-id>
 ```
 
 > **Note:** The `deploy.py` script under `evaluators/scripts/` uses the `bedrock-agentcore-control` boto3 client directly and is equivalent to the CLI commands above. Use whichever approach fits your workflow.
@@ -467,14 +483,25 @@ for fn in market-trends-eval-schema-validator market-trends-eval-stock-price-dri
   aws lambda delete-function --function-name $fn --region us-west-2
 done
 
-# Pause and delete the online eval config (evaluatorId from .deploy_output.json)
-agentcore pause online-eval --name "market_trends_online_code_eval"
+# Pause and delete each online eval config: the one deploy.py created
+# (onlineEvaluationConfigId in .deploy_output.json) and any you created with the CLI
+agentcore eval online-eval pause --id <online-eval-config-id>
+agentcore eval online-eval delete --id <online-eval-config-id>
 
 # Delete IAM roles
 aws iam delete-role-policy --role-name MarketTrendsEvalExecutionRole --policy-name MarketTrendsEvalPermissions
 aws iam delete-role --role-name MarketTrendsEvalExecutionRole
 aws iam delete-role-policy --role-name MarketTrendsEvalLambdaRole --policy-name MarketTrendsEvalLambdaPermissions
 aws iam delete-role --role-name MarketTrendsEvalLambdaRole
+
+# Only if you created an online eval config with the CLI and without --role-arn:
+# delete the role the CLI auto-created for it, after deleting the config.
+# Its inline policy names are hashes, so list them first.
+CLI_EVAL_ROLE=AgentCoreOnlineEval-market_trends_online_code_eval_cli
+for p in $(aws iam list-role-policies --role-name "$CLI_EVAL_ROLE" --query 'PolicyNames[]' --output text); do
+  aws iam delete-role-policy --role-name "$CLI_EVAL_ROLE" --policy-name "$p"
+done
+aws iam delete-role --role-name "$CLI_EVAL_ROLE"
 ```
 
 ---
@@ -547,16 +574,13 @@ It then shows how to add, update, and delete individual examples — the day-to-
 
 ```bash
 # List all datasets in your account
-agentcore datasets list
+agentcore eval dataset list
 
-# Inspect a specific dataset
-agentcore datasets get --dataset-id <dataset-id>
+# Inspect a specific dataset (DRAFT by default; --version <n> for a published version)
+agentcore eval dataset get --id <dataset-id>
 
-# List all published versions of a dataset
-agentcore datasets versions --dataset-id <dataset-id>
-
-# Delete a dataset
-agentcore datasets delete --dataset-id <dataset-id>
+# Delete a dataset (or only one published version with --version <n>)
+agentcore eval dataset delete --id <dataset-id>
 ```
 
 ---
