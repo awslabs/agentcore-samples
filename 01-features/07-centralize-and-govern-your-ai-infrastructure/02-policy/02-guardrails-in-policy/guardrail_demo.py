@@ -33,7 +33,6 @@ import boto3
 import requests
 from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
-
 from utils.agent_with_tools import AgentSession
 
 # ANSI colors
@@ -118,7 +117,7 @@ def classify_response(response: requests.Response) -> str:
 
 def print_result(test_name: str, expected: str, actual: str, response: requests.Response) -> bool:
     passed = expected == actual
-    icon = "" if actual == "ALLOW" else "" if actual == "DENY" else ""
+    icon = ""
     color = GREEN if actual == "ALLOW" else RED if actual == "DENY" else YELLOW
     status_str = f"{GREEN}PASS{RESET}" if passed else f"{RED}FAIL{RESET}"
 
@@ -128,7 +127,7 @@ def print_result(test_name: str, expected: str, actual: str, response: requests.
     print(f"     Status:   {status_str}")
     try:
         snippet = json.dumps(response.json(), indent=2)[:300]
-    except Exception:
+    except ValueError:  # requests' JSONDecodeError subclasses ValueError
         snippet = response.text[:300]
     print(f"     Response: {snippet}")
     return passed
@@ -219,7 +218,7 @@ def part_a_direct_tests(config: dict) -> list:
             actual = classify_response(response)
             passed = print_result(test_name, expected, actual, response)
             results.append(passed)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - report any per-test failure and continue the demo
             print(f"\n  {BOLD}{test_name}{RESET}")
             print(f"     ERROR: {exc}")
             results.append(False)
