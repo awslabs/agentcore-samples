@@ -279,7 +279,7 @@ python ../deploy/04_grant_agent_iam_permissions.py
 
 Attaches the inline OBO policy (`GetWorkloadAccessTokenForJWT`, `GetResourceOauth2Token`, `secretsmanager:GetSecretValue` on the AgentCore-managed OAuth secrets prefix only) to the auto-created execution role.
 
-**How it finds the role** (in order): explicit `AGENT_EXECUTION_ROLE_NAME` env var → `agentcore status --json` for the runtime ARN, then `agentcore runtime get --id <runtime-id> --json` for its `roleArn` → CloudFormation stack `AgentCore-<AGENT_RUNTIME_NAME>-default` → IAM name scan by truncated prefix. If it can't find a role, it prints exactly what to look for.
+**How it finds the role** (in order): explicit `AGENT_EXECUTION_ROLE_NAME` env var → `agentcore status --json` for the runtime ARN, then `agentcore runtime get --id <runtime-id> --json` for its `roleArn` → CloudFormation stack `AgentCore-<AGENT_RUNTIME_NAME>-default` → IAM name scan by truncated prefix (with a warning, since a prefix match can pick the wrong role). If the CLI project exists but the CLI lookup fails (for example a v0 `agentcore` on `PATH`, or the runtime is not deployed), it stops instead of guessing. If it can't find a role, it prints exactly what to look for.
 
 If you already know the role name (e.g., from the CloudFormation console), skip the auto-lookup:
 

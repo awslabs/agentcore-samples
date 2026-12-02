@@ -31,7 +31,6 @@ import boto3
 from botocore.exceptions import ClientError
 from dotenv import load_dotenv
 
-
 POLICY_NAME = "obo-uc2-okta-agent-obo-permissions"
 
 
@@ -43,40 +42,71 @@ def must_env(name: str) -> str:
     return value
 
 
+def _cli_lookup_failed(project_dir: Path, reason: str) -> None:
+    """Stop: the project exists, so the CLI is the authoritative source for the role.
+
+    Falling back to the IAM prefix scan here could attach the OBO policy to the
+    wrong role (for example one left over from an earlier deploy), so we stop
+    and say how to proceed instead.
+    """
+    print(
+        f"ERROR: could not read the execution role through the AgentCore CLI in {project_dir.name}/:\n"
+        f"       {reason}\n"
+        f"       Check that `agentcore --version` prints 1.3.0 or later 1.x and that `agentcore deploy`\n"
+        f"       succeeded, or pass the role explicitly:\n"
+        f"           AGENT_EXECUTION_ROLE_NAME=<name> python ../deploy/04_grant_agent_iam_permissions.py",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+
 def find_agent_role_via_cli(agent_runtime_name: str, project_dir: Path) -> str | None:
     """Look up the execution role through the AgentCore CLI (v1).
 
     `agentcore status --json` (run inside the project) lists the deployed
     runtime's ARN; `agentcore runtime get --id <id> --json` returns its
-    `roleArn`. Returns None if the CLI is missing, the project folder is not
-    there, or the runtime is not deployed, so the caller can fall back.
+    `roleArn`.
+
+    Returns None only when there is no CLI project folder, so the caller can
+    fall back to CloudFormation. If the project exists but the lookup fails
+    (CLI missing, a v0 binary on PATH, non-JSON output, runtime not deployed),
+    it stops rather than guessing.
     """
     if not (project_dir / "agentcore" / "agentcore.json").exists():
         return None
-    try:
-        status = subprocess.run(
-            ["agentcore", "status", "--json"], cwd=project_dir, capture_output=True, text=True, check=True
-        )
-        resources = json.loads(status.stdout).get("resources", [])
-        arn = next(
+
+    def cli_json(args: list[str]) -> dict:
+        try:
+            proc = subprocess.run(["agentcore", *args], cwd=project_dir, capture_output=True, text=True, check=False)
+        except OSError as e:
+            _cli_lookup_failed(project_dir, f"`agentcore` could not be run: {e}")
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).strip().splitlines()[-1:] or ["(no output)"]
+            _cli_lookup_failed(project_dir, f"`agentcore {' '.join(args)}` exited {proc.returncode}: {detail[0]}")
+        try:
+            data = json.loads(proc.stdout)
+        except ValueError:
+            _cli_lookup_failed(project_dir, f"`agentcore {' '.join(args)}` did not print JSON (is this CLI v1?)")
+        if not isinstance(data, dict):
+            _cli_lookup_failed(project_dir, f"`agentcore {' '.join(args)}` printed unexpected JSON")
+        return data
+
+    resources = cli_json(["status", "--json"]).get("resources", [])
+    arn = next(
+        (
             r.get("arn", "")
             for r in resources
             if r.get("resourceType") == "runtime" and r.get("name") == agent_runtime_name
-        )
-        if ":runtime/" not in arn:
-            return None
-        runtime_id = arn.split(":runtime/", 1)[1]
-        got = subprocess.run(
-            ["agentcore", "runtime", "get", "--id", runtime_id, "--json"],
-            cwd=project_dir,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        role_arn = json.loads(got.stdout).get("roleArn", "")
-    except (OSError, subprocess.CalledProcessError, ValueError, StopIteration):
-        return None
-    return role_arn.rsplit("/", 1)[-1] or None
+        ),
+        "",
+    )
+    if ":runtime/" not in arn:
+        _cli_lookup_failed(project_dir, f"runtime '{agent_runtime_name}' is not deployed (no ARN in `status --json`)")
+    runtime_id = arn.split(":runtime/", 1)[1]
+    role_arn = cli_json(["runtime", "get", "--id", runtime_id, "--json"]).get("roleArn", "")
+    if ":role/" not in role_arn:
+        _cli_lookup_failed(project_dir, f"`agentcore runtime get --id {runtime_id}` returned no roleArn")
+    return role_arn.rsplit("/", 1)[-1]
 
 
 def find_agent_role_via_cfn(agent_runtime_name: str, region: str) -> str | None:
@@ -152,6 +182,12 @@ def find_agent_role(iam, agent_runtime_name: str, region: str, project_dir: Path
 
     candidates = find_agent_role_via_iam_scan(iam, agent_runtime_name)
     if len(candidates) == 1:
+        print(
+            f"WARNING: no CLI project at {project_dir.name}/ and no CloudFormation match; picked the\n"
+            f"         execution role by IAM name prefix: {candidates[0]}\n"
+            f"         This scan can pick the wrong role. Verify it, or set AGENT_EXECUTION_ROLE_NAME.",
+            file=sys.stderr,
+        )
         return candidates[0]
 
     if not candidates:

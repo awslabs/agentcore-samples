@@ -241,7 +241,7 @@ def verify_all_gone(
             print(f"  ✗ workload identity     : {workload_name} — STILL PRESENT")
         else:
             print(f"  ✓ workload identity     : {workload_name} — gone")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 -- best-effort verification: report the error and keep checking the rest
         print(f"  ? workload identity     : check errored ({type(e).__name__}: {e})")
 
     # 2) Credential providers.
@@ -255,7 +255,7 @@ def verify_all_gone(
                 print(f"  ✗ {label}: {name} — STILL PRESENT")
             else:
                 print(f"  ✓ {label}: {name} — gone")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 -- best-effort verification: report the error and keep checking the rest
             print(f"  ? {label}: check errored ({type(e).__name__}: {e})")
 
     # 3) Gateway (must also be sure no targets orphaned it).
@@ -270,7 +270,7 @@ def verify_all_gone(
             print(f"  ✗ gateway               : {detail} — STILL PRESENT")
         else:
             print(f"  ✓ gateway               : {gateway_name} — gone")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 -- best-effort verification: report the error and keep checking the rest
         print(f"  ? gateway               : check errored ({type(e).__name__}: {e})")
 
     # 4) IAM role for the Gateway.
@@ -280,7 +280,7 @@ def verify_all_gone(
             print(f"  ✗ IAM role              : {role_name} — STILL PRESENT")
         else:
             print(f"  ✓ IAM role              : {role_name} — gone")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 -- best-effort verification: report the error and keep checking the rest
         print(f"  ? IAM role              : check errored ({type(e).__name__}: {e})")
 
     return survivors

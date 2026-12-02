@@ -108,7 +108,7 @@ async def login(request: Request):
 async def callback(request: Request) -> RedirectResponse:
     try:
         token = await oauth.okta.authorize_access_token(request)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 -- intentional: any OAuth callback failure becomes a 400 for the user
         raise HTTPException(400, f"OAuth callback failed: {e}")
 
     access_token = token.get("access_token")

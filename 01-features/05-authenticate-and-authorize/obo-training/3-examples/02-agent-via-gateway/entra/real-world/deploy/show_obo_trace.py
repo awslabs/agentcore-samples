@@ -30,7 +30,6 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-
 MARKER = "OBOTRACE:"
 
 # .env keys that hold Entra app IDs we can label in the trace output.
@@ -99,6 +98,7 @@ def main() -> None:
             "--limit",
             str(args.limit),
         ],
+        check=False,  # the return code is handled below
         cwd=str(runtime_dir),
         capture_output=True,
         text=True,
