@@ -23,9 +23,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import NamedTuple
 
+import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
-from common import ROOT, evaluation_clients, load_state, session, validate_name
+from common import ROOT, load_state, validate_name
 
 
 class Scenario(NamedTuple):
@@ -95,7 +96,8 @@ def main() -> int:
     state = load_state(validate_name(args.name))
     if not state.get("dataset_id"):
         sys.exit(f"No dataset recorded. Run: python scripts/create_dataset.py --name {args.name}")
-    control, _ = evaluation_clients(state["region"])
+    # The scenarios are read with the AgentCore control plane client (boto3 1.44.5 or later).
+    control = boto3.client("bedrock-agentcore-control", region_name=state["region"])
     try:
         scenarios = load_scenarios(control, state["dataset_id"])
     except (ClientError, BotoCoreError, ValueError) as err:
@@ -110,8 +112,11 @@ def main() -> int:
     if not args.yes and input("Proceed? Type yes: ").strip().lower() != "yes":
         return 1
 
-    client = session(state["region"]).client(
-        "bedrock-agentcore", config=Config(read_timeout=400, retries={"max_attempts": 5, "mode": "adaptive"})
+    # The claims are sent to the agent runtime with the AgentCore data plane client.
+    client = boto3.client(
+        "bedrock-agentcore",
+        region_name=state["region"],
+        config=Config(read_timeout=400, retries={"max_attempts": 5, "mode": "adaptive"}),
     )
     log_path = Path(ROOT / f"sessions_{args.name}.jsonl")
     ok = failed = 0

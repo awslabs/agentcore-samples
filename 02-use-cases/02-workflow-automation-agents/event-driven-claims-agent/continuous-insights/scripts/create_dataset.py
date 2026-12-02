@@ -1,11 +1,11 @@
-"""Create an AgentCore managed dataset that holds the claim scenarios drive.py sends.
+"""Create an AgentCore Evaluations managed dataset that holds the claim scenarios for the walkthrough.
 
-The dataset is the single place where the test claims live. Each scenario is one fixed, single-turn
-example: the claim text is the turn input, and the claimant's email is in the scenario metadata.
-drive.py reads the scenarios from this dataset, so you can add or change claims in the dataset
-(console, CLI, or SDK) without editing code.
+The script calls CreateDataset with seven inline scenarios. Each scenario has one turn: the claim text is
+the turn input, and the claimant's email is in the scenario metadata. The script waits until the dataset
+is ACTIVE and saves the dataset ID in the state file. drive.py then reads the scenarios from the dataset
+and sends them to the agent.
 
-The script is safe to run again: it reuses the dataset recorded in the state file, or one with the same name.
+If the dataset already exists, the script reuses it and does not create another one.
 
 Usage:
     python scripts/create_dataset.py --name ClaimsAgent
@@ -16,8 +16,9 @@ from __future__ import annotations
 import argparse
 import sys
 
+import boto3
 from botocore.exceptions import BotoCoreError, ClientError
-from common import evaluation_clients, load_state, poll, save_state, validate_name
+from common import load_state, poll, save_state, validate_name
 
 FENDER_BENDER_CLAIM = (
     "I need to file a claim. My policy is POL-12345. Parking-lot fender bender yesterday, "
@@ -117,7 +118,8 @@ def main() -> int:
     args = parser.parse_args()
     name = validate_name(args.name)
     state = load_state(name)
-    control, _ = evaluation_clients(state["region"])
+    # Datasets are managed with the AgentCore control plane client (boto3 1.44.5 or later).
+    control = boto3.client("bedrock-agentcore-control", region_name=state["region"])
     try:
         dataset_id = state.get("dataset_id") or find_dataset(control, dataset_name(name))
         if dataset_id:
