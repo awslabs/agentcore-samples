@@ -2,7 +2,11 @@
 Patch agentcore/agentcore.json to add Okta JWT inbound auth and env vars
 for the Use Case 2 (Okta) agent.
 
-Run AFTER `agentcore create --defaults` has scaffolded the project.
+Run AFTER `agentcore create` and `agentcore add runtime` (AgentCore CLI v1).
+`add runtime` takes its authorizer from `--print-authorizer`, so both use
+exactly the values below; this script then writes the env vars and the
+request header allowlist into agentcore.json and re-asserts the same
+authorizer.
 
 Paths:
   - This script lives at <real-world>/deploy/03_patch_agentcore_json.py
@@ -23,10 +27,12 @@ What it does:
 
 Typical invocation:
     python ../deploy/03_patch_agentcore_json.py   # from inside $AGENT_RUNTIME_NAME/
+    python ../deploy/03_patch_agentcore_json.py --print-authorizer
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
@@ -43,7 +49,41 @@ def must_env(name: str) -> str:
     return value
 
 
+def build_authorizer(okta_domain: str, okta_auth_server_id: str, okta_audience: str) -> dict:
+    """Inbound auth for the Runtime: CUSTOM_JWT against Okta.
+
+    Discovery URL: Okta's per-auth-server OIDC endpoint. Every Okta tenant
+    serves this — the default authorization server always lives at
+    /oauth2/default/.well-known/openid-configuration.
+
+    allowedAudience: the Runtime accepts any token from this auth server
+    whose `aud` matches. Since Okta's default server issues every token
+    with the same audience (typically api://default) regardless of which
+    client requested it, `aud` alone does NOT prove the token was meant
+    for the agent — the SCOPE (agent.access) does. `customJwtAuthorizer`
+    only validates aud, iss, sig, and exp; scope validation would happen
+    at the resource layer if you had one.
+
+    The CLI's JSON schema spells the key `customJwtAuthorizer`; the boto3 API
+    (used for the Gateway in 02_create_gateway.py) spells it `customJWTAuthorizer`.
+    """
+    return {
+        "customJwtAuthorizer": {
+            "discoveryUrl": f"https://{okta_domain}/oauth2/{okta_auth_server_id}/.well-known/openid-configuration",
+            "allowedAudience": [okta_audience],
+        }
+    }
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument(
+        "--print-authorizer",
+        action="store_true",
+        help="print the authorizerConfiguration JSON for `agentcore add runtime` and exit",
+    )
+    args = parser.parse_args()
+
     deploy_dir = Path(__file__).resolve().parent
     real_world_root = deploy_dir.parent
     load_dotenv(real_world_root / ".env")
@@ -52,6 +92,11 @@ def main() -> None:
     okta_domain = must_env("OKTA_DOMAIN")
     okta_auth_server_id = must_env("OKTA_AUTH_SERVER_ID")
     okta_audience = must_env("OKTA_AUDIENCE")
+    authorizer = build_authorizer(okta_domain, okta_auth_server_id, okta_audience)
+    if args.print_authorizer:
+        print(json.dumps(authorizer))
+        return
+
     agent_runtime_name = must_env("AGENT_RUNTIME_NAME")
     workload_name = must_env("AGENT_WORKLOAD_NAME")
     agent_obo_provider_name = must_env("AGENT_OBO_PROVIDER_NAME")
@@ -64,10 +109,9 @@ def main() -> None:
     if not agentcore_json.exists():
         print(
             f"ERROR: {agentcore_json} does not exist.\n"
-            f"Run the scaffold step first:\n"
-            f'  agentcore create --name "$AGENT_RUNTIME_NAME" '
-            f"--framework Strands --model-provider Bedrock "
-            f"--memory none --build CodeZip --defaults",
+            "Run the scaffold steps first (README steps 6-8):\n"
+            '  agentcore create --name "$AGENT_RUNTIME_NAME" --skip-git\n'
+            '  agentcore add runtime --name "$AGENT_RUNTIME_NAME" --language python ...',
             file=sys.stderr,
         )
         sys.exit(1)
@@ -78,7 +122,8 @@ def main() -> None:
     if runtime is None:
         print(
             f"ERROR: Runtime '{agent_runtime_name}' not found in agentcore.json. "
-            f"Available: {[r.get('name') for r in runtimes]}",
+            f"Available: {[r.get('name') for r in runtimes]}\n"
+            'Add it first (README step 8): agentcore add runtime --name "$AGENT_RUNTIME_NAME" ...',
             file=sys.stderr,
         )
         sys.exit(1)
@@ -88,27 +133,11 @@ def main() -> None:
     allowlist.add("Authorization")
     runtime["requestHeaderAllowlist"] = sorted(allowlist)
 
-    # 2) Inbound auth — CUSTOM_JWT against Okta.
-    #
-    # Discovery URL: Okta's per-auth-server OIDC endpoint. Every Okta tenant
-    # serves this — the default authorization server always lives at
-    # /oauth2/default/.well-known/openid-configuration.
-    #
-    # allowedAudience: the Runtime accepts any token from this auth server
-    # whose `aud` matches. Since Okta's default server issues every token
-    # with the same audience (typically api://default) regardless of which
-    # client requested it, `aud` alone does NOT prove the token was meant
-    # for the agent — the SCOPE (agent.access) does. `customJwtAuthorizer`
-    # only validates aud, iss, sig, and exp; scope validation would happen
-    # at the resource layer if you had one.
-    discovery_url = f"https://{okta_domain}/oauth2/{okta_auth_server_id}/.well-known/openid-configuration"
+    # 2) Inbound auth — CUSTOM_JWT against Okta (the same value `add runtime`
+    #    received through --print-authorizer; see build_authorizer()).
+    discovery_url = authorizer["customJwtAuthorizer"]["discoveryUrl"]
     runtime["authorizerType"] = "CUSTOM_JWT"
-    runtime["authorizerConfiguration"] = {
-        "customJwtAuthorizer": {
-            "discoveryUrl": discovery_url,
-            "allowedAudience": [okta_audience],
-        }
-    }
+    runtime["authorizerConfiguration"] = authorizer
 
     # 3) Environment variables — array of {name, value}. The schema requires
     #    this shape; an `environmentVariables` object map is silently dropped.
@@ -143,9 +172,8 @@ def main() -> None:
     print()
     print("Next steps (from inside the project folder):")
     print(f"  cd {project_dir.relative_to(real_world_root)}")
-    print("  agentcore validate")
-    print("  agentcore deploy -y -v")
-    print("  agentcore status   # note the runtime ARN / invoke URL")
+    print("  agentcore deploy")
+    print("  agentcore status --json   # the runtime ARN (README step 12 builds the invoke URL)")
     print("  python ../deploy/04_grant_agent_iam_permissions.py")
 
 

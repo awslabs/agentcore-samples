@@ -1,7 +1,7 @@
 """
 Show a clean, per-invocation view of the OBO chain from the deployed agent.
 
-Runs `agentcore logs` in the runtime folder, filters to the OBOTRACE:
+Runs `agentcore logs runtime` in the runtime folder, filters to the OBOTRACE:
 markers our agent emits at each hop, deduplicates the JSON/text double
 emissions AgentCore produces for every log record, and prints one line
 per hop in chronological order — with Okta client IDs annotated with
@@ -89,14 +89,24 @@ def main() -> None:
         sys.exit(1)
 
     proc = subprocess.run(
-        ["agentcore", "logs", "--since", args.since, "-n", str(args.limit)],
+        [
+            "agentcore",
+            "logs",
+            "runtime",
+            "--name",
+            runtime_name,
+            "--since",
+            args.since,
+            "--limit",
+            str(args.limit),
+        ],
         cwd=str(runtime_dir),
         capture_output=True,
         text=True,
     )
     if proc.returncode != 0:
         print(
-            f"ERROR: `agentcore logs` failed (exit {proc.returncode}):\n{proc.stderr.strip() or proc.stdout.strip()}",
+            f"ERROR: `agentcore logs runtime` failed (exit {proc.returncode}):\n{proc.stderr.strip() or proc.stdout.strip()}",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -162,7 +172,7 @@ def main() -> None:
             f"  2. Widen the window: python deploy/show_obo_trace.py --since 30m\n"
             f"  3. Confirm the agent code is deployed with the OBOTRACE lines:\n"
             f"       grep OBOTRACE {runtime_dir}/app/{runtime_name}/main.py\n"
-            f"       # Expect: 5 matches. If 0, redeploy: agentcore deploy -y -v",
+            f"       # Expect: 5 matches. If 0, redeploy: agentcore deploy",
             file=sys.stderr,
         )
         sys.exit(2)

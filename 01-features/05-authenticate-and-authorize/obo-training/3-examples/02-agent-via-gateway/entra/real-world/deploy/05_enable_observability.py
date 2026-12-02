@@ -7,7 +7,7 @@ resource. This script complements that with:
   1. Sets log retention on all UC2-related /aws/bedrock-agentcore/* log
      groups so they don't grow unbounded (default is never-expire).
   2. Checks whether CloudWatch **Transaction Search** is enabled — that's
-     required for the AgentCore CLI's `agentcore logs --query "..."` to
+     required for the AgentCore CLI's `agentcore logs runtime --query "..."` to
      actually search inside log content. Without it, you can only tail.
   3. Prints ready-to-run diagnostic commands for the runtime + gateway.
 
@@ -150,19 +150,19 @@ def main() -> None:
     print()
     print("[2/2] Debug quick-reference")
     print("  Tail agent runtime logs (all levels):")
-    print(f"    agentcore logs --since 10m --runtime {agent_runtime_name}")
+    print(f"    agentcore logs runtime --name {agent_runtime_name} --since 10m")
     print()
     print("  Tail agent runtime logs (warn+ only, useful when 'iss mismatch'):")
-    print(f"    agentcore logs --since 10m --runtime {agent_runtime_name} --level warn")
+    print(f"    agentcore logs runtime --name {agent_runtime_name} --since 10m --level warn")
     print()
     print("  Search runtime logs for a substring:")
-    print(f"    agentcore logs --since 30m --runtime {agent_runtime_name} --query 'OBO'")
+    print(f"    agentcore logs runtime --name {agent_runtime_name} --since 30m --query 'OBO'")
     print()
     print("  List traces (needs CloudWatch Application Signals enabled — see below):")
-    print(f"    agentcore traces list --runtime {agent_runtime_name}")
+    print(f"    agentcore traces runtime list --name {agent_runtime_name}")
     print()
     print("  Get a specific trace:")
-    print("    agentcore traces get <trace-id>")
+    print(f"    agentcore traces runtime get <trace-id> --name {agent_runtime_name}")
     print()
     print("  Raw CloudWatch tail (fallback, region-explicit):")
     print("    aws logs describe-log-groups \\")
@@ -182,7 +182,7 @@ def main() -> None:
     print(
         f"    open 'https://{region}.console.aws.amazon.com/cloudwatch/home?region={region}#application-signals-services'"
     )
-    print("  Enable CloudWatch Transaction Search so `agentcore logs --query` searches log CONTENT:")
+    print("  Enable CloudWatch Transaction Search so `agentcore logs runtime --query` searches log CONTENT:")
     print(
         f"    open 'https://{region}.console.aws.amazon.com/cloudwatch/home?region={region}#logsV2:logs-transaction-search'"
     )

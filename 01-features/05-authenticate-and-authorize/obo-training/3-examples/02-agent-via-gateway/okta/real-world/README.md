@@ -27,21 +27,23 @@ A production-shaped deployment of Use Case 2 (Okta flavor): **two OBO exchanges 
 | Tool | Minimum version | Install |
 |---|---|---|
 | **Python** | 3.10+ | Your package manager |
-| **Node.js** | 20+ | `brew install node` / nvm / mise |
+| **Node.js** | 20.12+ | `brew install node` / nvm / mise |
 | **AWS CLI v2** | 2.x | [docs](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) |
-| **AWS CDK CLI** | 2.1129.0+ | `npm install -g aws-cdk@2.1129.0` |
-| **AgentCore CLI** (`@aws/agentcore`) | 0.21.1+ | `npm install -g @aws/agentcore@0.30.0` |
+| **AgentCore CLI** (`@aws/agentcore`) | 1.3.0+ (1.x) | `npm install -g @aws/agentcore@^1.3.0` |
+| **uv** | any | [docs](https://docs.astral.sh/uv/getting-started/installation/) — the CLI runs `uv` to package the CodeZip runtime; `agentcore deploy` fails with `uv is required` without it |
 
-> If you have the deprecated `bedrock-agentcore-starter-toolkit` Python CLI installed, uninstall it first — it shadows the new Node CLI and `agentcore validate` will fail with "No such command".
+> If you have the deprecated `bedrock-agentcore-starter-toolkit` Python CLI installed, uninstall it first — it shadows the Node CLI, and `agentcore --version` will not print a 1.x version.
+
+> This example targets AgentCore CLI **v1** (1.3.0 or later). The v0 flags it used to document (`agentcore create --framework … --defaults`, `agentcore validate`, `-y`) no longer exist. The CLI deploys through CDK itself, so no separate `aws-cdk` install is needed.
 
 #### Pre-flight version check
 
 ```bash
 python3 --version                       # 3.10+
-node --version                          # v20+
+node --version                          # v20.12+
 aws --version                           # 2.x
-cdk --version                           # 2.1129.0+
-agentcore --version                     # 0.21.1+
+uv --version                            # any
+agentcore --version                     # 1.3.0+ (1.x)
 ```
 
 ### AWS permissions on YOUR caller
@@ -61,11 +63,11 @@ In the **Bedrock console** in your region → **Model access** → request acces
 
 ### CDK bootstrap
 
-`cdk bootstrap aws://<account>/<region>` once per account/region if you haven't before.
+`agentcore deploy` checks for the CDK bootstrap stack (`CDKToolkit`) and creates it if it is missing, so there is no separate bootstrap step.
 
 ### AWS credentials — one source, verified
 
-`agentcore deploy` runs `cdk deploy` as a subprocess and fails cryptically if both `AWS_PROFILE` and `AWS_ACCESS_KEY_ID` are set. Pick exactly one source, then verify:
+`agentcore deploy` deploys through CDK and fails cryptically if both `AWS_PROFILE` and `AWS_ACCESS_KEY_ID` are set. Pick exactly one source, then verify:
 
 ```bash
 # Option A: profile
@@ -111,7 +113,7 @@ If you used the automated path, `.env` is already populated — skip ahead.
 If you took the manual path:
 
 ```bash
-cd obo-training/examples/02-agent-via-gateway/okta/real-world
+cd 01-features/05-authenticate-and-authorize/obo-training/3-examples/02-agent-via-gateway/okta/real-world
 cp config.example.env .env
 # Fill in every placeholder
 ```
@@ -123,20 +125,20 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# Node.js CLIs — pin the versions we verified against
-npm install -g aws-cdk@2.1129.0 @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+# AgentCore CLI v1 (1.3.0 or later 1.x)
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ```
 
 Pre-flight — every line should pass before you move on:
 
 ```bash
 python -c "import boto3; assert tuple(int(x) for x in boto3.__version__.split('.')[:3]) >= (1,43,2), boto3.__version__; print('boto3', boto3.__version__)"
-cdk --version         # 2.1129.0+
-agentcore --version   # 0.21.1+
+uv --version          # any
+agentcore --version   # 1.3.0+ (1.x)
 env | grep '^AWS_'    # confirm only ONE of AWS_PROFILE or AWS_ACCESS_KEY set
 aws sts get-caller-identity
 ```
@@ -163,41 +165,48 @@ Does three things:
 
 Writes `GATEWAY_MCP_URL` and `GATEWAY_SERVICE_ROLE_ARN` back into `.env`.
 
+The Gateway is created with boto3 rather than `agentcore add gateway`: a CLI v1 Gateway target's outbound auth can only name a credential declared in the CLI project, and has no field for the `grantType: TOKEN_EXCHANGE` and `customParameters` that OBO #2 needs on the gateway-actor provider from step 4. Keeping the script keeps the Gateway's inbound authorizer and outbound OBO configuration exactly as before.
+
 ### 6. Scaffold the agent project (AgentCore CLI — non-interactive)
 
 Run from inside `real-world/`:
 
 ```bash
 [ -f ./config.example.env ] && [ -d ./deploy ] && [ -d ./frontend ] && [ -d ./agent ] && [ -d ./gateway ] \
-  || { echo "✗ Not in real-world/. cd into obo-training/examples/02-agent-via-gateway/okta/real-world/ first."; return 1 2>/dev/null || exit 1; }
+  || { echo "✗ Not in real-world/. cd into obo-training/3-examples/02-agent-via-gateway/okta/real-world/ first."; return 1 2>/dev/null || exit 1; }
 
 set -a && source .env && set +a && \
-agentcore create \
-  --name "$AGENT_RUNTIME_NAME" \
-  --framework Strands \
-  --model-provider Bedrock \
-  --memory none \
-  --build CodeZip \
-  --defaults
+agentcore create --name "$AGENT_RUNTIME_NAME" --skip-git
 ```
+
+This creates an empty CLI v1 project in `$AGENT_RUNTIME_NAME/` (next to `gateway/`). The runtime itself is added in step 8. `--skip-git` keeps the CLI from starting a nested Git repository inside your clone; the folder is ignored by this example's `.gitignore`. The project's own `.gitignore`, written by `agentcore create`, re-includes `agentcore/.cli/deployed-state.json` (your account ID and resource ARNs); delete that line if you ever move the project into a repository of its own.
 
 ### 7. Copy the OBO-aware agent code into the scaffolded project
 
 ```bash
 # Still in real-world/
+mkdir -p "$AGENT_RUNTIME_NAME"/app/"$AGENT_RUNTIME_NAME"
 cp agent/agent.py "$AGENT_RUNTIME_NAME"/app/"$AGENT_RUNTIME_NAME"/main.py
-cp agent/requirements.txt "$AGENT_RUNTIME_NAME"/app/"$AGENT_RUNTIME_NAME"/requirements.txt 2>/dev/null || true
+cp agent/pyproject.toml "$AGENT_RUNTIME_NAME"/app/"$AGENT_RUNTIME_NAME"/
 cd "$AGENT_RUNTIME_NAME"
 ```
 
-### 8. Patch `agentcore/agentcore.json` for inbound JWT + env vars
+`agent/pyproject.toml` declares the agent's dependencies (Strands, the MCP client, `bedrock-agentcore`, boto3, and `aws-opentelemetry-distro`); the CodeZip build installs from it.
+
+### 8. Add the runtime with inbound JWT, then patch in the env vars
 
 ```bash
 # From inside $AGENT_RUNTIME_NAME/
+agentcore add runtime \
+  --name "$AGENT_RUNTIME_NAME" \
+  --language python \
+  --authorizer-type CUSTOM_JWT \
+  --authorizer-configuration "$(python ../deploy/03_patch_agentcore_json.py --print-authorizer)" \
+  --request-header-allowlist Authorization
 python ../deploy/03_patch_agentcore_json.py
 ```
 
-This adds:
+`agentcore add runtime` registers the code you copied in step 7 (it keeps your `main.py` and `pyproject.toml`) with the inbound authorizer that `--print-authorizer` builds from `.env`. The patch script then writes the runtime's environment variables and re-asserts the same authorizer and header allowlist. Together they set:
 
 - `requestHeaderAllowlist: ["Authorization"]` — the JWT reaches the agent handler.
 - `authorizerType: "CUSTOM_JWT"` with Okta's OIDC discovery URL and `allowedAudience = [OKTA_AUDIENCE]`.
@@ -215,14 +224,13 @@ cat > agentcore/aws-targets.json <<EOF
 EOF
 ```
 
-### 10. Validate and deploy the agent
+### 10. Deploy the agent
 
 ```bash
-agentcore validate
-agentcore deploy -y -v
+agentcore deploy
 ```
 
-First time in a new account/region: `cdk bootstrap aws://<account>/<region>` first.
+The first deploy in a new account/region also creates the CDK bootstrap stack. `agentcore build` runs the same synth and packaging offline if you want to check the project before deploying.
 
 ### 11. Grant the agent's execution role IAM permissions for OBO #1
 
@@ -241,7 +249,7 @@ cd ..
 python deploy/05_enable_observability.py            # 30-day retention
 ```
 
-Prints a quick-reference for `agentcore logs` and `agentcore traces`, and links to the one-time CloudWatch console toggles for **Application Signals** and **Transaction Search**.
+Prints a quick-reference for `agentcore logs runtime` and `agentcore traces runtime`, and links to the one-time CloudWatch console toggles for **Application Signals** and **Transaction Search**.
 
 ### 12. Set the invoke URL
 
@@ -251,26 +259,29 @@ This step runs from inside `$AGENT_RUNTIME_NAME/`. If you're already inside it f
 cd "$AGENT_RUNTIME_NAME"   # from real-world/
 ```
 
-The snippet below parses the runtime ARN out of `agentcore status`, URL-encodes it, appends `?qualifier=DEFAULT`, and writes `AGENT_RUNTIME_INVOKE_URL` into `../.env`. We parse the ARN (not the URL) because `agentcore status` word-wraps the URL when the terminal is narrow — the ARN is always emitted on its own line.
+The snippet below reads the runtime ARN from `agentcore status --json`, URL-encodes it, appends `?qualifier=DEFAULT`, and writes `AGENT_RUNTIME_INVOKE_URL` into `../.env`.
 
 ```bash
 python3 <<'EOF'
-import pathlib, re, subprocess, sys, urllib.parse
+import json, pathlib, subprocess, sys, urllib.parse
 
-proc = subprocess.run(["agentcore", "status"], capture_output=True, text=True)
-out = (proc.stdout or "") + "\n" + (proc.stderr or "")
-
-m = re.search(r"arn:aws:bedrock-agentcore:[a-z0-9-]+:\d+:runtime/[A-Za-z0-9_\-]+", out)
-if not m:
-    print("ERROR: could not find runtime ARN in `agentcore status` output.", file=sys.stderr)
-    print(out, file=sys.stderr)
+# The project folder and the runtime share the name $AGENT_RUNTIME_NAME.
+name = pathlib.Path.cwd().name
+data = json.loads(subprocess.check_output(["agentcore", "status", "--json"], text=True))
+arn = next(
+    (r.get("arn") for r in data["resources"] if r["resourceType"] == "runtime" and r["name"] == name),
+    None,
+)
+if not arn:
+    print(f"ERROR: no deployed runtime '{name}' in `agentcore status --json`.", file=sys.stderr)
+    print(json.dumps(data, indent=2), file=sys.stderr)
     sys.exit(1)
 
-arn = m.group(0)
-region = arn.split(":")[3]
-encoded = urllib.parse.quote(arn, safe="")
-url = f"https://bedrock-agentcore.{region}.amazonaws.com/runtimes/{encoded}/invocations?qualifier=DEFAULT"
-
+# Commercial AWS Regions only (amazonaws.com).
+url = (
+    f"https://bedrock-agentcore.{data['region']}.amazonaws.com/runtimes/"
+    f"{urllib.parse.quote(arn, safe='')}/invocations?qualifier=DEFAULT"
+)
 p = pathlib.Path("../.env")
 lines = p.read_text().splitlines()
 for i, line in enumerate(lines):
@@ -280,7 +291,7 @@ for i, line in enumerate(lines):
 else:
     lines.append(f"AGENT_RUNTIME_INVOKE_URL={url}")
 p.write_text("\n".join(lines) + "\n")
-print(f"✓ Wrote AGENT_RUNTIME_INVOKE_URL to ../.env:")
+print("✓ Wrote AGENT_RUNTIME_INVOKE_URL to ../.env")
 print(f"  {url}")
 EOF
 ```
@@ -325,13 +336,15 @@ Order matters — the agent runtime must go first (CDK stack references the cred
 ```bash
 # 1. Remove the agent runtime (from inside $AGENT_RUNTIME_NAME/)
 cd "$AGENT_RUNTIME_NAME"
-agentcore remove agent --name "$AGENT_RUNTIME_NAME" -y
-agentcore deploy -y -v
+agentcore remove runtime --name "$AGENT_RUNTIME_NAME"
+agentcore deploy --yes   # deletes the AgentCore-$AGENT_RUNTIME_NAME-default stack
 
 # 2. Remove AWS AgentCore resources + verify + clear deploy-populated .env values
 cd ..
 python deploy/teardown.py --clean-env
 ```
+
+> **Destructive.** `agentcore deploy --yes` after `remove runtime` deletes this project's CloudFormation stack, which holds the deployed runtime and its execution role (including the OBO policy step 11 attached). It touches nothing outside that stack. `teardown.py` deletes the Gateway, its targets, both credential providers, the workload identity and the Gateway service role named in `.env`; run `python deploy/teardown.py --verify-only` first to see what it will find.
 
 `python deploy/teardown.py` deletes (in reverse-dependency order):
 
@@ -396,7 +409,8 @@ real-world/
 │
 ├── agent/                             ← canonical OBO-aware Strands agent
 │   ├── agent.py                       ← copied into app/<name>/main.py in step 7
-│   ├── requirements.txt
+│   ├── pyproject.toml                 ← copied into app/<name>/ in step 7 (runtime deps)
+│   ├── requirements.txt               ← same deps, for reference
 │   └── README.md
 │
 ├── gateway/                           ← Gateway target spec

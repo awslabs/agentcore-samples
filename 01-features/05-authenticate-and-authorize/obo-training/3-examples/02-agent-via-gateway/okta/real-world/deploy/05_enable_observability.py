@@ -140,19 +140,19 @@ def main() -> None:
     print()
     print("[2/2] Debug quick-reference")
     print("  Tail agent runtime logs (all levels):")
-    print(f"    agentcore logs --since 10m --runtime {agent_runtime_name}")
+    print(f"    agentcore logs runtime --name {agent_runtime_name} --since 10m")
     print()
     print("  Tail agent runtime logs (warn+ only, useful when debugging OBO 401s):")
-    print(f"    agentcore logs --since 10m --runtime {agent_runtime_name} --level warn")
+    print(f"    agentcore logs runtime --name {agent_runtime_name} --since 10m --level warn")
     print()
     print("  Search runtime logs for a substring:")
-    print(f"    agentcore logs --since 30m --runtime {agent_runtime_name} --query 'OBOTRACE'")
+    print(f"    agentcore logs runtime --name {agent_runtime_name} --since 30m --query 'OBOTRACE'")
     print()
     print("  Use the trace helper — cleaner than raw logs:")
     print("    python deploy/show_obo_trace.py --since 10m")
     print()
     print("  List traces (needs CloudWatch Application Signals enabled — see below):")
-    print(f"    agentcore traces list --runtime {agent_runtime_name}")
+    print(f"    agentcore traces runtime list --name {agent_runtime_name}")
     print()
     print("  Raw CloudWatch tail (fallback, region-explicit):")
     print("    aws logs describe-log-groups \\")
@@ -169,7 +169,7 @@ def main() -> None:
     print(
         f"    open 'https://{region}.console.aws.amazon.com/cloudwatch/home?region={region}#application-signals-services'"
     )
-    print("  Enable CloudWatch Transaction Search so `agentcore logs --query` searches log CONTENT:")
+    print("  Enable CloudWatch Transaction Search so `agentcore logs runtime --query` searches log CONTENT:")
     print(
         f"    open 'https://{region}.console.aws.amazon.com/cloudwatch/home?region={region}#logsV2:logs-transaction-search'"
     )

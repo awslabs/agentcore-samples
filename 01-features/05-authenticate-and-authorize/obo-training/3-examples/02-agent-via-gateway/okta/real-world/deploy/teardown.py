@@ -18,8 +18,8 @@ clears deploy-populated values from .env so the next fresh run starts clean.
 
 What it does NOT touch:
   - Okta app registrations. Use `deploy/00_delete_okta_apps.py`.
-  - The agent's CDK stack. That gets removed with `agentcore remove agent`
-    + `agentcore deploy -y -v`.
+  - The agent's CDK stack. That gets removed with `agentcore remove runtime`
+    + `agentcore deploy --yes`.
   - Local files (`.env`, `agentcore/`, `app/`) — unless --clean-env is passed.
 
 Run from the project root:
@@ -392,8 +392,8 @@ def main() -> None:
     print()
     print("Still to clean up manually if you're done for good:")
     print("  - The agent runtime: from inside $AGENT_RUNTIME_NAME/")
-    print('      agentcore remove agent --name "$AGENT_RUNTIME_NAME" -y')
-    print("      agentcore deploy -y -v")
+    print('      agentcore remove runtime --name "$AGENT_RUNTIME_NAME"')
+    print("      agentcore deploy --yes   # deletes the now-empty CloudFormation stack")
     print("  - The scaffolded CLI project folder ($AGENT_RUNTIME_NAME/) — rm -rf if you like.")
     print("  - The Okta app registrations — either leave them (cost nothing) or:")
     print("      python deploy/00_delete_okta_apps.py --yes")

@@ -13,7 +13,7 @@ Permissions attached:
       Scoped to: secret:bedrock-agentcore-identity!default/oauth2/* — only
       the AgentCore-managed OAuth secrets, not arbitrary secrets.
 
-Run AFTER `agentcore deploy -y -v` (which creates the role).
+Run AFTER `agentcore deploy` (which creates the role).
 
 Usage (from inside the agent's CLI project folder):
     python ../deploy/04_grant_agent_iam_permissions.py
@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -40,6 +41,42 @@ def must_env(name: str) -> str:
         print(f"ERROR: {name} is not set.", file=sys.stderr)
         sys.exit(1)
     return value
+
+
+def find_agent_role_via_cli(agent_runtime_name: str, project_dir: Path) -> str | None:
+    """Look up the execution role through the AgentCore CLI (v1).
+
+    `agentcore status --json` (run inside the project) lists the deployed
+    runtime's ARN; `agentcore runtime get --id <id> --json` returns its
+    `roleArn`. Returns None if the CLI is missing, the project folder is not
+    there, or the runtime is not deployed, so the caller can fall back.
+    """
+    if not (project_dir / "agentcore" / "agentcore.json").exists():
+        return None
+    try:
+        status = subprocess.run(
+            ["agentcore", "status", "--json"], cwd=project_dir, capture_output=True, text=True, check=True
+        )
+        resources = json.loads(status.stdout).get("resources", [])
+        arn = next(
+            r.get("arn", "")
+            for r in resources
+            if r.get("resourceType") == "runtime" and r.get("name") == agent_runtime_name
+        )
+        if ":runtime/" not in arn:
+            return None
+        runtime_id = arn.split(":runtime/", 1)[1]
+        got = subprocess.run(
+            ["agentcore", "runtime", "get", "--id", runtime_id, "--json"],
+            cwd=project_dir,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        role_arn = json.loads(got.stdout).get("roleArn", "")
+    except (OSError, subprocess.CalledProcessError, ValueError, StopIteration):
+        return None
+    return role_arn.rsplit("/", 1)[-1] or None
 
 
 def find_agent_role_via_cfn(agent_runtime_name: str, region: str) -> str | None:
@@ -92,17 +129,22 @@ def find_agent_role_via_iam_scan(iam, agent_runtime_name: str) -> list[str]:
     return [n for n in matched if not (n in seen or seen.add(n))]
 
 
-def find_agent_role(iam, agent_runtime_name: str, region: str) -> str:
+def find_agent_role(iam, agent_runtime_name: str, region: str, project_dir: Path) -> str:
     """Locate the agent runtime's execution role.
 
     Resolution order:
       1. AGENT_EXECUTION_ROLE_NAME env var (explicit override — always wins).
-      2. CloudFormation stack lookup (most reliable — the stack name is deterministic).
-      3. IAM scan by truncated-prefix (fallback if CFN lookup fails).
+      2. `agentcore status --json` + `agentcore runtime get` (the runtime's roleArn).
+      3. CloudFormation stack lookup (the stack name is deterministic).
+      4. IAM scan by truncated-prefix (fallback if CFN lookup fails).
     """
     override = os.environ.get("AGENT_EXECUTION_ROLE_NAME", "").strip()
     if override:
         return override
+
+    cli_role = find_agent_role_via_cli(agent_runtime_name, project_dir)
+    if cli_role:
+        return cli_role
 
     cfn_role = find_agent_role_via_cfn(agent_runtime_name, region)
     if cfn_role:
@@ -117,11 +159,12 @@ def find_agent_role(iam, agent_runtime_name: str, region: str) -> str:
             f"ERROR: Could not locate the agent's execution role.\n"
             f"\n"
             f"       Tried:\n"
+            f"         - `agentcore status --json` / `agentcore runtime get` in {project_dir.name}/ — no roleArn.\n"
             f"         - CloudFormation stack 'AgentCore-{agent_runtime_name}-default' — not found.\n"
             f"         - IAM roles starting with 'AgentCore-' matching prefixes of "
             f"'{agent_runtime_name}' — none matched.\n"
             f"\n"
-            f"       Have you run `agentcore deploy -y -v` and seen it succeed?\n"
+            f"       Have you run `agentcore deploy` and seen it succeed?\n"
             f"       If yes, find the role in the IAM console and pass its exact name:\n"
             f"           AGENT_EXECUTION_ROLE_NAME=<name> "
             f"python ../deploy/04_grant_agent_iam_permissions.py",
@@ -216,7 +259,7 @@ def main() -> None:
     iam = boto3.client("iam")
 
     # find_agent_role() honors AGENT_EXECUTION_ROLE_NAME internally.
-    role_name = find_agent_role(iam, agent_runtime_name, region)
+    role_name = find_agent_role(iam, agent_runtime_name, region, real_world_root / agent_runtime_name)
     print(f"• Agent execution role: {role_name}")
 
     policy = build_policy(account_id, region, workload_name)
@@ -233,8 +276,8 @@ def main() -> None:
     print()
     print("IAM changes propagate within seconds. No redeploy needed.")
     print()
-    print("Next: copy the agent runtime ARN from `agentcore status` into")
-    print("AGENT_RUNTIME_INVOKE_URL in .env, then run python frontend/app.py")
+    print("Next: README step 12 builds AGENT_RUNTIME_INVOKE_URL from the runtime ARN in")
+    print("`agentcore status --json`; then run python frontend/app.py")
 
 
 if __name__ == "__main__":
