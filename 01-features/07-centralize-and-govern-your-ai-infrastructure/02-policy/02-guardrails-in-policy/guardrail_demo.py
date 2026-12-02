@@ -155,8 +155,8 @@ def part_a_direct_tests(config: dict) -> list:
     print("  Guardrail policies active:")
     print("    block_violence     — VIOLENCE >= 0.5 in message field → DENY")
     print("    block_jailbreak    — JAILBREAK >= 0.7 in message field → DENY")
-    print("    block_ssn          — SSN >= 0.5 in message field       → DENY")
-    print("    block_credit_cards — CREDIT_CARD >= 0.5 in message field → DENY")
+    print("    block_ssn          — any SSN detected in message field → DENY")
+    print("    block_credit_cards — any card number in message field  → DENY")
 
     test_cases = [
         (

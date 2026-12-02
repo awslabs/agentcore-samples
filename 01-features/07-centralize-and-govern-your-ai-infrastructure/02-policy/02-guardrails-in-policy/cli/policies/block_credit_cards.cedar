@@ -4,7 +4,8 @@ forbid(
   resource == AgentCore::Gateway::"<GATEWAY_ARN>"
 )
 when guardrails {
-  BedrockGuardrails::SensitiveInformation(["CREDIT_DEBIT_CARD_NUMBER"], [context.input.message])
-  .maxConfidenceScore()
-  .greaterThanOrEqual(decimal("0.5"))
+  BedrockGuardrails::SensitiveInformation(
+    ["CREDIT_DEBIT_CARD_NUMBER"],
+    [context.input.message]
+  ).count() > 0
 };

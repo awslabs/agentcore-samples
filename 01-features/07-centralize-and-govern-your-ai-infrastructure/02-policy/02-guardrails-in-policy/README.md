@@ -110,8 +110,8 @@ agentcore deploy
 | `permit_all_traffic` | Base permit for every action on this Gateway (required: the engine is default-deny) |
 | `block_violence` | Forbid `create_application` when `ContentFilter` `VIOLENCE` >= 0.5 on `message` |
 | `block_jailbreak` | Forbid `create_application` when `PromptAttack` `JAILBREAK` >= 0.7 on `message` |
-| `block_ssn` | Forbid `create_application` when `SensitiveInformation` `US_SOCIAL_SECURITY_NUMBER` >= 0.5 on `message` |
-| `block_credit_cards` | Forbid `create_application` when `SensitiveInformation` `CREDIT_DEBIT_CARD_NUMBER` >= 0.5 on `message` |
+| `block_ssn` | Forbid `create_application` when `SensitiveInformation` detects any `US_SOCIAL_SECURITY_NUMBER` in `message` (`.count() > 0`) |
+| `block_credit_cards` | Forbid `create_application` when `SensitiveInformation` detects any `CREDIT_DEBIT_CARD_NUMBER` in `message` (`.count() > 0`) |
 
 `file://` paths are relative to the current directory, and the CLI copies each statement into
 `agentcore/agentcore.json`.
@@ -210,13 +210,15 @@ when guardrails {
 | `<threshold>` | Decimal string e.g. `"0.5"`. Scores are discrete: `0, 0.2, 0.4, 0.6, 0.8, 1.0` |
 
 `SensitiveInformation` returns detections rather than a score per category, so it doesn't support
-`["<CATEGORY>"]` indexing; the service rejects such a policy. Use an aggregation instead, as
-`block_ssn` and `block_credit_cards` do:
+`["<CATEGORY>"]` indexing, and the service rejects such a policy. `block_ssn` and
+`block_credit_cards` use the documented `.count() > 0` form, which denies the call when the guardrail
+detects that entity at all. It has no confidence threshold:
 
 ```cedar
-BedrockGuardrails::SensitiveInformation(["US_SOCIAL_SECURITY_NUMBER"], [context.input.message])
-  .maxConfidenceScore()
-  .greaterThanOrEqual(decimal("0.5"))
+BedrockGuardrails::SensitiveInformation(
+  ["US_SOCIAL_SECURITY_NUMBER"],
+  [context.input.message]
+).count() > 0
 ```
 
 ### Available guardrail categories
@@ -247,7 +249,7 @@ You can apply comparison operators to any of the following aggregations:
 | `["<CATEGORY>"].confidenceScore` | Score for a specific category. Not available for `SensitiveInformation` | `["HATE"].confidenceScore` |
 | `.maxConfidenceScore()` | Maximum confidence across all scanned categories | `.maxConfidenceScore()` |
 | `.minConfidenceScore()` | Minimum confidence across all scanned categories | `.minConfidenceScore()` |
-| `.count()` | Number of findings detected | `.count()` |
+| `.count()` | Number of findings detected (a Long: compare with `> 0`, not a `decimal` method) | `.count() > 0` |
 
 ### Confidence score thresholds
 
