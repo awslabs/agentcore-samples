@@ -13,7 +13,7 @@
     "@aws-sdk/client-cognito-identity-provider": "^3.1030.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
-    "react-router-dom": "^7.14.1"
+    "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",
