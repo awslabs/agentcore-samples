@@ -10,20 +10,15 @@ Each chapter has:
 
 Keep two terminals open:
 - **Terminal 1**: `python frontend/app.py` running (from `real-world/`).
-- **Terminal 2**: agent logs. From inside `real-world/oboUc1OktaAgent/` (or whatever your `$AGENT_RUNTIME_NAME` is):
+- **Terminal 2**: agent logs. From inside `real-world/oboUc1OktaAgent/` (or whatever your `$AGENT_RUNTIME_NAME` is), stream them with AgentCore CLI v1:
   ```bash
-  agentcore logs --help      # check which streaming flag your version exposes
+  agentcore logs runtime --name oboUc1OktaAgent --tail
   ```
-  Most versions support one of:
+  Or search a recent window after each UI interaction:
   ```bash
-  agentcore logs --tail
-  agentcore logs -f
-  agentcore logs --follow
+  agentcore logs runtime --name oboUc1OktaAgent --since 2m
   ```
-  If none of those, poll:
-  ```bash
-  watch -n 3 'agentcore logs --since 1m'
-  ```
+  The examples below use `--name oboUc1OktaAgent`, the default `AGENT_RUNTIME_NAME`; use yours if you changed it.
 
 And one browser window at `http://localhost:8000`.
 
@@ -108,7 +103,7 @@ The 401 comes from the Runtime itself — your handler is untouched.
 1. Still watching Terminal 2, note the log sequence for a single invocation.
 2. Grep for the OBO-specific steps:
    ```bash
-   agentcore logs --since 1m | grep -E "GetWorkloadAccessToken|GetResourceOauth2Token|get_my_profile|OBO"
+   agentcore logs runtime --name oboUc1OktaAgent --since 1m | grep -E "GetWorkloadAccessToken|GetResourceOauth2Token|get_my_profile|OBO"
    ```
 
 **Expected result:**
@@ -261,19 +256,26 @@ A+B+C triangulate:
    ```bash
    # from inside oboUc1OktaAgent/
    cp ../agent/agent.py app/oboUc1OktaAgent/main.py
-   agentcore deploy -y -v
+   agentcore deploy
    ```
 
 3. Restart the frontend (Ctrl+C, then `python frontend/app.py` again). Open an incognito window so you get a fresh session cookie.
 
 4. Ask another question in the UI.
 
-5. Compare in Terminal 2. Requires `jq` (`brew install jq`):
+5. Compare in Terminal 2. Requires `jq` (`brew install jq`). Each line `agentcore logs runtime` prints is `<timestamp>  <log record>`, and the agent's logger writes each record as JSON (`{"timestamp": ..., "message": "CLAIMS_INBOUND: {...}", "requestId": ..., ...}`), so the first line strips the timestamp and keeps the records. `requestId` is the same on every record of one invocation, so the next lines pair the two tokens of the same request:
 
    ```bash
-   logs=$(agentcore logs --since 2m)
-   inb=$(echo "$logs" | grep "CLAIMS_INBOUND:"  | tail -1 | sed -E 's/.*CLAIMS_INBOUND: //')
-   out=$(echo "$logs" | grep "CLAIMS_OUTBOUND:" | tail -1 | sed -E 's/.*CLAIMS_OUTBOUND: //')
+   logs=$(agentcore logs runtime --name oboUc1OktaAgent --since 2m | sed -E 's/^[^ ]+  //' \
+     | jq -Rc 'fromjson? | select(type == "object" and (.message | type) == "string")')
+   # Latest outbound record, then the inbound record of the same invocation (same requestId),
+   # so two overlapping invocations are never mixed up.
+   out_rec=$(echo "$logs" | jq -c 'select(.message | startswith("CLAIMS_OUTBOUND: "))' | tail -1)
+   rid=$(echo "$out_rec" | jq -r '.requestId // ""')
+   out=$(echo "$out_rec" | jq -r '.message | ltrimstr("CLAIMS_OUTBOUND: ")')
+   inb=$(echo "$logs" | jq -r --arg rid "$rid" \
+     'select((.requestId // "") == $rid and (.message | startswith("CLAIMS_INBOUND: "))) | .message | ltrimstr("CLAIMS_INBOUND: ")' \
+     | tail -1)
 
    {
      printf "claim\tinbound (user → agent)\toutbound (agent → userinfo)\n"
@@ -298,7 +300,7 @@ A+B+C triangulate:
 > git checkout -- agent/agent.py   # if versioned
 > # or manually remove edits 4a and 4b
 > cp ../agent/agent.py app/oboUc1OktaAgent/main.py
-> agentcore deploy -y -v
+> agentcore deploy
 > ```
 
 **Expected result — side-by-side:**
@@ -352,7 +354,7 @@ Two different scope boundaries fire in this flow:
 
 The blast radius of a compromised agent is limited by the intersection: only scopes the user consented to AND scopes the OBO access policy grants. That's the end-game of OBO.
 
-Revert `UPSTREAM_SCOPE=openid profile email` in `.env`, restart the frontend, sign back in. Move on.
+Revert `UPSTREAM_SCOPE="openid profile email"` in `.env`, restart the frontend, sign back in. Move on.
 
 ---
 

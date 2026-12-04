@@ -10,30 +10,22 @@ Each chapter has:
 
 Keep two terminals open:
 - **Terminal 1**: `python frontend/app.py` running (from `real-world/`).
-- **Terminal 2**: `agentcore logs` running (from inside `real-world/oboUc1EntraAgent/` — the CLI needs to be next to its `agentcore/agentcore.json`).
+- **Terminal 2**: `agentcore logs runtime` running (from inside `real-world/oboUc1EntraAgent/` — the CLI needs to be next to its `agentcore/agentcore.json`).
 
-For streaming logs, use whichever of these your CLI version supports:
+To stream the runtime's logs (AgentCore CLI v1):
 
 ```bash
 # From inside real-world/oboUc1EntraAgent/
-agentcore logs --help   # check which streaming flag your version exposes
+agentcore logs runtime --name oboUc1EntraAgent --tail
 ```
 
-Common forms across CLI versions:
+…or search a recent window after each UI interaction instead:
 
 ```bash
-agentcore logs --tail        # some versions
-agentcore logs -f            # some versions ("follow")
-agentcore logs --follow      # some versions
+agentcore logs runtime --name oboUc1EntraAgent --since 2m
 ```
 
-If your version doesn't have a streaming flag, poll every few seconds instead:
-
-```bash
-watch -n 3 'agentcore logs --since 1m'
-```
-
-…or just re-run `agentcore logs --since 2m` after each UI interaction. That's the pattern we used during development — it works everywhere.
+The examples below use `--name oboUc1EntraAgent`, the default `AGENT_RUNTIME_NAME`; use yours if you changed it.
 
 And one browser window at `http://localhost:8000`.
 
@@ -126,7 +118,7 @@ The 401 comes from the Runtime itself — your handler is untouched.
 1. Still watching Terminal 2, note the log sequence for a single invocation.
 2. Grep for the OBO-specific steps:
    ```bash
-   agentcore logs --since 1m | grep -E "GetWorkloadAccessToken|GetResourceOauth2Token|OBO"
+   agentcore logs runtime --name oboUc1EntraAgent --since 1m | grep -E "GetWorkloadAccessToken|GetResourceOauth2Token|OBO"
    ```
 
 **Expected result:**
@@ -284,7 +276,7 @@ If all three line up, you have end-to-end proof that a user JWT was exchanged fo
    ```bash
    # from inside oboUc1EntraAgent/
    cp ../agent/agent.py app/oboUc1EntraAgent/main.py
-   agentcore deploy -y -v
+   agentcore deploy
    ```
 
 4. Restart the frontend so it reconnects to the redeployed Runtime and clears any cached request state.
@@ -311,14 +303,20 @@ If all three line up, you have end-to-end proof that a user JWT was exchanged fo
 
 6. Compare in Terminal 2.
 
+   Each line `agentcore logs runtime` prints is `<timestamp>  <log record>`, and the agent's logger writes each record as JSON (`{"timestamp": ..., "message": "CLAIMS_INBOUND: {...}", "requestId": ..., ...}`). The `sed` + `jq` step below strips the timestamp and unwraps `message`, so the claims JSON comes out unescaped. `requestId` is the same on every record of one invocation; the side-by-side view uses it to pair the two tokens of the same request. All three views need `jq` (`brew install jq` on macOS).
+
    **Raw view** — just dump the two JSON blobs and look:
    ```bash
-   agentcore logs --since 2m | grep -E "CLAIMS_INBOUND|CLAIMS_OUTBOUND"
+   agentcore logs runtime --name oboUc1EntraAgent --since 2m \
+     | sed -E 's/^[^ ]+  //' | jq -Rr '(fromjson? | .message?) // .' \
+     | grep -E "CLAIMS_INBOUND|CLAIMS_OUTBOUND"
    ```
 
    **Pretty-printed (each token on its own):**
    ```bash
-   agentcore logs --since 2m | grep -E "CLAIMS_INBOUND|CLAIMS_OUTBOUND" \
+   agentcore logs runtime --name oboUc1EntraAgent --since 2m \
+     | sed -E 's/^[^ ]+  //' | jq -Rr '(fromjson? | .message?) // .' \
+     | grep -E "CLAIMS_INBOUND|CLAIMS_OUTBOUND" \
      | sed -E 's/.*CLAIMS_(INBOUND|OUTBOUND): (.*)/\1: \2/' \
      | while IFS= read -r line; do
          label="${line%%:*}"
@@ -328,11 +326,18 @@ If all three line up, you have end-to-end proof that a user JWT was exchanged fo
        done
    ```
 
-   **Side-by-side of the teaching-relevant claims** — this is what makes the OBO transformation click. Requires `jq` (`brew install jq` on macOS):
+   **Side-by-side of the teaching-relevant claims** — this is what makes the OBO transformation click:
    ```bash
-   logs=$(agentcore logs --since 2m)
-   inb=$(echo "$logs" | grep "CLAIMS_INBOUND:"  | tail -1 | sed -E 's/.*CLAIMS_INBOUND: //')
-   out=$(echo "$logs" | grep "CLAIMS_OUTBOUND:" | tail -1 | sed -E 's/.*CLAIMS_OUTBOUND: //')
+   logs=$(agentcore logs runtime --name oboUc1EntraAgent --since 2m | sed -E 's/^[^ ]+  //' \
+     | jq -Rc 'fromjson? | select(type == "object" and (.message | type) == "string")')
+   # Latest outbound record, then the inbound record of the same invocation (same requestId),
+   # so two overlapping invocations are never mixed up.
+   out_rec=$(echo "$logs" | jq -c 'select(.message | startswith("CLAIMS_OUTBOUND: "))' | tail -1)
+   rid=$(echo "$out_rec" | jq -r '.requestId // ""')
+   out=$(echo "$out_rec" | jq -r '.message | ltrimstr("CLAIMS_OUTBOUND: ")')
+   inb=$(echo "$logs" | jq -r --arg rid "$rid" \
+     'select((.requestId // "") == $rid and (.message | startswith("CLAIMS_INBOUND: "))) | .message | ltrimstr("CLAIMS_INBOUND: ")' \
+     | tail -1)
 
    {
      printf "claim\tinbound (user → agent)\toutbound (agent → Graph)\n"
@@ -358,7 +363,7 @@ If all three line up, you have end-to-end proof that a user JWT was exchanged fo
    > git checkout -- agent/agent.py     # if agent.py is under version control
    > # or manually remove edits 2a and 2b
    > cp ../agent/agent.py app/oboUc1EntraAgent/main.py
-   > agentcore deploy -y -v
+   > agentcore deploy
    > ```
 
 **Expected result — side-by-side:**
