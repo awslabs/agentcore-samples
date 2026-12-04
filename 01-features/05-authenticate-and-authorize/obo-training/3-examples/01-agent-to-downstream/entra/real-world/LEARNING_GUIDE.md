@@ -303,7 +303,7 @@ If all three line up, you have end-to-end proof that a user JWT was exchanged fo
 
 6. Compare in Terminal 2.
 
-   Each line `agentcore logs runtime` prints is `<timestamp>  <log record>`, and the agent's logger writes each record as JSON (`{"timestamp": ..., "message": "CLAIMS_INBOUND: {...}", ...}`). The `sed` + `jq` step below strips the timestamp and unwraps `message`, so the claims JSON comes out unescaped. All three views need `jq` (`brew install jq` on macOS).
+   Each line `agentcore logs runtime` prints is `<timestamp>  <log record>`, and the agent's logger writes each record as JSON (`{"timestamp": ..., "message": "CLAIMS_INBOUND: {...}", "requestId": ..., ...}`). The `sed` + `jq` step below strips the timestamp and unwraps `message`, so the claims JSON comes out unescaped. `requestId` is the same on every record of one invocation; the side-by-side view uses it to pair the two tokens of the same request. All three views need `jq` (`brew install jq` on macOS).
 
    **Raw view** — just dump the two JSON blobs and look:
    ```bash
@@ -328,9 +328,16 @@ If all three line up, you have end-to-end proof that a user JWT was exchanged fo
 
    **Side-by-side of the teaching-relevant claims** — this is what makes the OBO transformation click:
    ```bash
-   logs=$(agentcore logs runtime --name oboUc1EntraAgent --since 2m | sed -E 's/^[^ ]+  //' | jq -Rr '(fromjson? | .message?) // .')
-   inb=$(echo "$logs" | grep "CLAIMS_INBOUND:"  | tail -1 | sed -E 's/.*CLAIMS_INBOUND: //')
-   out=$(echo "$logs" | grep "CLAIMS_OUTBOUND:" | tail -1 | sed -E 's/.*CLAIMS_OUTBOUND: //')
+   logs=$(agentcore logs runtime --name oboUc1EntraAgent --since 2m | sed -E 's/^[^ ]+  //' \
+     | jq -Rc 'fromjson? | select(type == "object" and (.message | type) == "string")')
+   # Latest outbound record, then the inbound record of the same invocation (same requestId),
+   # so two overlapping invocations are never mixed up.
+   out_rec=$(echo "$logs" | jq -c 'select(.message | startswith("CLAIMS_OUTBOUND: "))' | tail -1)
+   rid=$(echo "$out_rec" | jq -r '.requestId // ""')
+   out=$(echo "$out_rec" | jq -r '.message | ltrimstr("CLAIMS_OUTBOUND: ")')
+   inb=$(echo "$logs" | jq -r --arg rid "$rid" \
+     'select((.requestId // "") == $rid and (.message | startswith("CLAIMS_INBOUND: "))) | .message | ltrimstr("CLAIMS_INBOUND: ")' \
+     | tail -1)
 
    {
      printf "claim\tinbound (user → agent)\toutbound (agent → Graph)\n"

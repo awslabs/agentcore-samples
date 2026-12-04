@@ -3,9 +3,10 @@ Pretty-print a side-by-side comparison of CLAIMS_INBOUND and CLAIMS_OUTBOUND
 emitted by the agent's debug logging (Learning Guide Chapter 4).
 
 Uses `agentcore logs runtime --name <AGENT_RUNTIME_NAME> --since <N>m` to
-fetch logs, extracts the most recent matching CLAIMS_INBOUND / CLAIMS_OUTBOUND
-pair, and prints a table showing which claims stayed the same (user identity)
-and which changed (audience, actor, scope).
+fetch logs, extracts the most recent CLAIMS_INBOUND / CLAIMS_OUTBOUND pair
+from the same invocation (matched by the log records' requestId), and prints
+a table showing which claims stayed the same (user identity) and which
+changed (audience, actor, scope).
 
 Run from inside the CLI project folder (e.g., real-world/oboUc1EntraAgent/):
     python ../deploy/compare_obo_claims.py
@@ -65,24 +66,32 @@ def _fetch_logs(runtime_name: str, since: str) -> str:
     return result.stdout + result.stderr
 
 
-def _message_text(line: str) -> str:
-    """Return the log message carried by one `agentcore logs runtime` output line.
+def _parse_line(line: str) -> tuple[str, str | None]:
+    """Return (message, requestId) for one `agentcore logs runtime` output line.
 
     The CLI prints `<ISO timestamp>  <message>`, and the agent's `app.logger`
     (BedrockAgentCoreApp) writes each record as a JSON object, so the message
-    usually looks like `{"timestamp": ..., "message": "CLAIMS_INBOUND: {\\"aud\\": ...}", ...}`.
-    Unwrap that object so the claims JSON is not escaped; plain lines pass through.
+    usually looks like `{"timestamp": ..., "message": "CLAIMS_INBOUND: {\\"aud\\": ...}", "requestId": ...}`.
+    Unwrap that object so the claims JSON is not escaped, and keep the
+    `requestId` the SDK adds to every record logged during an invocation.
+    Plain lines pass through with no request ID.
     """
     start = line.find("{")
     if start == -1:
-        return line
+        return line, None
     try:
         record = json.loads(line[start:])
     except json.JSONDecodeError:
-        return line
+        return line, None
     if isinstance(record, dict) and isinstance(record.get("message"), str):
-        return record["message"]
-    return line
+        request_id = record.get("requestId")
+        return record["message"], request_id if isinstance(request_id, str) else None
+    return line, None
+
+
+def _message_text(line: str) -> str:
+    """Return the log message carried by one `agentcore logs runtime` output line."""
+    return _parse_line(line)[0]
 
 
 def _extract_claims_pair(log_text: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
@@ -91,33 +100,34 @@ def _extract_claims_pair(log_text: str) -> tuple[dict[str, Any], dict[str, Any]]
     We look for lines of the form:
         ... CLAIMS_INBOUND: {...}
         ... CLAIMS_OUTBOUND: {...}
-    and return the most recent pair emitted in the same invocation. "Most
-    recent" is approximated by scanning top-to-bottom and keeping track of
-    the last inbound seen, then the first outbound that follows it.
+    and pair each outbound record with the inbound record of the same
+    invocation, matched by the `requestId` on the agent's log records, so
+    overlapping invocations (A-in, B-in, A-out, B-out) are not cross-paired.
+    Lines without a request ID only pair with each other, in order. Returns
+    the pair whose outbound record is the latest; unmatched records are skipped.
     """
     inbound_re = re.compile(r"CLAIMS_INBOUND:\s*(\{.*\})")
     outbound_re = re.compile(r"CLAIMS_OUTBOUND:\s*(\{.*\})")
 
     pairs: list[tuple[dict, dict]] = []
-    last_inbound: dict | None = None
+    pending_inbound: dict[str | None, dict] = {}
 
     for raw_line in log_text.splitlines():
-        line = _message_text(raw_line)
+        line, request_id = _parse_line(raw_line)
         m_in = inbound_re.search(line)
         if m_in:
             try:
-                last_inbound = json.loads(m_in.group(1))
+                pending_inbound[request_id] = json.loads(m_in.group(1))
             except json.JSONDecodeError:
-                last_inbound = None
+                pending_inbound.pop(request_id, None)
             continue
         m_out = outbound_re.search(line)
-        if m_out and last_inbound is not None:
+        if m_out and request_id in pending_inbound:
+            inbound = pending_inbound.pop(request_id)
             try:
-                outbound = json.loads(m_out.group(1))
-                pairs.append((last_inbound, outbound))
+                pairs.append((inbound, json.loads(m_out.group(1))))
             except json.JSONDecodeError:
                 pass
-            last_inbound = None
 
     if not pairs:
         return None

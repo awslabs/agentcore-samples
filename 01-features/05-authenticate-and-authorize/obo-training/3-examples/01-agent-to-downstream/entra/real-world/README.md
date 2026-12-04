@@ -447,12 +447,16 @@ CLI v1 reports the runtime ARN in `agentcore status --json`. Build the invoke UR
 # Still from inside oboUc1EntraAgent/
 agentcore status --json | python3 -c "
 import sys, json, urllib.parse
+name = sys.argv[1]
 data = json.load(sys.stdin)
-arn = next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r.get('arn'))
+# Pick the runtime named \$AGENT_RUNTIME_NAME, not just the first one in the project.
+arns = [r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r.get('name') == name and r.get('arn')]
+if not arns:
+    sys.exit('ERROR: agentcore status shows no deployed runtime named ' + repr(name) + ' (source ../.env and deploy first).')
 # Commercial AWS Regions only (amazonaws.com).
 print('AGENT_RUNTIME_INVOKE_URL=https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/'
-      + urllib.parse.quote(arn, safe='') + '/invocations?qualifier=DEFAULT')
-"
+      + urllib.parse.quote(arns[0], safe='') + '/invocations?qualifier=DEFAULT')
+" "$AGENT_RUNTIME_NAME"
 ```
 
 Format:

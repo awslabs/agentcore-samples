@@ -3,9 +3,12 @@
 The lines are built the way they reach the script: the agent logs through
 BedrockAgentCoreApp's logger, whose RequestContextFormatter writes each record
 as JSON, and `agentcore logs runtime` (CLI 1.3.0) prints
-`<ISO timestamp>  <message>` per CloudWatch event.
+`<ISO timestamp>  <message>` per CloudWatch event. The formatter adds the
+invocation's `requestId` to each record, which the parser pairs records by.
 
-Run from real-world/ (after `pip install -r requirements.txt pytest`):
+Run from real-world/. The tests build log lines with the runtime SDK's
+formatter, so install `bedrock-agentcore` (agent/requirements.txt) too:
+    pip install -r requirements.txt "bedrock-agentcore>=1.4.0" pytest
     python -m pytest tests
 """
 
@@ -17,6 +20,7 @@ import logging
 from pathlib import Path
 
 from bedrock_agentcore.runtime.app import RequestContextFormatter
+from bedrock_agentcore.runtime.context import BedrockAgentCoreContext
 
 _SCRIPT = Path(__file__).resolve().parent.parent / "deploy" / "compare_obo_claims.py"
 _spec = importlib.util.spec_from_file_location("compare_obo_claims", _SCRIPT)
@@ -27,8 +31,10 @@ INBOUND = {"aud": "api://agent-app", "oid": "user-1", "appid": "frontend-app", "
 OUTBOUND = {"aud": "https://graph.microsoft.com", "oid": "user-1", "appid": "agent-app", "scp": "User.Read"}
 
 
-def _cli_line(message: str, timestamp: str = "2026-12-02T10:00:00.000Z") -> str:
-    """One `agentcore logs runtime` output line for an `app.logger.info(message)` call."""
+def _cli_line(message: str, timestamp: str = "2026-12-02T10:00:00.000Z", request_id: str = "req-a") -> str:
+    """One `agentcore logs runtime` output line for an `app.logger.info(message)` call
+    made while the runtime handles the invocation `request_id`."""
+    BedrockAgentCoreContext.set_request_context(request_id, "session-1")
     record = logging.LogRecord("bedrock_agentcore.app", logging.INFO, __file__, 1, message, None, None)
     return f"{timestamp}  {RequestContextFormatter().format(record)}"
 
@@ -60,19 +66,89 @@ def test_extract_pair_from_real_wrapped_lines():
     assert compare._extract_claims_pair(text) == (INBOUND, OUTBOUND)
 
 
+def test_parse_line_returns_the_request_id():
+    line = _cli_line("CLAIMS_INBOUND: " + json.dumps(INBOUND), request_id="req-7")
+    assert compare._parse_line(line) == ("CLAIMS_INBOUND: " + json.dumps(INBOUND), "req-7")
+    assert compare._parse_line("no json here") == ("no json here", None)
+
+
 def test_extract_pair_returns_latest_pair():
     newer_in = dict(INBOUND, oid="user-2")
     newer_out = dict(OUTBOUND, oid="user-2")
     text = "\n".join(
-        _cli_line(m)
-        for m in (
-            "CLAIMS_INBOUND: " + json.dumps(INBOUND),
-            "CLAIMS_OUTBOUND: " + json.dumps(OUTBOUND),
-            "CLAIMS_INBOUND: " + json.dumps(newer_in),
-            "CLAIMS_OUTBOUND: " + json.dumps(newer_out),
+        _cli_line(m, request_id=rid)
+        for m, rid in (
+            ("CLAIMS_INBOUND: " + json.dumps(INBOUND), "req-a"),
+            ("CLAIMS_OUTBOUND: " + json.dumps(OUTBOUND), "req-a"),
+            ("CLAIMS_INBOUND: " + json.dumps(newer_in), "req-b"),
+            ("CLAIMS_OUTBOUND: " + json.dumps(newer_out), "req-b"),
         )
     )
     assert compare._extract_claims_pair(text) == (newer_in, newer_out)
+
+
+def test_overlapping_invocations_are_paired_by_request_id():
+    # A-in, B-in, A-out, B-out: B's inbound must not pair with A's outbound.
+    b_in = dict(INBOUND, oid="user-2")
+    b_out = dict(OUTBOUND, oid="user-2")
+    text = "\n".join(
+        [
+            _cli_line("CLAIMS_INBOUND: " + json.dumps(INBOUND), request_id="req-a"),
+            _cli_line("CLAIMS_INBOUND: " + json.dumps(b_in), request_id="req-b"),
+            _cli_line("CLAIMS_OUTBOUND: " + json.dumps(OUTBOUND), request_id="req-a"),
+            _cli_line("CLAIMS_OUTBOUND: " + json.dumps(b_out), request_id="req-b"),
+        ]
+    )
+    assert compare._extract_claims_pair(text) == (b_in, b_out)
+    # A-in, B-in, B-out, A-out: the latest outbound is A's, paired with A's inbound.
+    text = "\n".join(
+        [
+            _cli_line("CLAIMS_INBOUND: " + json.dumps(INBOUND), request_id="req-a"),
+            _cli_line("CLAIMS_INBOUND: " + json.dumps(b_in), request_id="req-b"),
+            _cli_line("CLAIMS_OUTBOUND: " + json.dumps(b_out), request_id="req-b"),
+            _cli_line("CLAIMS_OUTBOUND: " + json.dumps(OUTBOUND), request_id="req-a"),
+        ]
+    )
+    assert compare._extract_claims_pair(text) == (INBOUND, OUTBOUND)
+
+
+def test_unmatched_records_are_skipped():
+    # An outbound whose inbound fell outside the --since window, and an inbound
+    # whose invocation has not logged its outbound yet, do not pair up.
+    text = "\n".join(
+        [
+            _cli_line("CLAIMS_OUTBOUND: " + json.dumps(OUTBOUND), request_id="req-old"),
+            _cli_line("CLAIMS_INBOUND: " + json.dumps(INBOUND), request_id="req-new"),
+        ]
+    )
+    assert compare._extract_claims_pair(text) is None
+    # With a complete pair earlier in the window, that pair is returned.
+    complete = "\n".join(
+        [
+            _cli_line("CLAIMS_INBOUND: " + json.dumps(INBOUND), request_id="req-a"),
+            _cli_line("CLAIMS_OUTBOUND: " + json.dumps(OUTBOUND), request_id="req-a"),
+        ]
+    )
+    pending_in = dict(INBOUND, oid="user-2")
+    stray_out = dict(OUTBOUND, oid="user-3")
+    text = "\n".join(
+        [
+            complete,
+            _cli_line("CLAIMS_INBOUND: " + json.dumps(pending_in), request_id="req-b"),
+            _cli_line("CLAIMS_OUTBOUND: " + json.dumps(stray_out), request_id="req-c"),
+        ]
+    )
+    assert compare._extract_claims_pair(text) == (INBOUND, OUTBOUND)
+
+
+def test_plain_lines_without_request_id_pair_in_order():
+    text = "\n".join(
+        [
+            "2026-12-02T10:00:00.000Z  CLAIMS_INBOUND: " + json.dumps(INBOUND),
+            "2026-12-02T10:00:01.000Z  CLAIMS_OUTBOUND: " + json.dumps(OUTBOUND),
+        ]
+    )
+    assert compare._extract_claims_pair(text) == (INBOUND, OUTBOUND)
 
 
 def test_no_pair_returns_none():

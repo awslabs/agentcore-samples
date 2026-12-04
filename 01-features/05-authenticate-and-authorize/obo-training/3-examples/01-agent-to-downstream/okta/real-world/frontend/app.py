@@ -24,6 +24,7 @@ from typing import Any
 
 import httpx
 import uvicorn
+from authlib.common.errors import AuthlibBaseError
 from authlib.integrations.base_client import OAuthError
 from authlib.integrations.starlette_client import OAuth
 from dotenv import load_dotenv
@@ -31,6 +32,14 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
+
+# authorize_access_token validates the ID token (expiry, issuer, nonce, ...).
+# Authlib 1.3.2-1.6 raises authlib.jose errors, which subclass AuthlibBaseError;
+# Authlib 1.7+ validates with joserfc (one of its dependencies) and raises joserfc errors.
+try:
+    from joserfc.errors import JoseError as JoserfcError
+except ImportError:
+    JoserfcError = AuthlibBaseError
 
 
 def _env(name: str, default: str | None = None) -> str:
@@ -98,7 +107,7 @@ async def login(request: Request):
 async def callback(request: Request) -> RedirectResponse:
     try:
         token = await oauth.okta.authorize_access_token(request)
-    except (OAuthError, httpx.HTTPError) as e:
+    except (OAuthError, AuthlibBaseError, JoserfcError, httpx.HTTPError) as e:
         raise HTTPException(400, f"OAuth callback failed: {e}") from e
 
     access_token = token.get("access_token")
