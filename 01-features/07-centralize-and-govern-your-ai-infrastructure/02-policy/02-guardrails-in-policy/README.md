@@ -94,16 +94,23 @@ action must also name a specific Gateway ARN, so `cli/render_policies.py` writes
 `cli/policies/` with the ARN from step 2. Each statement becomes its own policy:
 
 ```bash
-python3 "$SAMPLE_DIR/cli/render_policies.py" "$GATEWAY_ARN" policies
-for f in policies/*.cedar; do
-  agentcore add policy --name "$(basename "$f" .cedar)" \
-    --engine InsurancePolicyEngine \
-    --statement "file://$f" \
-    --validation-mode ignore-all-findings \
-    --enforcement-mode active
-done
-agentcore deploy
+(
+  set -e
+  python3 "$SAMPLE_DIR/cli/render_policies.py" "$GATEWAY_ARN" policies
+  for f in policies/*.cedar; do
+    agentcore add policy --name "$(basename "$f" .cedar)" \
+      --engine InsurancePolicyEngine \
+      --statement "file://$f" \
+      --validation-mode ignore-all-findings \
+      --enforcement-mode active
+  done
+  agentcore deploy
+)
 ```
+
+The subshell with `set -e` stops this step at the first failure, so a failed `add policy` never reaches
+`deploy`. Without it, the Gateway would deploy with a guardrail missing and allow calls that guardrail
+should deny. Fix the error, then run the block again.
 
 | Policy | Effect |
 |:-------|:-------|
@@ -204,7 +211,7 @@ when guardrails {
 
 | Element | Values |
 |:--------|:-------|
-| `<Function>` | `ContentFilter` · `PromptAttack` · `SensitiveInformation` |
+| `<Function>` | `ContentFilter` · `PromptAttack` (for `SensitiveInformation`, see the `.count()` form below) |
 | `<context-path>` | `context.input.message` · `context.input.prompt` · `context.output.message` · `context.input.systemPrompt` — for MCP, maps to `params.arguments.<field>` |
 | `<operator>` | `.greaterThan()` · `.greaterThanOrEqual()` · `.lessThan()` · `.lessThanOrEqual()` |
 | `<threshold>` | Decimal string e.g. `"0.5"`. Scores are discrete: `0, 0.2, 0.4, 0.6, 0.8, 1.0` |
