@@ -249,7 +249,7 @@ cd ..
 python deploy/05_enable_observability.py            # 30-day retention
 ```
 
-Prints a quick-reference for `agentcore logs runtime` and `agentcore traces runtime`, and links to the one-time CloudWatch console toggles for **Application Signals** and **Transaction Search**.
+Prints a quick-reference for `agentcore logs runtime` and `agentcore traces runtime`, and links to the one-time CloudWatch console toggle for **Application Signals** (needed for `agentcore traces runtime`). Log queries (`--query`) need no extra setup. `--level warn` there is a warning-only filter (CLI 1.3 matches the literal text `WARN`, so `ERROR` records are dropped); the script prints `--query '?ERROR ?WARN'` to show both levels.
 
 ### 12. Set the invoke URL
 

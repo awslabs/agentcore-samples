@@ -141,8 +141,10 @@ def main() -> None:
     print("  Tail agent runtime logs (all levels):")
     print(f"    agentcore logs runtime --name {agent_runtime_name} --since 10m")
     print()
-    print("  Tail agent runtime logs (warn+ only, useful when debugging OBO 401s):")
-    print(f"    agentcore logs runtime --name {agent_runtime_name} --since 10m --level warn")
+    print("  Agent runtime errors and warnings (useful when debugging OBO 401s):")
+    print(f"    agentcore logs runtime --name {agent_runtime_name} --since 10m --query '?ERROR ?WARN'")
+    print("    (`--level warn` is a warning-only filter: it matches the literal text WARN, so ERROR")
+    print("    records without that text are dropped. Use `--level error` for errors alone.)")
     print()
     print("  Search runtime logs for a substring:")
     print(f"    agentcore logs runtime --name {agent_runtime_name} --since 30m --query 'OBOTRACE'")
@@ -167,10 +169,6 @@ def main() -> None:
     print("  Enable CloudWatch Application Signals so traces are queryable:")
     print(
         f"    open 'https://{region}.console.aws.amazon.com/cloudwatch/home?region={region}#application-signals-services'"
-    )
-    print("  Enable CloudWatch Transaction Search so `agentcore logs runtime --query` searches log CONTENT:")
-    print(
-        f"    open 'https://{region}.console.aws.amazon.com/cloudwatch/home?region={region}#logsV2:logs-transaction-search'"
     )
     print()
     print("✓ Observability config ready.")

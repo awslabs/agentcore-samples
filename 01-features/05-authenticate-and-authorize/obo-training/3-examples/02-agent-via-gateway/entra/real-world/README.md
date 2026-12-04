@@ -279,7 +279,7 @@ python ../deploy/04_grant_agent_iam_permissions.py
 
 Attaches the inline OBO policy (`GetWorkloadAccessTokenForJWT`, `GetResourceOauth2Token`, `secretsmanager:GetSecretValue` on the AgentCore-managed OAuth secrets prefix only) to the auto-created execution role.
 
-**How it finds the role** (in order): explicit `AGENT_EXECUTION_ROLE_NAME` env var → `agentcore status --json` for the runtime ARN, then `agentcore runtime get --id <runtime-id> --json` for its `roleArn` → CloudFormation stack `AgentCore-<AGENT_RUNTIME_NAME>-default` → IAM name scan by truncated prefix (with a warning, since a prefix match can pick the wrong role). If the CLI project exists but the CLI lookup fails (for example a v0 `agentcore` on `PATH`, or the runtime is not deployed), it stops instead of guessing. If it can't find a role, it prints exactly what to look for.
+**How it finds the role** (in order): explicit `AGENT_EXECUTION_ROLE_NAME` env var → `agentcore status --json` for the runtime ARN, then `agentcore runtime get --id <runtime-id> --region <region-from-that-ARN> --json` for its `roleArn` → CloudFormation stack `AgentCore-<AGENT_RUNTIME_NAME>-default` → IAM name scan by truncated prefix (with a warning, since a prefix match can pick the wrong role). If the CLI project exists but the CLI lookup fails (for example a v0 `agentcore` on `PATH`, or the runtime is not deployed), it stops instead of guessing. If it can't find a role, it prints exactly what to look for.
 
 If you already know the role name (e.g., from the CloudFormation console), skip the auto-lookup:
 
@@ -299,7 +299,7 @@ python deploy/05_enable_observability.py            # 30-day retention
 # Or: python deploy/05_enable_observability.py --retention 7
 ```
 
-Prints a quick-reference for `agentcore logs runtime` and `agentcore traces runtime`, and links to the one-time CloudWatch console toggles for **Application Signals** (needed for `agentcore traces runtime` to work) and **Transaction Search** (needed for `agentcore logs runtime --query` to search log content).
+Prints a quick-reference for `agentcore logs runtime` and `agentcore traces runtime`, and links to the one-time CloudWatch console toggle for **Application Signals** (needed for `agentcore traces runtime` to work). Log queries need no extra setup.
 
 ### 12. Set the invoke URL
 
@@ -459,10 +459,12 @@ Use the AgentCore CLI when you can — it knows the naming convention:
 ```bash
 # From inside $AGENT_RUNTIME_NAME/
 agentcore logs runtime --name "$AGENT_RUNTIME_NAME" --since 10m                # last 10 minutes
-agentcore logs runtime --name "$AGENT_RUNTIME_NAME" --since 10m --level warn   # warn+ only
+agentcore logs runtime --name "$AGENT_RUNTIME_NAME" --since 10m --query '?ERROR ?WARN'  # errors and warnings
 agentcore logs runtime --name "$AGENT_RUNTIME_NAME" --since 30m --query "OBO"  # CloudWatch filter pattern
 agentcore logs runtime --name "$AGENT_RUNTIME_NAME" --tail                     # follow new records
 ```
+
+`--query` is passed to CloudWatch Logs as a filter pattern (`FilterLogEvents` for `--since`/`--until`, Live Tail for `--tail`), so it needs no account-level setup. `--level warn` is a warning-only filter: in CLI 1.3 it becomes the literal filter `WARN`, so an `ERROR` record without that text is dropped. Use `--query '?ERROR ?WARN'` (either term) to see both levels, or `--level error` for errors alone.
 
 Fallback to raw CloudWatch when a specific log group or query is needed:
 
@@ -485,23 +487,19 @@ Each trace shows the request lifecycle: JWT validation → agent handler entry �
 - Common metrics: `Invocations`, `Errors`, `Latency`, `WorkloadTokenExchanges`.
 - Access from the CloudWatch → Metrics console.
 
-### Two one-time CloudWatch toggles that unlock features
+### One-time CloudWatch toggle for traces
 
-These are account-wide, not per-resource. Do them once per account/region:
+This is account-wide, not per-resource. Do it once per account/region:
 
-1. **Application Signals** — enables the `agentcore traces runtime` commands to actually find traces. Console: CloudWatch → Application Signals → "Enable". Or:
+- **Application Signals** — enables the `agentcore traces runtime` commands to actually find traces. Console: CloudWatch → Application Signals → "Enable". Or:
 
     ```bash
     open 'https://us-west-2.console.aws.amazon.com/cloudwatch/home?region=us-west-2#application-signals-services'
     ```
 
-2. **Transaction Search** — enables full-text log content search (required by `agentcore logs runtime --query "..."`). Console: CloudWatch → Logs Insights → Transaction Search → "Enable". Or:
+`agentcore logs runtime --query` needs no toggle (see [Reading logs](#reading-logs)).
 
-    ```bash
-    open 'https://us-west-2.console.aws.amazon.com/cloudwatch/home?region=us-west-2#logsV2:logs-transaction-search'
-    ```
-
-`deploy/05_enable_observability.py` prints these links plus a copy-pasteable reference for the current runtime + gateway.
+`deploy/05_enable_observability.py` prints this link plus a copy-pasteable reference for the current runtime + gateway.
 
 ### The three most-useful debug queries
 

@@ -103,9 +103,15 @@ def find_agent_role_via_cli(agent_runtime_name: str, project_dir: Path) -> str |
     if ":runtime/" not in arn:
         _cli_lookup_failed(project_dir, f"runtime '{agent_runtime_name}' is not deployed (no ARN in `status --json`)")
     runtime_id = arn.split(":runtime/", 1)[1]
-    role_arn = cli_json(["runtime", "get", "--id", runtime_id, "--json"]).get("roleArn", "")
+    # arn:aws:bedrock-agentcore:<region>:<account>:runtime/<id>. Pass the deployed
+    # region explicitly: `runtime get` otherwise resolves it from the shell
+    # (flag, env, profile), which can differ from the region the project used.
+    runtime_region = arn.split(":")[3]
+    role_arn = cli_json(["runtime", "get", "--id", runtime_id, "--region", runtime_region, "--json"]).get("roleArn", "")
     if ":role/" not in role_arn:
-        _cli_lookup_failed(project_dir, f"`agentcore runtime get --id {runtime_id}` returned no roleArn")
+        _cli_lookup_failed(
+            project_dir, f"`agentcore runtime get --id {runtime_id} --region {runtime_region}` returned no roleArn"
+        )
     return role_arn.rsplit("/", 1)[-1]
 
 

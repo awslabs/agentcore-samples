@@ -6,10 +6,7 @@ resource. This script complements that with:
 
   1. Sets log retention on all UC2-related /aws/bedrock-agentcore/* log
      groups so they don't grow unbounded (default is never-expire).
-  2. Checks whether CloudWatch **Transaction Search** is enabled — that's
-     required for the AgentCore CLI's `agentcore logs runtime --query "..."` to
-     actually search inside log content. Without it, you can only tail.
-  3. Prints ready-to-run diagnostic commands for the runtime + gateway.
+  2. Prints ready-to-run diagnostic commands for the runtime + gateway.
 
 What it does NOT do:
   - Enable CloudWatch Application Signals (that's an account-wide, one-time
@@ -97,12 +94,6 @@ def set_retention(logs, log_group_name: str, days: int) -> None:
         )
 
 
-# Note: an earlier version of this script had a `check_transaction_search()`
-# helper. Removed because there's no reliable public API to detect whether
-# CloudWatch Transaction Search is enabled — the "Also do this" printout
-# at the end of main() links the user directly to the console toggle.
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -151,8 +142,10 @@ def main() -> None:
     print("  Tail agent runtime logs (all levels):")
     print(f"    agentcore logs runtime --name {agent_runtime_name} --since 10m")
     print()
-    print("  Tail agent runtime logs (warn+ only, useful when 'iss mismatch'):")
-    print(f"    agentcore logs runtime --name {agent_runtime_name} --since 10m --level warn")
+    print("  Agent runtime errors and warnings (useful when 'iss mismatch'):")
+    print(f"    agentcore logs runtime --name {agent_runtime_name} --since 10m --query '?ERROR ?WARN'")
+    print("    (`--level warn` is a warning-only filter: it matches the literal text WARN, so ERROR")
+    print("    records without that text are dropped. Use `--level error` for errors alone.)")
     print()
     print("  Search runtime logs for a substring:")
     print(f"    agentcore logs runtime --name {agent_runtime_name} --since 30m --query 'OBO'")
@@ -180,10 +173,6 @@ def main() -> None:
     print("  Enable CloudWatch Application Signals so traces are queryable:")
     print(
         f"    open 'https://{region}.console.aws.amazon.com/cloudwatch/home?region={region}#application-signals-services'"
-    )
-    print("  Enable CloudWatch Transaction Search so `agentcore logs runtime --query` searches log CONTENT:")
-    print(
-        f"    open 'https://{region}.console.aws.amazon.com/cloudwatch/home?region={region}#logsV2:logs-transaction-search'"
     )
     print()
     print("✓ Observability config ready.")
