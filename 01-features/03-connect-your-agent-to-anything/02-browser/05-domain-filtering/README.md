@@ -21,7 +21,7 @@ To enable domain filtering, the browser must run in `VPC` network mode with traf
 
 `agentcore-browser-firewall.yaml` deploys:
 
-- **VPC** with public and private subnets in two availability zones
+- **VPC** with private, public and firewall subnets in one Availability Zone (the `AvailabilityZone` parameter)
 - **Internet gateway** and **NAT gateway** for outbound connectivity
 - **AWS Network Firewall** with stateful domain filtering rules:
   - **Allow list**: `example.com`, `github.com`, `wikipedia.org` (and subdomains)
@@ -31,10 +31,18 @@ To enable domain filtering, the browser must run in `VPC` network mode with traf
 - **AgentCore Browser resource** configured with `networkMode: VPC` and the private subnet IDs
 
 ```bash
+# The browser runs in VPC mode, so its subnets must be in an Availability Zone that
+# AgentCore supports. AZ names map to different AZ IDs in each account, so pick by ID
+# (us-west-2 supports usw2-az1, usw2-az2 and usw2-az3).
+AZ=$(aws ec2 describe-availability-zones --region us-west-2 \
+  --zone-ids usw2-az1 --query 'AvailabilityZones[0].ZoneName' --output text)
+echo "Availability Zone: $AZ"
+
 aws cloudformation deploy \
   --template-file agentcore-browser-firewall.yaml \
   --stack-name agentcore-browser-firewall \
-  --capabilities CAPABILITY_IAM \
+  --capabilities CAPABILITY_NAMED_IAM \
+  --parameter-overrides AvailabilityZone=$AZ \
   --region us-west-2
 ```
 
@@ -93,15 +101,23 @@ pip install -r ../requirements.txt
 playwright install chromium
 ```
 
-AWS credentials with CloudFormation and IAM permissions must be configured. The deployment creates IAM roles with `CAPABILITY_IAM`.
+AWS credentials with CloudFormation and IAM permissions must be configured. The deployment creates a named IAM role (`--capabilities CAPABILITY_NAMED_IAM`); the credentials also need `ec2:DescribeAvailabilityZones` to pick the Availability Zone.
 
 ## Deploy the CloudFormation Stack
 
 ```bash
+# The browser runs in VPC mode, so its subnets must be in an Availability Zone that
+# AgentCore supports. AZ names map to different AZ IDs in each account, so pick by ID
+# (us-west-2 supports usw2-az1, usw2-az2 and usw2-az3).
+AZ=$(aws ec2 describe-availability-zones --region us-west-2 \
+  --zone-ids usw2-az1 --query 'AvailabilityZones[0].ZoneName' --output text)
+echo "Availability Zone: $AZ"
+
 aws cloudformation deploy \
   --template-file agentcore-browser-firewall.yaml \
   --stack-name agentcore-browser-firewall \
-  --capabilities CAPABILITY_IAM \
+  --capabilities CAPABILITY_NAMED_IAM \
+  --parameter-overrides AvailabilityZone=$AZ \
   --region us-west-2
 
 # Wait for stack to complete (5-10 minutes)

@@ -68,11 +68,20 @@ response = browser_client.start_browser_session(
 ## Deployment
 
 ```bash
+# The browser runs in VPC mode, so its subnets must be in an Availability Zone that
+# AgentCore supports. AZ names map to different AZ IDs in each account, so pick by ID.
+# usw2-az1 is for us-west-2; for another Region use one of its supported IDs:
+# https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-vpc.html#agentcore-supported-azs
+AZ=$(aws ec2 describe-availability-zones \
+  --zone-ids usw2-az1 --query 'AvailabilityZones[0].ZoneName' --output text)
+echo "Availability Zone: $AZ"
+
 # Deploy the Squid proxy + VPC Browser stack
 aws cloudformation deploy \
   --template-file agentcore-browser-proxy.yaml \
   --stack-name agentcore-browser-proxy \
-  --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM
+  --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
+  --parameter-overrides AvailabilityZone=$AZ
 
 # Get stack outputs
 aws cloudformation describe-stacks \

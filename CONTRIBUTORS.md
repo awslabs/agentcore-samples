@@ -153,3 +153,4 @@
 - Venkata Moparthi (vmoparthi)
 - Joshua M. Smith (joshuamarksmith)
 - Max Tybar (maxtybar)
+- Victor Gallo (victorgalloo)
