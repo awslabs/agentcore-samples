@@ -12,8 +12,8 @@ Creates an insurance underwriting environment with content safety guardrails:
   7. Guardrail policies:
        - block_violence       : content filter on message (VIOLENCE >= 0.5)
        - block_jailbreak      : prompt attack on message (JAILBREAK >= 0.7)
-       - block_ssn            : sensitive info on message (SSN >= 0.5)
-       - block_credit_cards   : sensitive info on message (CREDIT_CARD >= 0.5)
+       - block_ssn            : sensitive info on message (any SSN detected)
+       - block_credit_cards   : sensitive info on message (any card number detected)
   8. Attach engine   — ENFORCE mode on the gateway
 
 All output is written to guardrail_config.json.
@@ -453,6 +453,11 @@ def create_all_guardrail_policies(ctrl, engine_id: str, gateway_arn: str) -> dic
     Create all guardrail policies for the insurance underwriting gateway.
 
     Guardrail policies use Cedar 'when guardrails { BedrockGuardrails::... }' syntax.
+    SensitiveInformation returns detections rather than per-category scores, so the
+    service rejects ["<CATEGORY>"].confidenceScore on it (and, in practice, a
+    maxConfidenceScore() threshold too). Those two policies use the documented
+    .count() > 0 form: deny when the guardrail detects that entity at all.
+
     The guardrails scan the `message` argument of create_application for:
       - Violent/threatening content (contentFilter: VIOLENCE)
       - Jailbreak/prompt injection attempts (promptAttack: JAILBREAK)
@@ -506,30 +511,32 @@ def create_all_guardrail_policies(ctrl, engine_id: str, gateway_arn: str) -> dic
     )
 
     # Policy 3: Block SSN in input (PII protection)
-    # Blocks create_application calls containing US SSNs with confidence >= 0.5
+    # Blocks create_application calls in which the guardrail detects a US SSN
     policies["block_ssn"] = create_guardrail_policy(
         ctrl,
         engine_id,
         "block_ssn",
         f"forbid({scope})\n"
         f"when guardrails {{\n"
-        f'  BedrockGuardrails::SensitiveInformation(["US_SOCIAL_SECURITY_NUMBER"], [context.input.message])["US_SOCIAL_SECURITY_NUMBER"]\n'
-        f"  .confidenceScore\n"
-        f'  .greaterThanOrEqual(decimal("0.5"))\n'
+        f"  BedrockGuardrails::SensitiveInformation(\n"
+        f'    ["US_SOCIAL_SECURITY_NUMBER"],\n'
+        f"    [context.input.message]\n"
+        f"  ).count() > 0\n"
         f"}};",
     )
 
     # Policy 4: Block credit card numbers in input (PII protection)
-    # Blocks create_application calls containing credit card numbers with confidence >= 0.5
+    # Blocks create_application calls in which the guardrail detects a card number
     policies["block_credit_cards"] = create_guardrail_policy(
         ctrl,
         engine_id,
         "block_credit_cards",
         f"forbid({scope})\n"
         f"when guardrails {{\n"
-        f'  BedrockGuardrails::SensitiveInformation(["CREDIT_DEBIT_CARD_NUMBER"], [context.input.message])["CREDIT_DEBIT_CARD_NUMBER"]\n'
-        f"  .confidenceScore\n"
-        f'  .greaterThanOrEqual(decimal("0.5"))\n'
+        f"  BedrockGuardrails::SensitiveInformation(\n"
+        f'    ["CREDIT_DEBIT_CARD_NUMBER"],\n'
+        f"    [context.input.message]\n"
+        f"  ).count() > 0\n"
         f"}};",
     )
 
