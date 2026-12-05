@@ -94,7 +94,7 @@ def main():
         ws_tools = [t for t in tools if "WebSearch" in t.tool_name]
         if not ws_tools:
             print("  ERROR: WebSearch tool not found. Check your Gateway target.")
-            return
+            sys.exit(1)
 
         ws_tool_name = ws_tools[0].tool_name
         result = mcp_client.call_tool_sync("raw-mcp-demo", ws_tool_name, {"query": args.query})
