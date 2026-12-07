@@ -14,7 +14,7 @@ help:
 	@echo "make format    - auto-fix: ruff format + ruff check --fix"
 	@echo "make scan      - fail if account id / alias / local paths leak into shipped files"
 	@echo "make unit      - pure-function tests (no AWS, no mocks)"
-	@echo "make synth     - install CDK deps + agentcore validate + cdk synth (no resources created)"
+	@echo "make synth     - agentcore build (schema check + CDK synth) + the offline CDK wiring test (no AWS calls)"
 	@echo "make e2e       - REAL deploy -> assert on ALL live resources -> destroy (one shot, auto-teardown)"
 	@echo "make test-user - the USER e2e gate: pytest the user-POV files against a LIVE stack (no deploy)"
 	@echo "make user-demo - narrated, self-verifying user walkthrough (upload->chat->security->ledger)"
@@ -56,14 +56,14 @@ scan:
 unit:
 	python3 -m pytest -m unit -q || python3 -m pytest tests/test_parsing.py tests/test_config_seam.py -q
 
+# Offline: `agentcore build` validates agentcore.json and synthesizes the stack without
+# AWS credentials (with no agentcore/aws-targets.json it synthesizes the target-less
+# AgentCore-ReceiptsAgent stack), then the wiring test checks what lib/cdk-stack.ts adds.
 synth:
-	cd agentcore/cdk && (test -d node_modules || npm install) && npm run build
-	@test -f agentcore/aws-targets.json || (ACCT=$$(aws sts get-caller-identity --query Account --output text) && \
-	  printf '[{"name":"dev","account":"%s","region":"%s"}]\n' "$$ACCT" "$(REGION)" > agentcore/aws-targets.json)
-	agentcore validate
-	# Run the CDK app directly with an explicit outdir (reliable across cdk-CLI versions).
-	cd agentcore/cdk && AWS_REGION=$(REGION) CDK_OUTDIR=cdk.out node dist/bin/cdk.js
-	@echo "synth OK -> agentcore/cdk/cdk.out/AgentCore-ReceiptsAgent-dev.template.json"
+	agentcore build
+	cd agentcore/cdk && npm run build
+	node tests/test_cdk_wiring.cjs
+	@echo "synth OK -> agentcore/cdk/cdk.out/"
 
 e2e:
 	./scripts/e2e.sh $(REGION)
