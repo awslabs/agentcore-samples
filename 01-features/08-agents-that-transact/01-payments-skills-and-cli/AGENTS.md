@@ -113,8 +113,10 @@ handle credentials, never assume funding happened, never read `agentcore/.env.lo
 
 **Checkpoint A -- provider credentials (skill Step 3b).**
 
-The developer runs `agentcore add payment-connector` (no flags -> interactive
-wizard). Present the prerequisites, then wait for confirmation. After they
+The developer runs `agentcore add credentials payment` (no flags -> interactive
+wizard) to store the provider keys, then `agentcore add payment-connector` (no
+flags -> wizard: Quick create, or reuse that credential). Requires AgentCore CLI
+1.3.0 or later. Present the prerequisites, then wait for confirmation. After they
 confirm, collect the user id and email for the first wallet, then continue.
 
 **Checkpoint B -- delegation and funding (skill Step 7).**
@@ -125,7 +127,8 @@ until the developer confirms the instrument is active and funded.
 ## 3. Cleanup
 
 ```bash
-agentcore remove payment-connector --manager <ManagerName> --name <ConnectorName> -y
-agentcore remove payment-manager --name <ManagerName> -y
-agentcore deploy -y
+agentcore remove payment-connector --manager <ManagerName> --name <ConnectorName>
+agentcore remove payment-manager --name <ManagerName>
+agentcore remove credential --name <CredentialName>   # if the connector used one
+agentcore deploy --yes   # with nothing left in the project, deletes its stack
 ```

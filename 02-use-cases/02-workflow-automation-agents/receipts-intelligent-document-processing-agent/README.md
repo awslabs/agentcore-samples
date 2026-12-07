@@ -1,5 +1,12 @@
 # Receipts IDP on Amazon Bedrock AgentCore
 
+> [!WARNING]
+> **Deployment doesn't work yet.** This sample's custom CDK stack files (`agentcore/cdk/lib/cdk-stack.ts`
+> and `infra-construct.ts`) are not in the repository, because the repository-root `.gitignore` ignores
+> `lib/` directories. `agentcore/cdk/bin/cdk.ts` imports `../lib/cdk-stack`, so `make synth`,
+> `./deploy.sh` and the e2e tests fail until those files are added (open PR #2138 adds them). The unit tests (`make unit`)
+> still run. Migration of this sample to AgentCore CLI v1 is pending until then.
+
 An **agentic** Intelligent Document Processing sample: a dual-agent pipeline on
 AgentCore that turns a **receipt** into a validated, persisted expense record, and
 self-protects with a **model degradation ladder** when a model tier is

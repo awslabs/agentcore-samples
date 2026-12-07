@@ -39,11 +39,11 @@ permissions), complete these in a normal terminal first.
 |-------------|-------|
 | AWS account with AgentCore payments preview access | `aws sts get-caller-identity` must succeed |
 | Supported region | See [AgentCore supported regions](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agentcore-regions.html) (payments row) |
-| Node.js 20+ | `node --version` |
-| AgentCore CLI >= 0.20 | `npm install -g @aws/agentcore@0.30.0` (npm, **not** pip) |
+| Node.js 20.12+ | `node --version` |
+| AgentCore CLI >= 1.3.0 (1.x) | `npm install -g @aws/agentcore@^1.3.0` (npm, **not** pip) |
 | Python 3.10+ | `python3 --version` (macOS/Linux) or `python --version` (Windows) |
 
-**Verify the CLI.** `agentcore --version` must print a version (e.g. `0.22.0`).
+**Verify the CLI.** `agentcore --version` must print 1.3.0 or a later 1.x version.
 If it prints a `Usage: agentcore [OPTIONS] COMMAND ...` help screen, the older
 Python toolkit is shadowing the npm CLI. Fix your `PATH`.
 
@@ -100,8 +100,9 @@ third path has no coding-assistant handoff -- see that folder's own README.
 
 The assistant handles everything except two steps that involve your secrets or browser:
 
-1. **Provider credentials.** You run `agentcore add payment-connector` (no flags ->
-   interactive wizard). Secrets stay in your terminal, never in chat.
+1. **Provider credentials.** You run `agentcore add credentials payment` (no flags -> interactive
+   wizard) to store your provider keys, then `agentcore add payment-connector` (no flags -> wizard:
+   choose Quick create, or reuse the credential you just added). Secrets stay in your terminal, never in chat.
 2. **Delegation and funding.** You visit a URL to grant signing permission and fund
    the wallet with testnet USDC at [faucet.circle.com](https://faucet.circle.com/).
 
@@ -118,9 +119,10 @@ Success = `402` -> payment -> `200 OK` (~$0.002 testnet USDC).
 ## Cleanup
 
 ```bash
-agentcore remove payment-connector --manager <ManagerName> --name <ConnectorName> -y
-agentcore remove payment-manager --name <ManagerName> -y
-agentcore deploy -y
+agentcore remove payment-connector --manager <ManagerName> --name <ConnectorName>
+agentcore remove payment-manager --name <ManagerName>
+agentcore remove credential --name <CredentialName>   # if the connector used one
+agentcore deploy --yes   # with nothing left in the project, deletes its stack
 ```
 
 ## Resources

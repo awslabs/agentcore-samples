@@ -110,10 +110,29 @@ The frontend is a React SPA (Vite) that runs locally on the developer's machine.
 ## Prerequisites
 
 - AWS account with Bedrock model access (Claude Sonnet 4.6)
-- Node.js 20+ with `npm install -g @aws/agentcore@0.30.0`
+- Node.js 20.12+ with AgentCore CLI v1, version 1.3.0 or a later 1.x release: `npm install -g @aws/agentcore@^1.3.0`
 - Python 3.10+
 - AWS CLI configured with appropriate permissions
 - CDK bootstrapped: `npx cdk bootstrap aws://<ACCOUNT>/<REGION>`
+
+## I already ran this sample with AgentCore CLI v0
+
+Skip this section if this is your first deployment.
+
+Deploying with CLI v1 creates a fresh deployment of the sample. It doesn't upgrade your existing Runtime in place. The CDK stack keeps its name (`AgentCore-ClaimsAgent-default`), but CLI v1 names the Runtime `ClaimsAgent_default_ClaimsAgent`, and that differs from the name v0 gave it. CloudFormation therefore replaces the Runtime: it deletes the v0 Runtime, along with its ID and ARN, and creates a new Runtime with a new ARN. Anything that stored the old ARN or invocation URL must switch to the new one, including `setup/config.json`, `frontend/.env` and your own clients. Choose one of the paths below **before** you run Setup.
+
+**Path A: start over and discard all claims data.** Run `bash cleanup/teardown.sh --region <region>`. It asks you to type `yes`. Then follow [Setup](#setup) and re-seed with `bash hydration/full_cycle.sh`. Teardown can't be undone. It permanently deletes:
+
+- The AgentCore Memory (its ID is in `setup/config.json` or SSM `/insurance-claims-demo/memory_id`), with every episode and reflection learned from adjuster decisions.
+- The CloudFormation stacks `AgentCore-ClaimsAgent-default` (the Runtime and its role), `insurance-claims-demo-hitl` (including the DynamoDB table `insurance-claims-demo-review-tasks`), `insurance-claims-session-backend` (including the DynamoDB table `insurance-claims-session-backend-sessions`), `insurance-claims-admin-backend`, and `insurance-claims-demo` (the Cognito user pool and its demo users).
+- The IAM role `insurance-claims-demo-memory-execution-role`.
+- The SSM parameters `/insurance-claims-demo/{memory_id,decision_mode,review_tasks_table,reviews_api_url}`.
+- The local files `setup/config.json` and `frontend/.env`.
+
+**Path B: keep the existing claims data.** Don't run `cleanup/teardown.sh`, and don't run `hydration/1_reset.py` or `hydration/full_cycle.sh`. The reset step clears sessions, review tasks and memory contents. Instead, choose one of these:
+
+- **Deploy v1 into a separate AWS account**, from a fresh clone so that your v0 `setup/config.json` stays intact. The scripts use fixed resource names (the stack names, the SSM `/insurance-claims-demo/*` parameters and the memory name `insurance_claims_demo_episodic_memory`), and there's no project-name option that would keep two deployments apart. A different Region in the same account isn't isolated either. The IAM role `insurance-claims-demo-memory-execution-role` is account-wide, and `setup/1_deploy_infra.sh` rewrites its trust policy for the new Region, which stops the existing memory from using it. Teardown in either Region also deletes that role.
+- **Export the data first**, if you need a copy before Path A: the memory records (episodes under `claims/{actorId}/{sessionId}/` and reflections under `claims/`, read with the AgentCore Memory `ListMemoryRecords` API) and the two DynamoDB tables named above. The sample has no import step, so treat the export as an archive. A new deployment doesn't load it.
 
 ## Setup
 
@@ -222,7 +241,8 @@ Try these in the Chat interface (as a policyholder):
 ## Cleanup
 
 ```bash
-# Teardown all infrastructure
+# Teardown all infrastructure, including the memory and its claims data
+# (the full list is in "I already ran this sample with AgentCore CLI v0" above)
 bash cleanup/teardown.sh
 
 # Or reset data only (keep infrastructure)

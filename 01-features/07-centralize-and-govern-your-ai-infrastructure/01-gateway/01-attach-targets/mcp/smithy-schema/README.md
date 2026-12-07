@@ -16,25 +16,34 @@ The gateway workflow involves the following steps to connect your agents to exte
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) installed
-- Node.js >= 22.7.5
-- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore): `npm install -g @aws/agentcore@0.30.0`
+- Node.js 20.12+
+- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally:
+
+  ```bash
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+  ```
+
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured with credentials (`aws configure`)
-- [IAM permissions](https://github.com/aws/agentcore-cli/blob/main/docs/PERMISSIONS.md)
+- AWS credentials allowed to deploy the project's CloudFormation stack (AgentCore, IAM, and CloudFormation permissions)
 - Bedrock model access for `us.amazon.nova-pro-v1:0` (if using Strands demo)
 
 ## Deployment Steps
 
 > [!IMPORTANT]
-> All commands in this tutorial run from the [`gatewaylabproject/`](../../../../gatewaylabproject/) directory. Navigate there before proceeding.
+> All commands in this tutorial run from the [`gatewaylabproject/`](../../../gatewaylabproject/) directory. Navigate there before proceeding.
 
-All tutorials share a single AgentCore CLI project at [`gatewaylabproject/`](../../../../gatewaylabproject/). Navigate to that directory and run all subsequent CLI commands from there.
+All tutorials share a single AgentCore CLI project at [`gatewaylabproject/`](../../../gatewaylabproject/). Navigate to that directory and run all subsequent CLI commands from there.
 
 ### Step 1 (optional): Deploy Amazon Cognito
 
 > [!NOTE]
-> Amazon Cognito is **not required** for AgentCore gateway. This tutorial uses it to keep the focus on gateway patterns. For your enterprise workloads, you can configure any OAuth 2.0 compliant identity provider (e.g., Entra ID, Auth0, Okta). See the [Optional Setup guide](../../../../00-optional-setup/) for full details.
+> Amazon Cognito is **not required** for AgentCore gateway. This tutorial uses it to keep the focus on gateway patterns. For your enterprise workloads, you can configure any OAuth 2.0 compliant identity provider (e.g., Entra ID, Auth0, Okta). See the [Optional Setup guide](../../../00-optional-setup/) for full details.
 
-If you haven't deployed the Cognito stack yet, follow the instructions in [00-optional-setup](../../../../00-optional-setup/).
+If you haven't deployed the Cognito stack yet, follow the instructions in [00-optional-setup](../../../00-optional-setup/).
 
 Once the stack is deployed, capture the outputs into environment variables:
 
@@ -64,23 +73,20 @@ export GATEWAY_CLIENT_SECRET=$(aws cognito-idp describe-user-pool-client \
 
 echo "Discovery URL:          $DISCOVERY_URL"
 echo "gateway Client ID:      $GATEWAY_CLIENT_ID"
-echo "gateway Client Secret:  $GATEWAY_CLIENT_SECRET"
+[ -n "$GATEWAY_CLIENT_SECRET" ] && echo "gateway Client Secret:  retrieved" || echo "ERROR: GATEWAY_CLIENT_SECRET is empty"
 echo "Token Endpoint:         $TOKEN_ENDPOINT"
 ```
 
 ### Step 2: Create AgentCore gateway (AgentCore CLI)
 
-Create the gateway with inbound JWT auth. The `--client-id` and `--client-secret` flags allow the CLI to fetch gateway bearer tokens for testing.
+Create the gateway with inbound JWT auth.
 
 ```bash
 agentcore add gateway \
   --name agentcore-gateway \
   --authorizer-type CUSTOM_JWT \
-  --discovery-url $DISCOVERY_URL \
-  --allowed-clients $GATEWAY_CLIENT_ID \
-  --client-id $GATEWAY_CLIENT_ID \
-  --client-secret $GATEWAY_CLIENT_SECRET \
-  --exception-level DEBUG
+  --authorizer-configuration "{\"customJwtAuthorizer\":{\"discoveryUrl\":\"$DISCOVERY_URL\",\"allowedClients\":[\"$GATEWAY_CLIENT_ID\"]}}" \
+  --exception-level debug
 ```
 
 ### Step 3: Create Smithy gateway Target (AgentCore CLI)
@@ -89,16 +95,14 @@ Create the gateway target pointing to the Amazon S3 Smithy spec. The Smithy spec
 
 ```bash
 agentcore add gateway-target \
-  --name smithy-s3-iam-target \
-  --type smithy-model \
-  --schema smithy-specs/s3-apis.json \
-  --gateway agentcore-gateway
+  --gateway agentcore-gateway \
+  --target-configuration '{"name":"smithy-s3-iam-target","targetType":"smithyModel","schemaSource":{"inline":{"path":"smithy-specs/s3-apis.json"}}}'
 ```
 
 ### Step 4: Deploy gateway and Target (AgentCore CLI)
 
 ```bash
-agentcore deploy --yes
+agentcore deploy
 ```
 
 Capture the gateway ID and URL:
@@ -106,8 +110,8 @@ Capture the gateway ID and URL:
 ```bash
 export GATEWAY_ID=$(agentcore status --json | python3 -c "
 import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())
-print(next(r['identifier'] for r in data['resources'] if r['name'] == 'agentcore-gateway'))
+data = json.load(sys.stdin)
+print(next(r['arn'] for r in data['resources'] if r['resourceType'] == 'gateway' and r['name'] == 'agentcore-gateway').rsplit('/', 1)[-1])
 ")
 
 export GATEWAY_URL=$(aws bedrock-agentcore-control get-gateway \
@@ -135,7 +139,7 @@ agentcore status
 ## Demo
 
 > [!TIP]
-> Instead of running these scripts, you can use the [AgentCore gateway MCP Inspector](../../../../05-community/gateway-mcp-inspector/) to explore Smithy tools interactively.
+> Instead of running these scripts, you can use the [AgentCore gateway MCP Inspector](../../../05-community/gateway-mcp-inspector/) to explore Smithy tools interactively.
 
 ![demo](./images/demo.gif)
 
@@ -181,20 +185,20 @@ with client:
 > [!IMPORTANT]
 > Clean up this tutorial before starting another. Leftover resources can cause conflicts with other tutorials.
 
-From the [`gatewaylabproject/`](../../../../gatewaylabproject/) directory, remove the S3 IAM policy and then CLI resources:
+From the [`gatewaylabproject/`](../../../gatewaylabproject/) directory, remove the S3 IAM policy and then CLI resources:
 
 ```bash
 uv run python scripts/smithy-iam/cleanup.py
 ```
 
 ```bash
-agentcore remove gateway-target --name smithy-s3-iam-target -y
-agentcore remove gateway --name agentcore-gateway -y
+agentcore remove gateway-target --name smithy-s3-iam-target --gateway agentcore-gateway
+agentcore remove gateway --name agentcore-gateway
 agentcore deploy --yes
 ```
 
 > [!NOTE]
-> The auto-created credentials are CLI-managed. Remove them by running `agentcore remove all --yes` or manually from `agentcore/agentcore.json`, then run `agentcore deploy --yes`.
+> All tutorials share one CDK stack for `gatewaylabproject`. When cleanup removes the last resource from `agentcore/agentcore.json`, `agentcore deploy --yes` deletes that whole stack; `--yes` confirms the deletion.
 
 Delete the Cognito stack (if no longer needed by other tutorials):
 

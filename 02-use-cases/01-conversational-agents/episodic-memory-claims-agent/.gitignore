@@ -56,3 +56,6 @@ agent/agentcore/aws-targets.json
 # CDK build outputs
 agent/agentcore/cdk/cdk.out/
 agent/agentcore/cdk/dist/
+
+# The repository-root .gitignore ignores every lib/ directory; keep the CDK app lib/.
+!agent/agentcore/cdk/lib/

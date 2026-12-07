@@ -40,12 +40,11 @@ If you choose Coinbase, choose how to provide the credentials for the payment au
 Quick create configurations - recommended — Quick create links your Coinbase CDP account and lets AgentCore payments provision the API key and Wallet secret for you, so you never generate or paste any keys. It is available from the AgentCore console and from the AgentCore CLI:
 
 ```bash
-# No credential flags — you authorize through Coinbase at deploy time
+# No credential flags — you authorize through Coinbase at deploy time (AgentCore CLI 1.3.0+)
 agentcore add payment-connector \
   --manager MyPaymentManager \
   --name MyCoinbaseConnector \
-  --provider CoinbaseCDP \
-  --provision-mode QUICK_CREATE
+  --quick-create
 ```
 
 On `agentcore deploy`, the connector is created in `PENDING_AUTHENTICATION` and the deploy prints an `authorizationUrl`. Open it, sign in to Coinbase, and grant access — the connector then moves to `READY` with a service-provisioned credential provider. Quick create does not support linking to an existing project with a Wallet Secret. See Step 2 of the [Tutorial 00 setup guide](../README.md) for the full command sequence.

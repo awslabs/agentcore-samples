@@ -17,7 +17,7 @@ waits) -> primary IdP credential provider -> portal execution role -> gateway
 Does NOT touch:
   * The agent runtime / its CDK stack — remove that first with, from inside
     the scaffolded project folder:
-        agentcore remove agent --name "$AGENT_RUNTIME_NAME" -y && agentcore deploy -y -v
+        agentcore remove runtime --name "$AGENT_RUNTIME_NAME" && agentcore deploy --yes
   * Your IdP app registrations — `00_delete_entra_apps.py` /
     `00_delete_okta_apps.py`, or leave them (they cost nothing).
   * Your GitHub OAuth App — delete it yourself at
@@ -404,7 +404,7 @@ def main() -> None:
     print()
     print("Still yours to clean up, if you are done for good:")
     print("  - The agent runtime, from inside the scaffolded project folder:")
-    print('      agentcore remove agent --name "$AGENT_RUNTIME_NAME" -y && agentcore deploy -y -v')
+    print('      agentcore remove runtime --name "$AGENT_RUNTIME_NAME" && agentcore deploy --yes')
     print("  - The scaffolded project folder itself (rm -rf $AGENT_RUNTIME_NAME/).")
     print(f"  - Your IdP apps: python deploy/00_delete_{idp['name']}_apps.py --yes")
     print("  - Your GitHub OAuth App: https://github.com/settings/developers")

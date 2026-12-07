@@ -1,7 +1,11 @@
 """Patch agentcore.json with inbound JWT auth and the agent's env vars.
 
-Run AFTER `agentcore create … --defaults` has scaffolded the project, from
-either the sample root or the scaffolded project folder.
+Run AFTER `agentcore create` and `agentcore add runtime` (AgentCore CLI v1) have
+set up the project, from the sample root.
+
+`--print-authorizer` prints only the runtime's authorizerConfiguration JSON, so
+`agentcore add runtime --authorizer-configuration` uses exactly the same values
+this script writes (see README step 8).
 
 What it sets on the runtime:
 
@@ -23,6 +27,7 @@ Idempotent — safe to re-run after any deploy script changes a value.
 Run from the sample root:
     python deploy/05_patch_agentcore_json.py --entra
     python deploy/05_patch_agentcore_json.py --okta
+    python deploy/05_patch_agentcore_json.py --entra --print-authorizer
 """
 
 from __future__ import annotations
@@ -38,7 +43,7 @@ from _common import (
     discovery_url,
     load_env,
     must_env,
-    select_idp,
+    select_idp_with_args,
 )
 
 
@@ -50,7 +55,10 @@ def allowed_audiences(idp: dict, audience: str) -> list[str]:
 
 
 def main() -> None:
-    idp = select_idp(__doc__)
+    idp, args = select_idp_with_args(
+        __doc__,
+        [(["--print-authorizer"], {"action": "store_true", "help": "print the authorizerConfiguration JSON and exit"})],
+    )
     load_env()
 
     # `or`, not a get() default: .env ships the key present but empty, and a
@@ -59,6 +67,10 @@ def main() -> None:
     runtime_name = must_env("AGENT_RUNTIME_NAME")
     disco = discovery_url(idp)
     audiences = allowed_audiences(idp, must_env("IDP_AUDIENCE"))
+    authorizer = {"customJwtAuthorizer": {"discoveryUrl": disco, "allowedAudience": audiences}}
+    if args.print_authorizer:
+        print(json.dumps(authorizer))
+        return
     gateway_mcp_url = must_env("GATEWAY_MCP_URL")
     portal_url = must_env("PORTAL_URL")
 
@@ -67,9 +79,8 @@ def main() -> None:
     if not agentcore_json.exists():
         print(
             f"ERROR: {agentcore_json} does not exist.\n"
-            f"Scaffold the project first, from the sample root:\n"
-            f'  agentcore create --name "$AGENT_RUNTIME_NAME" --framework Strands \\\n'
-            f"    --model-provider Bedrock --memory none --build CodeZip --defaults",
+            f"Create the project and runtime first, from the sample root (README step 8):\n"
+            f'  agentcore create --name "$AGENT_RUNTIME_NAME" --skip-git',
             file=sys.stderr,
         )
         sys.exit(1)
@@ -90,7 +101,7 @@ def main() -> None:
     runtime["requestHeaderAllowlist"] = sorted(allowlist)
 
     runtime["authorizerType"] = "CUSTOM_JWT"
-    runtime["authorizerConfiguration"] = {"customJwtAuthorizer": {"discoveryUrl": disco, "allowedAudience": audiences}}
+    runtime["authorizerConfiguration"] = authorizer
 
     # envVars is an array of {name, value}; an `environmentVariables` object
     # map is silently dropped by the schema.
@@ -123,9 +134,9 @@ def main() -> None:
     print()
     print("Next, from inside the project folder:")
     print(f"  cd {runtime_name}")
-    print("  agentcore validate && agentcore deploy -y -v")
-    print("  agentcore status    # copy the invoke URL")
-    print("  # append ?qualifier=DEFAULT and save it to .env as AGENT_RUNTIME_INVOKE_URL")
+    print("  agentcore deploy")
+    print("  # then build AGENT_RUNTIME_INVOKE_URL (with ?qualifier=DEFAULT) from")
+    print("  # `agentcore status --json` as shown in README step 8, and save it to .env")
     print("  # (without the qualifier the invoke returns 404 UnknownOperationException)")
 
 
