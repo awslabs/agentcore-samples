@@ -151,7 +151,7 @@ Identity; do not copy them into this sample.
 From the repository root:
 
 ```bash
-cd 01-features/08-agents-that-transact/02-use-cases/pay-for-research-with-openai-agent
+cd 01-features/08-agents-that-transact/microtransactions/02-use-cases/pay-for-research-with-openai-agent
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
