@@ -171,10 +171,10 @@ ds = client.create_dataset_and_wait(
                             "expected_response": "EMP-001 has 10 remaining PTO days.",
                         }
                     ],
-                    "expected_trajectory": {"toolNames": ["get_pto_balance"]},
+                    "expected_trajectory": ["get_pto_balance"],
                     "assertions": [
-                        {"text": "Agent called get_pto_balance"},
-                        {"text": "Agent reported 10 remaining days"},
+                        "Agent called get_pto_balance",
+                        "Agent reported 10 remaining days",
                     ],
                 }
             ]
@@ -253,7 +253,7 @@ add_resp = client.add_examples_and_wait(
                 {
                     "scenario_id": "new-scenario",
                     "turns": [{"input": "What is the dental plan?"}],
-                    "expected_trajectory": {"toolNames": ["get_benefits_summary"]},
+                    "expected_trajectory": ["get_benefits_summary"],
                 }
             ]
         }
@@ -307,10 +307,10 @@ update_resp = client.update_examples_and_wait(
                     "expected_response": "EMP-001 has 10 remaining PTO days out of 15 total (5 used).",
                 }
             ],
-            "expected_trajectory": {"toolNames": ["get_pto_balance"]},
+            "expected_trajectory": ["get_pto_balance"],
             "assertions": [
-                {"text": "Agent called get_pto_balance with employee_id=EMP-001"},
-                {"text": "Agent reported 10 remaining days, 15 total, 5 used"},
+                "Agent called get_pto_balance with employee_id=EMP-001",
+                "Agent reported 10 remaining days, 15 total, 5 used",
             ],
             "metadata": {"difficulty": "easy", "reviewed": True},
         }
@@ -335,7 +335,7 @@ print(del_resp["status"])  # ACTIVE
 # Publish the DRAFT as the next immutable version (1, 2, 3...)
 version_resp = client.create_dataset_version_and_wait(datasetId=dataset_id)
 print(version_resp["status"])      # ACTIVE
-print(version_resp["draftStatus"]) # UNMODIFIED (DRAFT now matches version 1)
+print(client.get_dataset(datasetId=dataset_id)["draftStatus"])  # UNMODIFIED (DRAFT now matches version 1)
 ```
 
 ### Listing Versions
@@ -383,12 +383,10 @@ Optional: `expected_trajectory`, `assertions`, `metadata`.
       "expected_response": "Employee EMP-001 has 10 remaining PTO days out of 15 total."
     }
   ],
-  "expected_trajectory": {
-    "toolNames": ["get_pto_balance"]
-  },
+  "expected_trajectory": ["get_pto_balance"],
   "assertions": [
-    {"text": "Agent called get_pto_balance with employee_id=EMP-001"},
-    {"text": "Agent reported 10 remaining PTO days"}
+    "Agent called get_pto_balance with employee_id=EMP-001",
+    "Agent reported 10 remaining PTO days"
   ],
   "metadata": {
     "difficulty": "easy",
@@ -414,8 +412,8 @@ Optional: `scenario_description`, `max_turns` (>= 1), `assertions`, `metadata`.
   "input": "I want my money back for flight BK-98765 that was cancelled!",
   "max_turns": 8,
   "assertions": [
-    {"text": "Agent acknowledged the frustration and apologized"},
-    {"text": "Agent initiated the refund process for BK-98765"}
+    "Agent acknowledged the frustration and apologized",
+    "Agent initiated the refund process for BK-98765"
   ]
 }
 ```
@@ -445,8 +443,8 @@ examples_resp = client.list_dataset_examples(
 scenarios = []
 for ex in examples_resp["examples"]:
     turns = [Turn(input=t["input"], expected_response=t.get("expected_response")) for t in ex["turns"]]
-    traj = ex.get("expected_trajectory", {}).get("toolNames", [])
-    assertions = [a["text"] for a in ex.get("assertions", []) if isinstance(a, dict)]
+    traj = ex.get("expected_trajectory") or []
+    assertions = [a for a in ex.get("assertions", []) if isinstance(a, str)]
     scenarios.append(PredefinedScenario(
         scenario_id=ex["scenario_id"],
         turns=turns,
@@ -465,7 +463,7 @@ results = eval_client.run(
     look_back_time=timedelta(hours=2),
     reference_inputs=ReferenceInputs(
         expected_response=first_ex["turns"][0].get("expected_response"),
-        assertions=[a["text"] for a in first_ex.get("assertions", []) if isinstance(a, dict)],
+        assertions=[a for a in first_ex.get("assertions", []) if isinstance(a, str)],
     ),
 )
 ```
@@ -524,7 +522,7 @@ Part A — PREDEFINED dataset lifecycle
 
 [A2] Getting dataset metadata ...
   datasetName          : hr_eval_predefined_dm_1716000000
-  schemaType           : AGENTCORE_EVALUATION_PREDEFINED_V1
+  schemaType           : n/a
   status               : ACTIVE
   exampleCount (DRAFT) : 3
   downloadUrl          : <presigned URL — use to download dataset.jsonl>
@@ -613,6 +611,6 @@ while True:
 | File | Description |
 |:-----|:------------|
 | `manage_datasets.py` | Full dataset management demo — PREDEFINED, SIMULATED, versioning, and evaluation integration |
-| `requirements.txt` | Python dependencies (`bedrock-agentcore>=1.8.0`, `boto3`) |
+| `requirements.txt` | Python dependencies (`bedrock-agentcore>=1.30.0`, `boto3>=1.44.18`) |
 | `../evaluate.py` | Ground truth evaluation script — shows how managed datasets integrate with EvaluationClient and DatasetRunner |
 | `../utils/deploy.py` | Deploys the HR Assistant agent (required for Part C) |
