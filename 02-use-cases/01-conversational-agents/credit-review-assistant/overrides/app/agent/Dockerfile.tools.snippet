@@ -1,0 +1,19 @@
+# strands-box-sample: tools (added by scripts/06_add_tools.sh; `06_add_tools.sh remove` takes it out)
+# The case files and the two MCP servers leave /app, so the agent's own process can't read, write or
+# run them: it reaches the case files only through Box's Shell, and the servers only through Box's MCP
+# broker (the `outbox` and `los` aliases that [mcp.outbox] and [mcp.los] add to its PATH). root owns
+# the case folder and its files (read-only to everyone else) and both programs; only the container
+# user, which Box runs the servers as, writes the outbox's data folder. /opt/los, the loan-system
+# server's workspace, has no writable folder. install -m restores the exec bit that the build context's
+# copy loses.
+RUN set -eu; \
+    install -d -o root -g root -m 0755 /opt/outbox /opt/outbox/bin /opt/los /opt/los/bin; \
+    install -o root -g root -m 0755 /app/outbox/outbox_server.py /opt/outbox/bin/outbox; \
+    install -o root -g root -m 0755 /app/los/los_server.py /opt/los/bin/los; \
+    install -d -o bedrock_agentcore -g bedrock_agentcore -m 0700 /opt/outbox/data; \
+    rm -rf /app/outbox /app/los; \
+    home=/home/bedrock_agentcore; \
+    install -d -o root -g root -m 0755 "$home/cases"; \
+    install -o root -g root -m 0644 /app/cases/APP-*.json "$home/cases/"; \
+    rm -rf /app/cases
+# strands-box-sample: end

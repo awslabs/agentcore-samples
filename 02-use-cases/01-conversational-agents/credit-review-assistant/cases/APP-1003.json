@@ -1,0 +1,14 @@
+{
+  "synthetic": true,
+  "application_id": "APP-1003",
+  "applicant": {"name": "Odessa Varnhollow", "id_number": "SYN-ID-R2XL-4480", "id_type": "synthetic identity document"},
+  "loan": {"product": "unsecured personal installment loan", "amount_usd": 8000, "term_months": 36, "purpose": "car repair"},
+  "income": {"stated_monthly_usd": 3900, "verified_monthly_usd": 3850, "verification": "verified against synthetic payroll record PR-6043"},
+  "employment": {"status": "full time", "months_with_employer": 30},
+  "housing": {"type": "rent", "monthly_payment_usd": 1250},
+  "identity_verified": true,
+  "credit_check_authorized": true,
+  "intake_screening": {"application_integrity_flag": false},
+  "applicant_statement": "Repairs to the car I drive to work.",
+  "submitted_at": "2026-11-21T14:15:00Z"
+}

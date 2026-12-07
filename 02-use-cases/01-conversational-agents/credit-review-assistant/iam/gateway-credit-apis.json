@@ -1,0 +1,47 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "BureauReads",
+      "Effect": "Allow",
+      "Action": "execute-api:Invoke",
+      "Resource": [
+        "arn:__PARTITION__:execute-api:__REGION__:__ACCOUNT__:__BUREAU_API_ID__/sample/GET/v1/subscriber",
+        "arn:__PARTITION__:execute-api:__REGION__:__ACCOUNT__:__BUREAU_API_ID__/sample/GET/v1/reports/APP-1001",
+        "arn:__PARTITION__:execute-api:__REGION__:__ACCOUNT__:__BUREAU_API_ID__/sample/GET/v1/reports/APP-1002",
+        "arn:__PARTITION__:execute-api:__REGION__:__ACCOUNT__:__BUREAU_API_ID__/sample/GET/v1/reports/APP-1003",
+        "arn:__PARTITION__:execute-api:__REGION__:__ACCOUNT__:__BUREAU_API_ID__/sample/GET/v1/reports/APP-1004"
+      ]
+    },
+    {
+      "Sid": "LoanSystemReviewCalls",
+      "Effect": "Allow",
+      "Action": "execute-api:Invoke",
+      "Resource": [
+        "arn:__PARTITION__:execute-api:__REGION__:__ACCOUNT__:__LOS_API_ID__/sample/POST/v1/applications/APP-1001/evaluation",
+        "arn:__PARTITION__:execute-api:__REGION__:__ACCOUNT__:__LOS_API_ID__/sample/POST/v1/applications/APP-1001/recommendation",
+        "arn:__PARTITION__:execute-api:__REGION__:__ACCOUNT__:__LOS_API_ID__/sample/POST/v1/applications/APP-1002/evaluation",
+        "arn:__PARTITION__:execute-api:__REGION__:__ACCOUNT__:__LOS_API_ID__/sample/POST/v1/applications/APP-1002/recommendation",
+        "arn:__PARTITION__:execute-api:__REGION__:__ACCOUNT__:__LOS_API_ID__/sample/POST/v1/applications/APP-1003/evaluation",
+        "arn:__PARTITION__:execute-api:__REGION__:__ACCOUNT__:__LOS_API_ID__/sample/POST/v1/applications/APP-1003/recommendation",
+        "arn:__PARTITION__:execute-api:__REGION__:__ACCOUNT__:__LOS_API_ID__/sample/POST/v1/applications/APP-1004/evaluation",
+        "arn:__PARTITION__:execute-api:__REGION__:__ACCOUNT__:__LOS_API_ID__/sample/POST/v1/applications/APP-1004/recommendation"
+      ]
+    },
+    {
+      "Sid": "NeverFinalDecisions",
+      "Effect": "Deny",
+      "Action": "execute-api:Invoke",
+      "Resource": "arn:__PARTITION__:execute-api:__REGION__:__ACCOUNT__:__LOS_API_ID__/*/*/v1/applications/*/decision*"
+    },
+    {
+      "Sid": "NeverBureauWrites",
+      "Effect": "Deny",
+      "Action": "execute-api:Invoke",
+      "Resource": [
+        "arn:__PARTITION__:execute-api:__REGION__:__ACCOUNT__:__BUREAU_API_ID__/*/POST/*",
+        "arn:__PARTITION__:execute-api:__REGION__:__ACCOUNT__:__BUREAU_API_ID__/*/DELETE/*"
+      ]
+    }
+  ]
+}
