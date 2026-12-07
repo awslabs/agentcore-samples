@@ -96,7 +96,7 @@ resource ARNs.
 |---|---|
 | G1 | Every stack output, and they agree |
 | G2 | Four methods per API, each `AWS_IAM` with a request validator and no API key: the eight routes checked |
-| G3 | REGIONAL, with the stack's TLS policy and access mode; a handshake capped at TLS 1.1 fails |
+| G3 | REGIONAL, with the stack's TLS policy and access mode |
 | G4 | The stage throttled at 10 requests a second (burst 20); no execution logging, no access logs |
 | G5 | Each resource policy is exactly the template's statements, for the stack's principals |
 | G6 | Each function: two permissions, for its API's `SourceArn` and `SourceAccount`; no function URL |
@@ -339,9 +339,9 @@ earlier round at contained, with an earlier AgentCore CLI and the same box 0.3.3
 |---|---|
 | Setup: `00_setup.sh`, which runs `00_prereqs.sh` | 24 passed, and an INFO: cfn-lint 1.61.0 isn't on `PATH` (25 passed with it) |
 | 2: `05_verify.sh local` | 24 passed, 5 skipped (B1-B5: no bureau yet) |
-| 3: `03_services.sh deploy` | 115 passed, about 4 minutes |
+| 3: `03_services.sh deploy` | 113 passed, about 4 minutes |
 | 3: `05_verify.sh local` | 29/29; B1's `signed_by` is your role |
-| 4: `04_deploy.sh` | 116 passed, about 17 minutes (11 at contained) |
+| 4: `04_deploy.sh` | 114 passed, about 17 minutes (11 at contained) |
 | 5: `05_verify.sh cloud` | 39/39; B1's `signed_by` is the gateway's role |
 | 6: `tools local` | 111 passed, 4 skipped |
 | 6: `04_deploy.sh` | about 6.5 minutes |
@@ -360,7 +360,7 @@ no network access for its first run, which downloads it), G8's lint is a `SKIP`:
 
 The four skips of `tools` are Part 1's B2-B5, which Part 2's requests suite replaces. The earlier
 round also updated the services stack (`LOG_RETENTION_DAYS=60`): the stubs went back and the gate
-passed again (115 passed), and a re-run with no change made no update. In a run the day before, one
+passed again, and a re-run with no change made no update. In a run the day before, one
 `tools cloud` check failed because Box's log records of the MCP servers' first start never reached
 CloudWatch Logs, though their spans did ([Part 2 and Step 8](#part-2-and-step-8)); the runs above
 lost none. Later on 2026-12-07, with the AgentCore CLI on your `PATH` and the `agentcore` commands

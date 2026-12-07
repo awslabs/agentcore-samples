@@ -150,7 +150,7 @@ scripts/02_dev.sh down
 scripts/99_cleanup.sh
 ```
 
-Ours: `local` 24 passed and 5 skipped (B1-B5: no bureau yet), then 29; `03_services.sh deploy` 115;
+Ours: `local` 24 passed and 5 skipped (B1-B5: no bureau yet), then 29; `03_services.sh deploy` 113;
 `tools local` 111 and 4 skipped; `decide` 10 and 1 skipped (layer 2 needs a deploy); clean-up 14.
 
 ### Full path: on AgentCore Runtime

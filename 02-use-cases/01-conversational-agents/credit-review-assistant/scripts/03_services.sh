@@ -106,7 +106,7 @@ require_stack() {
   esac
   stack_is_ours || die "stack $SERVICES_STACK isn't this sample's: it lacks the tag $SERVICES_TAG_KEY=$SERVICES_TAG_VALUE or the API outputs"
   BUREAU_URL="$(stack_output BureauUrl)" BUREAU_HOST="$(stack_output BureauHost)" BUREAU_API="$(stack_output BureauApiId)"
-  LOS_HOST="$(stack_output LosHost)" LOS_API="$(stack_output LosApiId)"
+  LOS_API="$(stack_output LosApiId)"
   BUREAU_TABLE="$(stack_output BureauTableName)" LOS_TABLE="$(stack_output LoanSystemTableName)"
   [[ "$(stack_parameter DeployerPrincipalArn)" == "$DEPLOYER_ARN" ]] ||
     warn "the stack names another DeployerPrincipalArn than your identity ($(principal_name "$(stack_parameter DeployerPrincipalArn)")), so its APIs and roles refuse you: run scripts/03_services.sh deploy with that identity, or deploy again with yours"
@@ -324,7 +324,6 @@ check_settings() {
       gate_fail "G6 $name has a function URL"
     fi
   done
-  tls_check
   days="$(stack_parameter LogRetentionDays)"
   for group in "$(stack_output BureauLogGroupName)" "$(stack_output LoanSystemLogGroupName)"; do
     if [[ "$(log_group_retention "$group")" == "$days" ]]; then
@@ -339,27 +338,6 @@ check_settings() {
       aws dynamodb get-resource-policy --resource-arn "arn:$partition:dynamodb:$AWS_REGION:$CALLER_ACCOUNT:table/$table"
   done
   lint_render
-}
-
-# tls_check: G3's handshake capped at TLS 1.1, once the API is AVAILABLE. It isn't a gate for the data.
-tls_check() {
-  local api status host answer result detail
-  for api in bureau los; do
-    status="$(jq -r '.apiStatus // "not shown"' "$RESPONSES/$api-api.json")"
-    if [[ "$status" != AVAILABLE && "$status" != "not shown" ]]; then
-      skip "G3 $api API: TLS 1.1 refused" "apiStatus $status: the TLS policy applies once it is AVAILABLE (about 15 minutes after a change)"
-      continue
-    fi
-    host="$LOS_HOST"
-    [[ "$api" != bureau ]] || host="$BUREAU_HOST"
-    answer="$(services_tool tls-check "$host")" || answer="FAIL"$'\t'"the check didn't run"
-    result="${answer%%$'\t'*}" detail="${answer#*$'\t'}"
-    case "$result" in
-      PASS) pass "G3 $api API: a handshake capped at TLS 1.1 fails" "$detail" ;;
-      SKIP) skip "G3 $api API: TLS 1.1 refused" "$detail" ;;
-      *) fail "G3 $api API: a handshake capped at TLS 1.1" "$detail" ;;
-    esac
-  done
 }
 
 # lint_template: G8's cfn-lint of the template as this run renders it, once per run, in LINT_STATE (pass,

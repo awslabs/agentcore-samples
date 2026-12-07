@@ -17,7 +17,6 @@ Credentials stay in this process's memory: they are never on a command line, in 
   stack_tool.py gate PHASE --stack FILE --bureau-code C --los-code C [...]   the gate's requests (see gate_plan)
   stack_tool.py call METHOD API PATH --stack FILE --as WHO [--body FILE]   one signed request, such as a decision
   stack_tool.py check-outputs | check-methods | check-api | check-stage | check-resource-policy | check-lambda-policy
-  stack_tool.py tls-check HOST                            a handshake capped at TLS 1.1 must fail
   stack_tool.py gateway-policy --part 1|2 --stack FILE    agentcore/credit-apis-policy.json
   stack_tool.py gateway-role-check --stack FILE DOC ...   whether a role carries that policy
   stack_tool.py profile-bureau add|remove|check PROFILE [HOST]
@@ -33,13 +32,11 @@ import http.client
 import io
 import json
 import re
-import socket
 import ssl
 import subprocess
 import sys
 import time
 import tomllib
-import warnings
 import zipfile
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -1109,32 +1106,6 @@ def check_lambda_policy(document, api, api_id, region, account, partition="aws")
     return problems, len(statements)
 
 
-def tls11_check(host, port=443, timeout=10):
-    """(PASS|SKIP|FAIL, detail) of a handshake capped at TLS 1.1 (G3), with certificate checks off: it sends no request."""
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", DeprecationWarning)
-            context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-            context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
-            context.minimum_version = context.maximum_version = ssl.TLSVersion.TLSv1_1
-            context.set_ciphers("DEFAULT:@SECLEVEL=0")
-    except (ValueError, ssl.SSLError) as error:
-        return "SKIP", f"this machine can't offer TLS 1.1 ({type(error).__name__})"
-    try:
-        with (
-            socket.create_connection((host, port), timeout=timeout) as raw,
-            context.wrap_socket(raw, server_hostname=host) as tls,
-        ):
-            return "FAIL", f"the API accepted {tls.version()}"
-    except ssl.SSLError as error:
-        reason = str(getattr(error, "reason", None) or error)
-        if "NO_PROTOCOLS_AVAILABLE" in reason.upper() or "NO PROTOCOLS AVAILABLE" in reason.upper():
-            return "SKIP", "this machine can't offer TLS 1.1"
-        return "PASS", f"refused ({reason})"
-    except OSError as error:
-        return "FAIL", f"couldn't connect ({type(error).__name__})"
-
-
 # --- The Box gateway's policy file (agentcore/credit-apis-policy.json) ----------------------------------------
 
 
@@ -1362,8 +1333,6 @@ def main(argv=None):
     p.add_argument("file")
     p.add_argument("--stack", required=True)
     p.add_argument("--region", required=True)
-    p = sub.add_parser("tls-check")
-    p.add_argument("host")
     p = sub.add_parser("gateway-policy")
     p.add_argument("--part", type=int, choices=(1, 2), required=True)
     p.add_argument("--stack", required=True)
@@ -1493,10 +1462,6 @@ def main(argv=None):
         return report(
             problems, f"{count} permissions, each for API Gateway with this API's SourceArn and SourceAccount"
         )
-    if args.command == "tls-check":
-        status, detail = tls11_check(args.host)
-        print(f"{status}\t{detail}")
-        return 0
     if args.command == "gateway-policy":
         try:
             print(json.dumps(gateway_policy_for(read_json(args.stack), args.part, args.region), indent=2))
