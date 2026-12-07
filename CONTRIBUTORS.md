@@ -153,3 +153,7 @@
 - Venkata Moparthi (vmoparthi)
 - Joshua M. Smith (joshuamarksmith)
 - Max Tybar (maxtybar)
+- Dave Connelly (signumfidei)
+- Madhavi Evana (mevana)
+- Samuel KK (kksamu)
+- Joel Ponukumatla (joelnishanth)
