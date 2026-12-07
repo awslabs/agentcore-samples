@@ -21,6 +21,7 @@ Amazon Bedrock AgentCore runtime is a secure, serverless hosting environment for
 | [01-hosting-agents](01-hosting-agents/) | Deploy agents using HTTP, A2A, and AG-UI protocols with various frameworks and models |
 | [02-hosting-tools](02-hosting-tools/) | Host MCP servers on AgentCore runtime for tools, resources, and prompts |
 | [03-advanced](03-advanced/) | Streaming, sessions, async agents, command execution, persistent filesystems, multi-agent, VPC, middleware, MCP auth, and more |
+| [06-strands-box](06-strands-box/) | Run an agent in a Strands Box: Dogwood policies on its requests, MCP tool calls and Shell, with only placeholder credentials in the agent |
 
 ## Prerequisites
 
