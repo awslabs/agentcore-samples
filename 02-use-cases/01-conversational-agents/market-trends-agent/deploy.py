@@ -635,6 +635,9 @@ class MarketTrendsAgentDeployer:
           4. Create or update the AgentCore runtime (bedrock-agentcore-control).
         """
         try:
+            sample_dir = Path(__file__).resolve().parent
+            if (sample_dir / ".market-trends-cleanup.json").exists():
+                raise RuntimeError("Run cleanup.py to finish the pending teardown before deploying again.")
             logger.info("Starting Market Trends Agent Deployment")
             logger.info("  Agent Name : %s", agent_name)
             logger.info("  Region     : %s", self.region)
@@ -652,7 +655,7 @@ class MarketTrendsAgentDeployer:
             # Step 4: Create / update the runtime via bedrock-agentcore-control
             runtime_arn = self._ensure_runtime(agent_name, execution_role_arn, bucket, key)
 
-            arn_file = Path(__file__).resolve().parent / ".agent_arn"
+            arn_file = sample_dir / ".agent_arn"
             arn_file.write_text(runtime_arn)
 
             agent_id = runtime_arn.split("/")[-1]
