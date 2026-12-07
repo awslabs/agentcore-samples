@@ -28,7 +28,7 @@ import sys
 from dotenv import load_dotenv
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from utils import update_env_file, save_privy_authorization_key
+from utils import save_privy_authorization_key, update_env_file
 
 ENV_FILE = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -151,7 +151,7 @@ try:
         signer_id=auth_id,
         network_mode="testnet",
     )
-except Exception as exc:
+except Exception as exc:  # noqa: BLE001
     print(f"  (Could not render .env.local template: {exc})")
     print("  Falling back to a hand-built body.")
     env_local_body = (
