@@ -92,6 +92,28 @@ LIBATOMIC_DEB_SHA256 = "25a32fd0fe8b083fea31d2819d50e7254a0b9e529477c0740bbb44cb
 LIBATOMIC_MEMBER = "./usr/lib/aarch64-linux-gnu/libatomic.so.1.2.0"
 
 
+def record_runtime(sample_dir: Path, runtime_arn: str) -> bool:
+    """Record a deployed runtime for cleanup.py.
+
+    Every runtime deployed from this checkout is appended to .agent_arns, which cleanup.py
+    walks. .agent_arn keeps naming the first runtime: it is never replaced with a different
+    ARN, so a second deployment (such as the v2 canary) cannot hide the first one from
+    cleanup, test_agent.py or optimize_agent.py. Returns whether .agent_arn names runtime_arn.
+    """
+    records = sample_dir / ".agent_arns"
+    primary = sample_dir / ".agent_arn"
+    known = records.read_text().split() if records.exists() else []
+    current = primary.read_text().strip() if primary.exists() else ""
+    for arn in (current, runtime_arn):
+        if arn and arn not in known:
+            known.append(arn)
+    records.write_text("\n".join(known) + "\n")
+    if current and current != runtime_arn:
+        return False
+    primary.write_text(runtime_arn)
+    return True
+
+
 class MarketTrendsAgentDeployer:
     """Complete deployer for Market Trends Agent"""
 
@@ -656,7 +678,15 @@ class MarketTrendsAgentDeployer:
             runtime_arn = self._ensure_runtime(agent_name, execution_role_arn, bucket, key)
 
             arn_file = sample_dir / ".agent_arn"
-            arn_file.write_text(runtime_arn)
+            if not record_runtime(sample_dir, runtime_arn):
+                logger.warning(
+                    "%s still names %s; kept it and recorded %s in .agent_arns for cleanup.py. "
+                    "Test this runtime with: uv run python test_agent.py --agent-arn %s",
+                    arn_file,
+                    arn_file.read_text().strip(),
+                    runtime_arn,
+                    runtime_arn,
+                )
 
             agent_id = runtime_arn.split("/")[-1]
             log_group = f"/aws/bedrock-agentcore/runtimes/{agent_id}-DEFAULT"
@@ -665,7 +695,7 @@ class MarketTrendsAgentDeployer:
             logger.info("  Memory ARN  : %s", memory_arn)
             logger.info("  Region      : %s", self.region)
             logger.info("  Exec Role   : %s", execution_role_arn)
-            logger.info("  ARN saved to: %s", arn_file)
+            logger.info("  ARN saved to: %s", sample_dir / ".agent_arns")
             logger.info("  CW Logs     : %s", log_group)
             logger.info("  Service     : %s.DEFAULT", agent_name)
             logger.info("Next steps:")

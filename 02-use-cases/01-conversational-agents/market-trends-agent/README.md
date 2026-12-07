@@ -82,7 +82,7 @@ uv run python deploy.py \
 - `--region`: AWS region (default: your AWS profile's region, else us-east-1)
 - `--skip-checks`: Skip prerequisite validation
 
-`deploy.py` uses AgentCore Runtime direct code deployment: it installs the ARM64 Linux dependencies locally with uv, zips them with the agent code, uploads the zip to an S3 bucket it creates (`agentcore-market-trends-<account>-<region>`) and creates or updates the runtime. It also creates the AgentCore Memory and the execution role, and saves the runtime ARN to `.agent_arn`. Re-run it after changing the code to update the runtime in place.
+`deploy.py` uses AgentCore Runtime direct code deployment: it installs the ARM64 Linux dependencies locally with uv, zips them with the agent code, uploads the zip to an S3 bucket it creates (`agentcore-market-trends-<account>-<region>`) and creates or updates the runtime. It also creates the AgentCore Memory and the execution role, and saves the runtime ARN to `.agent_arn` (and to `.agent_arns`, which `cleanup.py` reads). If `.agent_arn` already names a different runtime, `deploy.py` keeps it and only adds the new ARN to `.agent_arns`. Re-run it after changing the code to update the runtime in place.
 
 4. **Test the Agent**
 ```bash
@@ -919,28 +919,57 @@ aws logs tail /aws/bedrock-agentcore/evaluations/results/<config-id> --follow
 
 ## Cleanup
 
-Run [Cleanup Evaluators](#cleanup-evaluators) first if you deployed evaluators. Use [Clean Up the Skill Runtime](#clean-up-the-skill-runtime) for the separate AgentSkills deployment.
+Clean up in this order. Each earlier step uses the runtime or its execution role.
+
+1. If you ran the optimization workflow, run `uv run python optimization/optimize_agent.py --cleanup --state-file optimization/state.json` first. Its gateway and A/B test point at this runtime and its role.
+2. Run [Cleanup Evaluators](#cleanup-evaluators) if you deployed evaluators.
+3. Remove the agent runtimes as described below.
+
+Use [Clean Up the Skill Runtime](#clean-up-the-skill-runtime) for the separate AgentSkills deployment.
 
 ### Remove the agent runtime
 
-From the same checkout and AWS account used for `deploy.py`, preview the targets and confirm the runtime ARN. Pass `--region` if your AWS profile uses a different Region.
+From the same checkout and AWS account used for `deploy.py`, preview the targets and confirm the runtime ARNs. Cleanup uses the Region in each recorded ARN, so you don't need `--region`.
 
 ```bash
 uv run python cleanup.py --dry-run
 ```
 
-Cleanup uses `.agent_arn` and the runtime configuration in AWS to identify the runtime and its exact S3 code package, including custom agent names. Choose one command before deleting the runtime.
+`deploy.py` records every runtime it deploys from this checkout in `.agent_arns`, including the `market_trends_agent_v2` canary from the optimization workflow. `.agent_arn` keeps naming the first runtime. Cleanup removes every recorded runtime and only the exact S3 code package each runtime uses. It waits while a runtime is still `CREATING` or `UPDATING`, for example after you interrupt `deploy.py`. Choose one command before deleting the runtimes.
 
 ```bash
-# Preserve the execution role (default; also accepts --skip-iam)
+# Preserve the execution role (the default)
 uv run python cleanup.py
 
-# Or, if the role shown in the preview is dedicated to this deployment,
-# remove it and the sample's inline policy
+# Or also remove the execution role and the sample's inline policy
 uv run python cleanup.py --delete-role
 ```
 
-On interruption, rerun the same command before redeploying. `.market-trends-cleanup.json` retains the exact targets until cleanup finishes. For an older container deployment, use its deployment records to verify and remove any dedicated ECR repository, CodeBuild project, build role, and artifacts separately. If no runtime ARN was saved, verify resources from the original deployment before removing them manually.
+> **Changed default:** Earlier versions of `cleanup.py` deleted `MarketTrendsAgentRole` by default. The role is now preserved unless you pass `--delete-role`, and `--skip-iam` is a deprecated option that has no effect. `--delete-role` refuses to delete a role that another runtime in the recorded Regions still uses. `deploy.py` gives every `--agent-name` the same default role.
+
+If cleanup is interrupted, rerun it before redeploying. `.market-trends-cleanup.json` keeps the exact targets until cleanup finishes, and `deploy.py` refuses to run while that file exists. You can pass `--delete-role` on the rerun only while the runtime still exists, because cleanup needs it to confirm which role the runtime used. If you change your mind about a pending cleanup, inspect the saved targets and then remove the file. The runtimes and records are left as they are. Anything the interrupted run already deleted stays deleted.
+
+```bash
+cat .market-trends-cleanup.json   # note the runtime, code package, and role ARNs
+rm .market-trends-cleanup.json
+```
+
+#### Older container deployments
+
+Earlier versions of this sample deployed a container and created resources that `cleanup.py` no longer deletes. They have fixed names, so the script can't tell whether another checkout still uses them. Check that nothing else uses them, then delete them in the Region of that deployment.
+
+```bash
+REGION=us-east-1  # Set to the Region of the old container deployment.
+aws ecr describe-repositories --region "$REGION" --repository-names bedrock-agentcore-market_trends_agent
+aws codebuild batch-get-projects --region "$REGION" --names bedrock-agentcore-market_trends_agent-builder
+```
+
+```bash
+aws ecr delete-repository --region "$REGION" --repository-name bedrock-agentcore-market_trends_agent --force
+aws codebuild delete-project --region "$REGION" --name bedrock-agentcore-market_trends_agent-builder
+```
+
+If you deployed the container with a custom agent name, replace `market_trends_agent` with that name. The old deploy also created a CodeBuild role whose name starts with `AmazonBedrockAgentCoreSDKCodeBuild-<region>-`. Remove it in the IAM console after you confirm that no other CodeBuild project uses it. If no runtime ARN was saved, verify resources from the original deployment before you remove them manually.
 
 ### Remove shared resources after the last deployment
 
