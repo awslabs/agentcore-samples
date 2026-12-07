@@ -1,0 +1,17 @@
+# Dependencies and build output. No trailing slash on node_modules, so a symlink matches too.
+node_modules
+dist/
+dist-client/
+coverage/
+.vite/
+# Python caches and tools
+__pycache__/
+*.pyc
+.venv/
+.ruff_cache/
+# Local settings and keys: never commit them.
+.env
+.env.*
+*.pem
+*.key
+.DS_Store

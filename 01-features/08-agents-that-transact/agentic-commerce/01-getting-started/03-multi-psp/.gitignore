@@ -1,0 +1,15 @@
+# No trailing slash, so a node_modules symlink matches too.
+node_modules
+dist-client/
+dist/
+.env
+.env.*
+*.pem
+*.key
+coverage/
+.vite/
+__pycache__/
+*.pyc
+.venv/
+.ruff_cache/
+.DS_Store
