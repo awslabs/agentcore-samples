@@ -745,10 +745,10 @@ if _run_eval:
 
         print(f"\n  Evaluating scenario: {scenario.scenario_id}")
         _preview_session_id = str(uuid.uuid4())  # 36 chars — satisfies min-length
+        # Print the request only; HR replies can contain employee data.
         for turn in scenario.turns:
-            response = _invoke_agent(turn.input, _preview_session_id)
+            _invoke_agent(turn.input, _preview_session_id)
             print(f"    > {turn.input[:70]}")
-            print(f"    < {response[:100]}")
 
     # The preview sessions above are not evaluated, so there is nothing to wait for yet.
 

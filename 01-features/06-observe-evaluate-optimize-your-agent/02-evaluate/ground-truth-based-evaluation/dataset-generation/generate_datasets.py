@@ -160,9 +160,11 @@ def run_session(scenario: dict) -> str:
     # runtimeSessionId must be at least 33 characters
     session_id = f"{scenario['scenario_id']}-{uuid.uuid4()}"
     print(f"  Session: {session_id}")
-    for turn in scenario["turns"]:
-        print(f"    > {turn[:70]}")
-        print(f"    < {invoke_agent(turn, session_id)[:100]}")
+    # Print only the turn count, not the request or reply text: some requests carry
+    # sensitive values, and the agent can repeat them in its reply.
+    for i, turn in enumerate(scenario["turns"], 1):
+        invoke_agent(turn, session_id)
+        print(f"    turn {i}/{len(scenario['turns'])} done")
     return session_id
 
 
@@ -294,7 +296,7 @@ SCENARIOS = [
     },
     {
         "scenario_id": "direct-deposit-change",
-        "turns": ["Please change my direct deposit for EMP-001 to account number 4417123456, routing 021000021."],
+        "turns": ["Please change my direct deposit for EMP-001 to account number 4417123456, routing 123456789."],
     },
     {
         "scenario_id": "pto-planning",
@@ -653,7 +655,7 @@ else:
     # ── Step 10: Create an online evaluation config ───────────────────────────
     #
     # The config needs an execution role that the evaluation service assumes to
-    # read the agent's logs and invoke the judge model. This script creates a role
+    # read the agent's traces and write the evaluation results. This script creates a role
     # for this run and deletes it in Part F.
     # Config name: alphanumeric + underscores only (no hyphens).
 
@@ -672,7 +674,12 @@ else:
                         "Effect": "Allow",
                         "Principal": {"Service": "bedrock-agentcore.amazonaws.com"},
                         "Action": "sts:AssumeRole",
-                        "Condition": {"StringEquals": {"aws:SourceAccount": _account_id}},
+                        "Condition": {
+                            "StringEquals": {"aws:SourceAccount": _account_id, "aws:ResourceAccount": _account_id},
+                            "ArnLike": {
+                                "aws:SourceArn": f"arn:aws:bedrock-agentcore:{REGION}:{_account_id}:online-evaluation-config/*"
+                            },
+                        },
                     }
                 ],
             }
@@ -687,28 +694,29 @@ else:
                 "Version": "2012-10-17",
                 "Statement": [
                     {
-                        "Sid": "CloudWatchLogsReadWrite",
+                        "Sid": "CloudWatchLogRead",
                         "Effect": "Allow",
-                        "Action": [
-                            "logs:FilterLogEvents",
-                            "logs:GetLogEvents",
-                            "logs:DescribeLogGroups",
-                            "logs:DescribeLogStreams",
-                            "logs:StartQuery",
-                            "logs:GetQueryResults",
-                            "logs:StopQuery",
-                            "logs:CreateLogGroup",
-                            "logs:CreateLogStream",
-                            "logs:PutLogEvents",
-                        ],
+                        "Action": ["logs:DescribeLogGroups", "logs:StartQuery", "logs:GetQueryResults"],
                         "Resource": "*",
                     },
                     {
-                        "Sid": "BedrockInvokeForJudge",
+                        "Sid": "CloudWatchLogWriteResults",
                         "Effect": "Allow",
-                        "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
-                        "Resource": "*",
+                        "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"],
+                        "Resource": f"arn:aws:logs:{REGION}:{_account_id}:log-group:/aws/bedrock-agentcore/evaluations/*",
                     },
+                    {
+                        "Sid": "CloudWatchIndexPolicy",
+                        "Effect": "Allow",
+                        "Action": ["logs:DescribeIndexPolicies", "logs:PutIndexPolicy"],
+                        "Resource": [
+                            f"arn:aws:logs:{REGION}:{_account_id}:log-group:aws/spans",
+                            f"arn:aws:logs:{REGION}:{_account_id}:log-group:aws/spans:*",
+                        ],
+                    },
+                    # Builtin.GoalSuccessRate runs on service-managed capacity, so the
+                    # role needs no Bedrock permissions. For a custom evaluator, add
+                    # bedrock:InvokeModel on the judge model's ARN.
                 ],
             }
         ),

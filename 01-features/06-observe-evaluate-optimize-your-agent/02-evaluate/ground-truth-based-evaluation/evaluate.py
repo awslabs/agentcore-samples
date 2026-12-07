@@ -246,10 +246,10 @@ def run_session(turns: list, session_prefix: str) -> str:
     """Invoke a multi-turn session and return its session ID."""
     session_id = f"{session_prefix}-{uuid.uuid4()}"
     print(f"  Session: {session_id}")
+    # Print the request only; HR replies can contain employee data.
     for turn_input in turns:
         print(f"    > {turn_input[:70]}")
-        response = invoke_agent(turn_input, session_id)
-        print(f"    < {response[:100]}")
+        invoke_agent(turn_input, session_id)
     return session_id
 
 

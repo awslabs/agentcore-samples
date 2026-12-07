@@ -2,6 +2,9 @@
 
 Build an evaluation dataset from sessions your agent has already produced. Dataset generation reads the HR Assistant's traces from CloudWatch Logs, a batch evaluation, or an online evaluation, selects the sessions you want, and writes them as examples to an AgentCore dataset. The examples land in the dataset's DRAFT, ready to review, publish, and evaluate against (see [`../dataset-management/`](../dataset-management/)).
 
+> [!NOTE]
+> This is sample code, for non-production usage. You should work with your security and legal teams to meet your organizational security, regulatory and compliance requirements before deployment.
+
 ## What You'll Learn
 
 | Concept | Description |
