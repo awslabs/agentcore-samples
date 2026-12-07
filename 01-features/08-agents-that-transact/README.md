@@ -4,6 +4,11 @@ Amazon Bedrock AgentCore payments is a fully managed service that lets AI agents
 payments. The samples in this folder cover both sides: agents that pay for the resources they use,
 and shopping agents that take payments from buyers on a merchant's behalf.
 
+![Your agent and your app use one AgentCore payments API, with wallet and PSP support, orchestration and settlement, buyer authorization, spending controls and observability, for stablecoin microtransactions and for card, wallet and other PSP payments](images/agentcore-payments-overview.png)
+
+The [AgentCore payments documentation](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/payments.html)
+explains each part of the service.
+
 AgentCore payments is generally available. Read about the latest features in the
 [launch blog post](https://aws.amazon.com/blogs/machine-learning/amazon-bedrock-agentcore-payments-is-now-generally-available-enabling-agents-to-transact-safely-and-autonomously-at-scale/).
 
