@@ -2,7 +2,7 @@
 
 Samples for merchants whose customers shop through an AI agent. The agent builds the cart, the
 buyer approves the purchase in a widget that AgentCore payments hosts, and the merchant's backend
-takes the payment through the merchant's own wallet or payment service provider (PSP) account:
+takes the payment through the merchant's own payment service provider (PSP) or wallet provider account:
 Amazon Pay, Stripe or PayPal. Funds move from the buyer to the merchant through that provider,
 outside AWS.
 
@@ -23,7 +23,7 @@ calls, does the rest.
 
 Every sample follows the same flow:
 
-1. Set up a payment auth and connector for your wallet or PSP account. You do this once per
+1. Set up a payment auth and connector for your PSP or wallet provider account. You do this once per
    account.
 2. The agent's tools create a payment intent with the connector, the cart and a capture strategy.
    Its status is `CREATED`.
@@ -41,7 +41,7 @@ after them.
 
 | Capture strategy | Purchase mode | What happens | Samples that use it |
 | --- | --- | --- | --- |
-| `INSTANT` | Human present at payment | Charges when the buyer pays. `AuthorizePaymentIntent` ends in `CAPTURED` | The starter template and the PSP and wallet guides, multi-PSP checkout, mock e-commerce, mock event booking, mock ticket booking |
+| `INSTANT` | Human present at payment | Charges when the buyer pays. `AuthorizePaymentIntent` ends in `CAPTURED` | The starter template and the usage guide for each PSP or wallet provider, multi-PSP checkout, mock e-commerce, mock event booking, mock ticket booking |
 | `FUTURE` | Human present at payment | Authorizes when the buyer pays and captures later with `CapturePaymentIntent`. `AuthorizePaymentIntent` ends in `AUTHORIZED`, then `CapturePaymentIntent` ends in `CAPTURED` | Future capture |
 | `SETUP` | Pre-approved purchase | The buyer approves a maximum amount and saves a payment method, and the merchant charges it later without the buyer present. Stripe only | Deferred payment |
 
@@ -68,7 +68,7 @@ agent's cart tool calls, and stops once the tool has created the payment intent.
 ## Where to start
 
 Start with the [starter template](01-getting-started/01-front-end-checkout-starter-template/), then
-follow the [usage guide](01-getting-started/02-single-psp-usage-guides/) for your wallet or PSP. It
+follow the [usage guide](01-getting-started/02-single-psp-usage-guides/) for your PSP or wallet provider. It
 creates the payment resources with a Boto3 script and runs the starter against your provider's
 sandbox. To offer more than one provider at checkout, continue with
 [multi-PSP checkout](01-getting-started/03-multi-psp/). Then pick a use case from
@@ -80,7 +80,7 @@ sandbox. To offer more than one provider at checkout, continue with
   (N. Virginia), US East (Ohio), US West (Oregon), Europe (Ireland) or Europe (Paris). Payment
   intents support `USD` and `EUR`
   ([Regions and currencies](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/payments-agentic-commerce.html#payments-agentic-commerce-regions)).
-- A sandbox account with your wallet or PSP.
+- A sandbox account with your PSP or wallet provider.
 - Node.js 22 or later.
 - Python 3.10 or later and Boto3 1.44.15 or later, for the setup scripts.
 
@@ -95,7 +95,7 @@ in the cloud, which includes how you configure, deploy and run these samples and
 handle. For details, see the
 [AWS Shared Responsibility Model](https://aws.amazon.com/compliance/shared-responsibility-model/).
 
-The samples run against wallet and PSP sandbox accounts. Buyer approval fixes the terms of a
+The samples run against PSP or wallet provider sandbox accounts. Buyer approval fixes the terms of a
 purchase, but it doesn't authenticate the buyer
 ([What buyer approval covers](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/payments-buyer-approval.html#payments-buyer-approval-trust)).
 Before you build on a sample in production, review it against your own requirements, including
