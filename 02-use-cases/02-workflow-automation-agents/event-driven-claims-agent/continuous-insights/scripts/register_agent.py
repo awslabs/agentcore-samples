@@ -5,7 +5,7 @@ name and writes agent_state_<name>.json, which setup_insights.py, drive.py, stat
 export_insights.py, verify_fix.py and cleanup.py read. It only reads from your account.
 
 Usage:
-    python scripts/register_agent.py --name ClaimsAgent [--runtime-name ClaimsAgent_claimsagent] [--region us-east-1]
+    python scripts/register_agent.py --name ClaimsAgent --runtime-name <deployed-runtime-name> [--region us-east-1]
 """
 
 from __future__ import annotations
@@ -16,9 +16,6 @@ import sys
 
 from botocore.exceptions import BotoCoreError, ClientError
 from common import DEFAULT_REGION, client, save_state, state_path, validate_name
-
-# The claims agent's agentcore project is named "ClaimsAgent" and its agent "claimsagent".
-DEFAULT_RUNTIME_NAME = "ClaimsAgent_claimsagent"
 
 
 def find_runtime(control, runtime_name: str) -> dict:
@@ -63,7 +60,7 @@ def main() -> int:
     parser.add_argument(
         "--name", required=True, help="label for this setup; names the state file, evaluation config and role"
     )
-    parser.add_argument("--runtime-name", default=DEFAULT_RUNTIME_NAME)
+    parser.add_argument("--runtime-name", required=True, help="exact physical Runtime name from the parent deployment")
     parser.add_argument("--region", default=DEFAULT_REGION)
     args = parser.parse_args()
     name = validate_name(args.name)
@@ -76,6 +73,10 @@ def main() -> int:
 
     # Keep what setup_insights.py saved earlier (evaluation role, config id) when registering again.
     existing = json.loads(state_path(name).read_text(encoding="utf-8")) if state_path(name).exists() else {}
+    if existing and existing.get("runtime_arn") != runtime["agentRuntimeArn"]:
+        sys.exit(
+            "This label already belongs to a different Runtime. Pick a fresh --name; keep the existing state for cleanup."
+        )
     save_state(name, {**existing, **build_state(runtime, args.region, account)})
     print(f"Registered {runtime['agentRuntimeName']} ({runtime['agentRuntimeId']}) in {args.region}.")
     print(f"Wrote {state_path(name).name}. Next: python scripts/setup_insights.py --name {name}")
