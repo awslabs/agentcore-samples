@@ -19,6 +19,8 @@ import * as path from 'path';
 export interface InfraConstructProps {
   /** Destroy tables, bucket, queues and keys with the stack (a sample, not production). */
   destroyOnDelete?: boolean;
+  /** The sample root (the directory that contains agentcore/ and lambdas/). */
+  projectRoot: string;
 }
 
 /** Tool Lambda for each Gateway target, keyed by the target name in agentcore.json. */
@@ -75,14 +77,12 @@ export class InfraConstruct extends Construct {
   public readonly appConfigEnvironmentId: string;
   public readonly appConfigProfileId: string;
 
-  constructor(scope: Construct, id: string, props: InfraConstructProps = {}) {
+  constructor(scope: Construct, id: string, props: InfraConstructProps) {
     super(scope, id);
 
     const stack = cdk.Stack.of(this);
     const removalPolicy = props.destroyOnDelete ? RemovalPolicy.DESTROY : RemovalPolicy.RETAIN;
-    // The CLI runs synth from agentcore/cdk; the sample root is two levels up.
-    const projectRoot = path.resolve(process.cwd(), '..', '..');
-    const lambdaCode = (dir: string) => lambda_.Code.fromAsset(path.join(projectRoot, 'lambdas', dir));
+    const lambdaCode = (dir: string) => lambda_.Code.fromAsset(path.join(props.projectRoot, 'lambdas', dir));
 
     // ─── DynamoDB ──────────────────────────────────────────────────────────
     const usersTable = new dynamodb.Table(this, 'UsersTable', {

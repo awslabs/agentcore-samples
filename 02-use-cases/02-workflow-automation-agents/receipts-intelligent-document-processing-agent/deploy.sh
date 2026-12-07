@@ -2,42 +2,33 @@
 set -euo pipefail
 
 # ============================================================================
-# Receipts IDP Agent — One-Command Deploy
+# Receipts IDP Agent — One-Command Deploy (AgentCore CLI 1.3.0 or a later 1.x)
 # Usage: ./deploy.sh [region]
 # Example: ./deploy.sh us-west-2
 #
-# PHASE 1 (walking skeleton) deploys:
-#   - Supplementary infra (DynamoDB Users/Expenses/Merchants, S3 inbox, Cognito
-#     M2M, L4 SQS) via the CDK infra-construct
-#   - AgentCore Runtime (stub agent, Cognito auth, OTel observability) via agentcore.json
-# Later phases add the Gateway tools, Cedar policy, the degradation ladder, the
-# event-driven trigger, and Evaluations (see IMPLEMENTATION-PLAN.md).
+# Deploys one CloudFormation stack, AgentCore-ReceiptsAgent-dev:
+#   - the AgentCore resources in agentcore/agentcore.json (Runtime, Gateway + the
+#     five Lambda targets, Cedar policy engine, Evaluator, online evaluation)
+#   - the supplementary infra in agentcore/cdk/lib/infra-construct.ts (DynamoDB,
+#     S3 inbox, Cognito M2M, SQS, AppConfig ladder, EventBridge, the Lambdas)
+# The Runtime image is built in the cloud (CodeBuild), so no local container
+# engine is needed (ADR-0005).
 # ============================================================================
 
 REGION="${1:-us-west-2}"
 export AWS_REGION="$REGION"
 export AWS_DEFAULT_REGION="$REGION"
-export CDK_DEFAULT_REGION="$REGION"
 
-# Container engine for the CDK image build. Respect an explicit CDK_DOCKER; else
-# prefer Docker, then fall back to Finch (both are supported — see ADR-0005).
-# `agentcore dev` does NOT need this; only the full `deploy` builds the image.
-if [ -z "${CDK_DOCKER:-}" ]; then
-  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-    export CDK_DOCKER=docker
-  elif command -v finch >/dev/null 2>&1; then
-    export CDK_DOCKER=finch
-    echo "ℹ️  Using Finch as the container engine (CDK_DOCKER=finch)."
-    echo "   Ensure the Finch VM is running: finch vm status  (start with: finch vm start)"
-  else
-    echo "❌ No container engine found. Install Docker or Finch (https://runfinch.com)." >&2
-    exit 1
-  fi
-fi
+# AgentCore CLI 1.x, 1.3.0 or later (install: npm install -g @aws/agentcore@^1.3.0)
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))" >&2; exit 1; }
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || { echo "ERROR: this sample needs AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0" >&2; exit 1; }
 
-echo "🚀 Deploying Receipts Agent to $REGION (engine: $CDK_DOCKER)..."
+echo "🚀 Deploying Receipts Agent to $REGION..."
 
-# Step 0: write the deployment target
+# Step 0: write the deployment target. It is named "dev", so the stack is
+# AgentCore-ReceiptsAgent-dev, the name the scripts and live tests look up.
 ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 cat > agentcore/aws-targets.json <<EOF
 [
@@ -48,38 +39,30 @@ cat > agentcore/aws-targets.json <<EOF
   }
 ]
 EOF
-echo "  Target: $ACCOUNT_ID / $REGION"
+echo "  Target: dev ($REGION)"
 
-# Step 1: CDK deps
-echo "📦 Installing CDK dependencies..."
-cd agentcore/cdk
-[ -d node_modules ] || npm install --quiet
-cd ../..
-
-# Step 2: agent Python deps
+# Step 1: Python deps for the local scripts (the Runtime image installs its own)
 echo "🐍 Installing agent dependencies..."
 cd app/receiptsagent
 [ -d .venv ] || uv venv
 uv pip install -r requirements.txt --quiet
 cd ../..
 
-# Step 3: validate
-echo "✅ Validating configuration..."
-agentcore validate
+# Step 2: schema check + CDK synth, no AWS calls. The CLI installs the CDK app's dependencies.
+echo "✅ Building the project..."
+agentcore build
 
-# Step 4: bootstrap (first-time only)
-echo "🏗️  Checking CDK bootstrap..."
-cdk bootstrap "aws://$ACCOUNT_ID/$REGION" --quiet 2>/dev/null || true
-
-# Step 5: deploy
+# Step 3: deploy. The CLI bootstraps CDK in the account and Region if needed, and
+# enables CloudWatch Transaction Search best-effort.
 echo "🚀 Deploying via agentcore deploy..."
-agentcore deploy --target dev --yes
+agentcore deploy --target dev
 
-# Step 6: seed sample data
+# Step 4: seed sample data
 echo "🌱 Seeding DynamoDB..."
 python3 scripts/seed_dynamodb.py --region "$REGION"
 
 echo ""
 echo "✅ Done. Test with:"
 echo "   python3 scripts/test_invoke.py --region $REGION"
-echo "🧪 Local dev:  agentcore dev --no-browser"
+echo "📋 Resources:  agentcore status --target dev"
+echo "🧪 Local dev:  agentcore dev   (see docs/deployment.md, 'Local inner loop')"

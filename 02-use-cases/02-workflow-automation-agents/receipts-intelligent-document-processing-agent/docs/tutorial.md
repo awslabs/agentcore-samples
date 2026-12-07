@@ -77,14 +77,15 @@ Two config surfaces stay in sync ([ADR-0001](decisions/0001-agentcore-cli-plus-c
 3. **`cdk-stack.ts` / `infra-construct.ts`:** create the Lambda (with least-privilege grants) and patch its real ARN into the `lambdaArnMap` so the placeholder is replaced at synth.
 4. **The agent:** reference the tool by name from the Gateway tool list in `main.py`.
 
-`make synth` validates the wiring before you deploy.
+`make synth` (`agentcore build` plus `tests/test_cdk_wiring.cjs`) validates the wiring before you deploy.
 
 ## Evaluations
 
-The agent's runs are scored two ways ([ARCHITECTURE.md](ARCHITECTURE.md)): a SESSION LLM-as-judge evaluator (`ReceiptsExtractionQualityEvaluator`) and an online eval with built-in metrics. Run the judge on demand over recent sessions:
+The agent's runs are scored two ways ([ARCHITECTURE.md](ARCHITECTURE.md)): a SESSION LLM-as-judge evaluator (`ReceiptsExtractionQuality`) and an online eval with built-in metrics. Run the judge on demand over recent sessions:
 
 ```bash
-agentcore run eval -r receiptsagent -e ReceiptsExtractionQualityEvaluator --days 1
+agentcore eval ondemand evaluate --agent <runtime-id> \
+  --evaluators <evaluator-id> --lookback-days 1
 ```
 
 Scores land in CloudWatch (they lag span ingestion by a few minutes).

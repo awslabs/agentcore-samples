@@ -4,8 +4,9 @@ One command deploys everything — the AgentCore resources (Runtime, Gateway, Po
 
 ## Prerequisites
 
-- The **`@aws/agentcore` CLI**, Node + TypeScript, Python 3.12 + `uv`.
-- A **container engine** — Docker or [Finch](https://runfinch.com). The Runtime is a `Container` build ([ADR-0005](decisions/0005-container-build-over-codezip.md)); the image builds in the cloud (CodeBuild + ECR), so the engine is only needed locally to assemble the build context. Using Finch? `finch vm start` once, and `deploy.sh` auto-selects it (`CDK_DOCKER=finch`).
+- **Node.js 20.12+** and the **AgentCore CLI 1.3.0 or later (1.x)**. The install and version check is in the [README](../README.md#deploy). `deploy.sh` runs the same check and stops on an older CLI.
+- Python 3.12 + `uv`, and the AWS CLI.
+- No local container engine for `deploy.sh`: the Runtime is a `Container` build ([ADR-0005](decisions/0005-container-build-over-codezip.md)) that CodeBuild builds and pushes to ECR in the cloud. Only `agentcore dev` (see [Local inner loop](#local-inner-loop)) needs Docker, Podman or Finch.
 - The **four ladder global inference profiles** enabled in the account: `aws bedrock list-inference-profiles` should list `global.anthropic.claude-opus-4-8`, `...-opus-4-7`, `...-opus-4-6-v1`, `...-sonnet-4-6`. Copy the ids verbatim — the suffix convention is not uniform.
 - AWS credentials for the target account (a dev account; the sample provisions real resources).
 
@@ -15,7 +16,9 @@ One command deploys everything — the AgentCore resources (Runtime, Gateway, Po
 ./deploy.sh us-west-2
 ```
 
-This runs `agentcore deploy`: CDK synth + deploy of the combined stack `AgentCore-ReceiptsAgent-dev`, then seeds a sample user. It also enables CloudWatch **Transaction Search** best-effort (needed once per account for span search; takes ~10 min to become active). The slowest stage is the container build (a few minutes).
+This writes `agentcore/aws-targets.json` (target `dev`, your account and Region; the file is gitignored), runs `agentcore build` (schema check and CDK synth, no AWS calls), then `agentcore deploy --target dev`: CDK synth + deploy of the combined stack `AgentCore-ReceiptsAgent-dev`, then seeds a sample user. `agentcore deploy` creates the CDK bootstrap stack in the account and Region if it is missing, and enables CloudWatch **Transaction Search** best-effort (needed once per account for span search; takes ~10 min to become active). The slowest stage is the container build (a few minutes).
+
+The `agentcore/cdk/lib/` directory holds the sample's own stack code (`cdk-stack.ts`, `infra-construct.ts`). The repository `.gitignore` ignores `lib/` directories in general, and has an exception for this one.
 
 Confirm:
 
@@ -24,13 +27,22 @@ python3 scripts/test_invoke.py --region us-west-2 \
     --s3-uri s3://receipts-inbox-<account>-us-west-2/receipts/sample-receipt.png
 ```
 
+Or with the CLI (the payload is sent to the Runtime as is):
+
+```bash
+agentcore status --target dev --json     # resources[].resourceType / name / arn
+agentcore invoke --runtime receiptsagent --target dev \
+  --payload '{"s3_uri": "s3://receipts-inbox-<account>-us-west-2/receipts/sample-receipt.png", "user_id": "user-001"}'
+agentcore logs runtime --name receiptsagent --target dev --since 15m
+```
+
 ## Tear down
 
 ```bash
 ./destroy.sh us-west-2     # aws cloudformation delete-stack, with DELETE_FAILED recovery; leaves nothing billable
 ```
 
-> The CLI (`0.19.0-preview`) has no `destroy` command, so `destroy.sh` uses `aws cloudformation delete-stack`. A failed policy **create** can leave a `ROLLBACK_COMPLETE` stack that blocks the next deploy — delete it manually first (`aws cloudformation delete-stack`).
+> The v1 CLI has no `destroy` command. Its teardown is `agentcore remove all` followed by `agentcore deploy --yes`, which also empties `agentcore.json`. `destroy.sh` leaves the project files alone and uses `aws cloudformation delete-stack`; a later `./deploy.sh` creates a new stack. A failed policy **create** can leave a `ROLLBACK_COMPLETE` stack that blocks the next deploy — delete it manually first (`aws cloudformation delete-stack`).
 
 ### Teardown & DELETE_FAILED recovery
 
@@ -58,17 +70,19 @@ aws cloudformation describe-stack-events --stack-name AgentCore-ReceiptsAgent-de
 
 ## Local inner loop
 
-No container, no deploy:
+No deploy needed, but `agentcore dev` runs the agent from `app/receiptsagent/Dockerfile` on your machine, so it needs Docker, Podman or Finch, and AWS credentials for the model call:
 
 ```bash
-agentcore dev --no-browser     # runs the agent directly
+agentcore dev --agent receiptsagent       # headless; add --mode browser for the Agent Inspector
+agentcore invoke --runtime receiptsagent --local \
+  --payload '{"s3_uri": "s3://<bucket>/receipts/user-001/r.png", "user_id": "user-001"}'
 ```
 
 With AppConfig/Gateway env unset, the agent runs on the L0 default model with all features on — the ladder is a deployed-stack concern. Copy `.env.example` → `.env` and fill from the stack outputs to point local dev at deployed Gateway/Memory/AppConfig.
 
 ## Automated end-to-end
 
-`make e2e` (or `scripts/e2e.sh`) is a one-shot **real** deploy → assert-on-live → destroy that exits with the test result. It's how every phase of this sample was verified — no mocks. `make unit` runs the pure-function tests (no AWS); `make synth` builds + validates + runs the CDK app without creating resources.
+`make e2e` (or `scripts/e2e.sh`) is a one-shot **real** deploy → assert-on-live → destroy that exits with the test result. It's how every phase of this sample was verified — no mocks. `make unit` runs the pure-function tests (no AWS); `make synth` runs `agentcore build` (schema check and CDK synth) and the offline CDK wiring test `tests/test_cdk_wiring.cjs`, without creating resources or calling AWS.
 
 ## What gets created
 
