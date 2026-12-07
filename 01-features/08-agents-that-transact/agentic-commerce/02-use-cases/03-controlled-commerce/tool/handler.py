@@ -124,8 +124,14 @@ def payments_client():
 
 
 def dynamodb_client():
+    """One attempt per call. The spend counter's ADD isn't idempotent, so a botocore retry after a lost response
+    could count or release an amount twice. A failed call fails closed instead: a reserve refuses the checkout
+    with limit_check_unavailable, a failed release leaves the amount counted, and a cart write gives cart_busy or
+    cart_unavailable."""
     if "dynamodb" not in _clients:
-        client = boto3.Session().client("dynamodb", config=Config(read_timeout=5, connect_timeout=3))
+        client = boto3.Session().client(
+            "dynamodb", config=Config(retries={"total_max_attempts": 1}, read_timeout=5, connect_timeout=3)
+        )
         _clients["dynamodb"] = awslog.install(client)
     return _clients["dynamodb"]
 
@@ -792,8 +798,7 @@ def checkout(event: dict, base: dict, remaining_ms=None) -> dict:
         try:
             _start_checkout(buyer_id, session_id, cart, client_token, total, reserved, day, lines)
         except CartError as e:
-            # A timeout or server error on the lock write doesn't prove it didn't apply (and a botocore retry of
-            # an applied write fails its condition). Re-read the cart: if it is locked with this token, keep the
+            # A timeout or server error on the lock write doesn't prove it didn't apply. Re-read the cart: if it is locked with this token, keep the
             # reservation, because the next checkout replays this token without reserving again. Release only
             # when the lock definitely isn't there; if the cart can't be read, keep it (fail closed).
             try:

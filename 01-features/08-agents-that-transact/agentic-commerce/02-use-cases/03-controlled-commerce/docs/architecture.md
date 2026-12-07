@@ -271,7 +271,7 @@ would have created. A resource without the matching tag stops setup with "change
 | The cart is held by the server, with quantities only | Checkout reprices from the catalog |
 | The per-buyer daily limit lives in the backend | Policy cannot tell buyers apart with one IAM role |
 | Buyer and session IDs come from agent code | The model cannot set who pays or whose cart it is |
-| The payment manager and connector come from config | The sample stays provider-neutral. For Stripe, the optional `scripts/stripe_resources.sh` creates them with Boto3 |
+| The payment manager and connector come from config | The sample stays provider-neutral: the connector decides which of the PSPs and wallets is used, and no code names one |
 | IAM (SigV4) inbound auth | Per-buyer rules in Cedar would need OAuth claims; the backend covers them here |
 | The CLI project is generated into `build/`, not tracked | Its files hold account-specific IDs |
 

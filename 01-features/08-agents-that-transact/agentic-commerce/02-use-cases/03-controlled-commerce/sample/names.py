@@ -3,9 +3,8 @@
 Name patterns for Policy, Gateway and Runtime come from the AgentCore service models
 (`bedrock-agentcore-control` 2023-06-05). The others are the documented IAM, Lambda,
 DynamoDB and CloudWatch Logs name rules. `validate()` checks them all, so a bad `project`
-fails before any AWS call. The main path creates no payment resource: the payment manager and
-connector come from config. The payment-resource patterns stay here for the optional Stripe
-helper (scripts/stripe_resources.py), whose names object has the same `kinds()` method.
+fails before any AWS call. The sample creates no payment resource: the payment manager and
+connector come from config.
 """
 
 import re
@@ -32,9 +31,6 @@ POLICY_STEMS = (
 )
 
 PATTERNS = {
-    "payment_manager": r"^[a-zA-Z][a-zA-Z0-9]{0,47}$",
-    "payment_connector": r"^[a-zA-Z][a-zA-Z0-9_]{0,47}$",
-    "credential_provider": r"^[a-zA-Z0-9\-_]{1,128}$",
     "policy_engine": r"^[A-Za-z][A-Za-z0-9_]{0,47}$",
     "policy": r"^[A-Za-z][A-Za-z0-9_]{0,47}$",
     "gateway": r"^([0-9a-zA-Z][-]?){1,48}$",
@@ -43,14 +39,10 @@ PATTERNS = {
     "lambda_function": r"^[a-zA-Z0-9_-]{1,64}$",
     "log_group": r"^[.\-_/#A-Za-z0-9]{1,512}$",
     "dynamodb_table": r"^[a-zA-Z0-9_.-]{3,255}$",
-    "secret": r"^[A-Za-z0-9/_+=.@-]{1,512}$",
 }
 
 # Model shape for each pattern above that comes from the control-plane model.
 MODEL_SHAPES = {
-    "payment_manager": ("CreatePaymentManager", "name"),
-    "payment_connector": ("CreatePaymentConnector", "name"),
-    "credential_provider": ("CreatePaymentCredentialProvider", "name"),
     "policy_engine": ("CreatePolicyEngine", "name"),
     "policy": ("CreatePolicy", "name"),
     "gateway": ("CreateGateway", "name"),
@@ -59,12 +51,9 @@ MODEL_SHAPES = {
 
 PROJECT_PATTERN = r"^[a-z][a-z0-9]{2,15}$"
 
-# The service gives a connector the ID <name>-<10 lowercase chars>. CreatePaymentIntent checks that ID
-# against the data-plane pattern (`bedrock-agentcore` 2024-02-28 PaymentConnectorId): lowercase letters,
-# digits, "_" and single hyphens. The control-plane name pattern also allows uppercase, so the connector
-# name must fit the data-plane pattern too.
+# The connector ID in config is checked against the data-plane pattern CreatePaymentIntent uses
+# (`bedrock-agentcore` 2024-02-28 PaymentConnectorId): lowercase letters, digits, "_" and single hyphens.
 DATA_PLANE_CONNECTOR_ID = r"^([0-9a-z_][-]?){1,100}-[0-9a-z]{10}$"
-CONNECTOR_ID_SUFFIX = "-" + "0" * 10
 
 
 @dataclass(frozen=True)
@@ -147,13 +136,8 @@ def validate(names):
     for kind, name in names.kinds():
         if not re.fullmatch(PATTERNS[kind], name):
             raise Fatal(2, f"name {name!r} does not match the {kind} pattern {PATTERNS[kind]}")
-        if kind in ("payment_manager", "payment_connector", "policy_engine", "policy") and len(name) > 48:
+        if kind in ("policy_engine", "policy") and len(name) > 48:
             raise Fatal(2, f"name {name!r} is longer than 48 characters")
-        if kind == "payment_connector" and not re.fullmatch(DATA_PLANE_CONNECTOR_ID, name + CONNECTOR_ID_SUFFIX):
-            raise Fatal(
-                2,
-                f"name {name!r} would give a connector ID that CreatePaymentIntent rejects ({DATA_PLANE_CONNECTOR_ID})",
-            )
     return names
 
 

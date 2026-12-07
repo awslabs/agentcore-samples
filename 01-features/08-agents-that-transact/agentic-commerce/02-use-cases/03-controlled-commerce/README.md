@@ -93,12 +93,11 @@ flowchart LR
 - AWS credentials that can create IAM roles, Lambda functions, DynamoDB tables, and AgentCore
   Runtime, Gateway and Policy resources, and can run CDK deploys. See the
   [full permission list](docs/architecture.md#permissions-to-run-the-sample).
-- A payment manager and a test-mode payment connector, both READY. For Stripe,
-  `./scripts/stripe_resources.sh create` creates both with Boto3 and fills `config.yaml`
-  ([docs/stripe-test-connector.md](docs/stripe-test-connector.md)). For other PSPs and wallets, create them with
-  the console, the AWS CLI or an AWS SDK as the developer guide's
-  [connector setup](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/payments-agentic-commerce-setup.html)
-  shows, or with the [getting-started guides](../../01-getting-started/).
+- A payment manager and a test-mode payment connector, both READY, for any of the supported PSPs and wallets.
+  The [usage guides for a single provider](../../01-getting-started/02-single-psp-usage-guides/) create them
+  with a Boto3 script per provider. You can also use the console, the AWS CLI or an AWS SDK, as the developer
+  guide's [connector setup](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/payments-agentic-commerce-setup.html)
+  shows.
 - Amazon Bedrock model access for the model you set in `agent.model_id`.
 - Python 3.12 and Node.js 20.12 or later. Setup installs the pinned Python packages, including Boto3 1.44.15,
   which has the AgentCore Payments APIs, and the AgentCore CLI.
@@ -190,8 +189,8 @@ in the developer guide covers it. When you add it, for example with the
   `@aws/buyer-approval-sdk-agentcore-payments` version 0.3.0, which the starter template uses.
 - **Time limits.** The buyer has 5 minutes to open the approval link and 15 minutes to decide. Both end
   in `BUYER_APPROVAL_EXPIRED`. After the buyer approves, call `InitiatePaymentIntent` and
-  `AuthorizePaymentIntent` within 15 minutes. Stripe is the exception for `AuthorizePaymentIntent`: if
-  the buyer already confirmed the payment, it still records the result after the 15 minutes.
+  `AuthorizePaymentIntent` within 15 minutes. Check the developer guide for provider-specific exceptions to
+  these limits.
 - **Rejection.** If the buyer rejects, start a new checkout: a new cart and a new payment intent. Don't
   create another approval link for the rejected intent. Here, `checkout` on a checked-out cart returns
   `cart_checked_out`, and the next `add_to_cart` starts a new cart.

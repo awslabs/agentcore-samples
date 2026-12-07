@@ -44,9 +44,3 @@ testing:
 cli:
   telemetry: false                # false sets AGENTCORE_TELEMETRY_DISABLED=1 for every CLI call
 
-# Optional, Stripe only: read only by ./scripts/stripe_resources.sh, which creates a Stripe test-mode
-# payment manager and connector with Boto3 and fills payments.payment_manager_arn and payments.payment_connector_id
-# above. setup.sh, run.sh and cleanup.sh ignore this block.
-bootstrap:
-  stripe_key_env: STRIPE_RESTRICTED_KEY   # env var holding the restricted test-mode key (first create only; else a hidden prompt)
-  secret_recovery_days: 7                 # Secrets Manager recovery window used by ./scripts/stripe_resources.sh delete (7-30)

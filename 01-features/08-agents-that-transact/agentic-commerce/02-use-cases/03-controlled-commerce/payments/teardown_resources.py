@@ -7,8 +7,7 @@ failed, the Lambda and the gateway and agent roles are still deleted, and a reru
 retries the CLI removal. NotFound means "already gone". Any other error is reported and the rest
 continue; the caller exits 1 and keeps state/.
 
-The payment manager and connector come from config and are never deleted here. The optional bootstrap
-helper in scripts/ subclasses `Teardown` for the payment resources it created.
+The payment manager and connector come from config and are never deleted here.
 
     python -m payments.teardown_resources --yes
 """

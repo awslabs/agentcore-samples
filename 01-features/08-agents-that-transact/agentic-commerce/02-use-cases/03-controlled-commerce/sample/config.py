@@ -1,10 +1,9 @@
 """Load and validate config.yaml.
 
 Every rule fails with exit code 2 and one message that names the key. The file holds no secret.
-The payment manager and payment connector already exist (create them with the getting-started guides,
-or with the optional helper in scripts/): config names them with
-`payments.payment_manager_arn` and `payments.payment_connector_id`, and the connector decides the payment
-provider. Messages never echo the ARN. The optional `bootstrap:` block is read only by that helper and ignored here.
+The payment manager and payment connector already exist (create them with the getting-started guides, the
+console, the AWS CLI or an AWS SDK): config names them with `payments.payment_manager_arn` and
+`payments.payment_connector_id`, and the connector decides the payment provider. Messages never echo the ARN.
 """
 
 import json

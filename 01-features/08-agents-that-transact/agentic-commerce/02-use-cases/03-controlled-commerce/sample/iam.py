@@ -1,5 +1,4 @@
-"""Trust and permission documents for the sample's three IAM roles, plus the payment manager role that
-only the optional Stripe helper (scripts/stripe_resources.py) creates.
+"""Trust and permission documents for the sample's three IAM roles.
 
 Each function returns (trust, permissions, sources). `sources` maps every statement Sid to a short note:
 the AWS documentation page it follows, or how the sample scopes it. Resource scopes end with the
@@ -122,49 +121,6 @@ def tool_role(names: Names, ctx: IamContext, manager_arn: str):
         "BuyerSpend": "Amazon DynamoDB docs, conditional UpdateItem; attached with the limit on or off",
         "CartStore": "Amazon DynamoDB docs, API actions for item reads and conditional writes (GetItem, PutItem, "
         "UpdateItem) on the one cart table",
-    }
-    return trust, permissions, sources
-
-
-def payments_role(names, ctx: IamContext, provider_arn: str, secret_arn: str):
-    """`<project>-payments`: the payment manager's service role (AWS docs payments-iam-roles.html).
-
-    Used only by the optional Stripe helper, which creates its own manager. `names` has `payment_manager`;
-    `secret_arn` is the helper's own Secrets Manager secret (source EXTERNAL)."""
-    scope = "payment-manager/*" if ctx.fallback_scopes else f"payment-manager/{names.payment_manager}-*"
-    trust = _doc(_service_trust("TrustPaymentManager", ctx, AGENTCORE_PRINCIPAL, _ac(ctx, scope)))
-    wid = _wid(ctx)
-    identities = f"{wid}/workload-identity/{names.payment_manager}-*"
-    permissions = _doc(
-        _stmt(
-            "WorkloadIdentityManagement",
-            [f"{AGENTCORE}:CreateWorkloadIdentity", f"{AGENTCORE}:DeleteWorkloadIdentity"],
-            [wid, identities],
-        ),
-        _stmt("WorkloadIdentityAccess", [f"{AGENTCORE}:GetWorkloadAccessToken"], [wid, identities]),
-        _stmt(
-            "PaymentTokenBaseAccess",
-            [f"{AGENTCORE}:GetResourcePaymentToken"],
-            [_ac(ctx, "token-vault/default"), wid, identities],
-        ),
-        _stmt("PaymentTokenAccess", [f"{AGENTCORE}:GetResourcePaymentToken"], [provider_arn]),
-        _stmt(
-            "SecretsManagerAccess",
-            ["secretsmanager:GetSecretValue"],
-            [secret_arn],
-            {"StringEquals": {"aws:ResourceAccount": ctx.account}},
-        ),
-        _stmt("WorkloadIdentityTagging", [f"{AGENTCORE}:TagResource"], [identities]),
-    )
-    sources = {
-        "TrustPaymentManager": "AWS docs payments-iam-roles.html",
-        "WorkloadIdentityManagement": "AWS docs payments-iam-roles.html, narrowed to the manager's identities "
-        "<manager name>-*",
-        "WorkloadIdentityAccess": "AWS docs payments-iam-roles.html",
-        "PaymentTokenBaseAccess": "AWS docs payments-iam-roles.html",
-        "PaymentTokenAccess": "AWS docs payments-iam-roles.html",
-        "SecretsManagerAccess": "AWS docs payments-iam-roles.html; scoped to the one secret the manager reads",
-        "WorkloadIdentityTagging": "Lets the helper tag the manager's workload identities; scoped to <manager name>-*",
     }
     return trust, permissions, sources
 

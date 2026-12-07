@@ -6,8 +6,7 @@ target, policy engine) -> 3 the Runtime's log groups, by recorded runtime ID -> 
 with the per-type ownership rule (payments/teardown_resources.py) -> 5 restore the CLI
 transactionSearch setting -> 6 report what is left on purpose -> 7 remove build/, state/resources.json
 and state/last-run.json only if every delete succeeded, then state/ if it is empty. The payment manager
-and connector come from config and are never deleted; state/bootstrap.json (the optional bootstrap
-helper's record) is never touched. The AWS call logs in logs/ are kept.
+and connector come from config and are never deleted. The AWS call logs in logs/ are kept.
 
     python -m sample.cleanup --plan    # print what would be deleted
     python -m sample.cleanup --yes     # delete it

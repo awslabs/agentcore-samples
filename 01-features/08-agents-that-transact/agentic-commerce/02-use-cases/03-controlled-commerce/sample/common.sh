@@ -29,7 +29,8 @@ cc_find_python() {
 
 # The sample's .venv with the pinned requirements, and the pinned AgentCore CLI. Each install writes a copy of
 # its pin file (the sentinel) only after it succeeds, so a failed install, or a changed requirements.txt or
-# package-lock.json, installs again on the next run.
+# package.json, installs again on the next run. package.json pins the AgentCore CLI version; no lockfile is
+# written or committed.
 cc_prepare() {
   local py
   if ! cmp -s requirements.txt .venv/.cc-requirements.txt; then
@@ -41,15 +42,15 @@ cc_prepare() {
     fi
     cp requirements.txt .venv/.cc-requirements.txt
   fi
-  if ! cmp -s package-lock.json node_modules/.cc-package-lock.json; then
+  if ! cmp -s package.json node_modules/.cc-package.json; then
     if ! command -v npm >/dev/null 2>&1; then
       echo "npm not found: install Node.js 20.12 or later" >&2
       exit 2
     fi
-    if ! npm ci --ignore-scripts --no-audit --no-fund; then
-      echo "npm ci failed: fix the cause and rerun (the next run installs again)" >&2
+    if ! npm install --no-package-lock --ignore-scripts --no-audit --no-fund; then
+      echo "npm install failed: fix the cause and rerun (the next run installs again)" >&2
       exit 1
     fi
-    cp package-lock.json node_modules/.cc-package-lock.json
+    cp package.json node_modules/.cc-package.json
   fi
 }

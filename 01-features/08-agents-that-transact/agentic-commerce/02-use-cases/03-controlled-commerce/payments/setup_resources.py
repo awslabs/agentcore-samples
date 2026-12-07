@@ -6,8 +6,7 @@ per-buyer table (only when `limits.per_buyer_daily_usd` is set), cart table, Lam
 
 The payment manager and payment connector are not created here: config names an existing READY
 pair (`payments.payment_manager_arn`, `payments.payment_connector_id`), and the connector decides the
-payment provider. Preflight checks both with read-only Get calls. The optional helper in scripts/
-creates a test pair for readers who have none; it reuses the helpers here.
+payment provider. Preflight checks both with read-only Get calls.
 
 A rerun reuses everything recorded and makes no IAM call for a hot-key change:
 turning the per-buyer limit on creates the table and updates the Lambda configuration only.
@@ -376,7 +375,12 @@ def _pins(requirements: Path) -> dict:
 
 def _distribution_files(name: str):
     dist = importlib.metadata.distribution(name)
-    for rel in dist.files or []:
+    if dist.files is None:
+        # No RECORD file: the zip would silently miss this package and the Lambda would fail at runtime.
+        raise Fatal(
+            2, f"{name} has no installed-file list (RECORD), so it can't be bundled; delete .venv and rerun ./setup.sh"
+        )
+    for rel in dist.files:
         parts = Path(str(rel)).parts
         if not parts or parts[0] == ".." or "__pycache__" in parts or str(rel).endswith(".pyc"):
             continue
