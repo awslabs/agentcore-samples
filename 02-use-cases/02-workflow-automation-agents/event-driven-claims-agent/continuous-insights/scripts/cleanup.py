@@ -1,7 +1,7 @@
 """Delete what setup_insights.py created for the claims agent.
 
 Removes: the online evaluation config and the evaluation execution role (with its inline policies).
-It does NOT touch the claims agent itself (use the agent's own ./scripts/destroy.sh), does NOT disable the
+It does NOT touch the claims agent itself (run ./destroy.sh --allow-cloud from the parent claims agent directory), does NOT disable the
 account's Agent Insight Store (that deletes stored Insights for every application), and does NOT turn off
 CloudWatch Transaction Search. The last two are account-wide.
 

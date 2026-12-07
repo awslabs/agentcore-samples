@@ -66,7 +66,7 @@ Claims arrive as files in S3. An EventBridge rule starts a trigger Lambda, which
 
 **Observe (steps 1 to 4).**
 
-1. Deploy the claims agent from its own folder with `./deploy.sh us-east-1`.
+1. Deploy the claims agent from its own folder using the [parent deployment guide](../../docs/deployment.md).
 2. `scripts/register_agent.py` records the runtime in a local state file.
 3. `scripts/setup_insights.py` enables the Agent Insight Store, creates the evaluation execution role, and creates the online evaluation config with `Builtin.FailureAnalysis`. It first checks that the runtime log group contains the expected `service.name`, and exits with the names it found if not.
 4. `scripts/drive.py --count 100 --concurrency 20` invokes the runtime with 100 claims. Each claim is one session. The runtime runs under OpenTelemetry instrumentation and emits spans to CloudWatch Logs. The span `service.name` is `<runtime name>.DEFAULT`, and Continuous Insights uses it as the **application name**. When a session has been idle for the configured timeout, the online evaluation reads its spans, assuming the evaluation execution role, and runs `Builtin.FailureAnalysis` on it. Continuous Insights matches each failure to an existing group or holds it as unmatched evidence. When enough failed sessions have accumulated (about 20), it creates Agent Insights in the Store, scoped to the application name. `scripts/status.py` shows the progress.
@@ -89,7 +89,7 @@ Claims arrive as files in S3. An EventBridge rule starts a trigger Lambda, which
 9. `UpdateAgentInsight` archives an Insight you are done with and restores it later.
 10. `scripts/cleanup.py` removes what this sample created. The claims agent is removed with its own teardown script.
 
-[`patches/claims-agent-insight-fixes.patch`](../patches/claims-agent-insight-fixes.patch) is a reference change set for the claims agent from one run: system prompt changes, tool-description changes, code changes, and unit tests. The README's [Sample results](../README.md#sample-results) describe the run it comes from. Apply it to a copy of the claims agent to compare with what your coding assistant produces. The sample does not apply it for you.
+[`patches/claims-agent-insight-fixes.patch`](../patches/claims-agent-insight-fixes.patch) is a reference change set for the claims agent from one run: system prompt changes, tool-description changes, code changes, and unit tests. The README's [Sample results](../README.md#sample-results) describe the run it comes from. Read it as historical evidence only; it does not apply to the migrated CLI v1 agent. The sample does not apply it for you.
 
 ### What an Insight gives you
 

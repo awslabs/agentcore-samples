@@ -154,3 +154,4 @@
 - Joshua M. Smith (joshuamarksmith)
 - Max Tybar (maxtybar)
 - Soroush Sotoudeh (soroushsotoudeh)
+- Victor Gallo (victorgalloo)
