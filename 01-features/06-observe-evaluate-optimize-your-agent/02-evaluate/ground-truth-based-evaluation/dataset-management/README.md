@@ -110,7 +110,7 @@ CreateDataset ──► DRAFT (mutable, always present)
 
 - Python 3.10+
 - AWS CLI configured with credentials (`aws configure` or environment variables)
-- Permissions for: `bedrock-agentcore:*`, `bedrock-agentcore-control:*`
+- IAM permissions for the dataset operations the script calls: `bedrock-agentcore:CreateDataset`, `GetDataset`, `ListDatasets`, `UpdateDataset`, `AddDatasetExamples`, `ListDatasetExamples`, `UpdateDatasetExamples`, `DeleteDatasetExamples`, `CreateDatasetVersion`, `ListDatasetVersions`, and `DeleteDataset`. Part C also needs `bedrock-agentcore:InvokeAgentRuntime` and `bedrock-agentcore:Evaluate`, `logs:StartQuery` on `aws/spans` and the agent's runtime log group, and `logs:GetQueryResults`
 - For Part C (evaluation integration): the HR Assistant agent must be deployed (`../utils/deploy.py`)
 
 ---
@@ -192,7 +192,7 @@ For files larger than 5 MB, upload to S3 first and use the `s3` source:
 ds = client.create_dataset_and_wait(
     datasetName="large_eval_dataset",
     schemaType="AGENTCORE_EVALUATION_PREDEFINED_V1",
-    source={"s3": {"s3Uri": "s3://my-bucket/my-dataset.jsonl"}},
+    source={"s3": {"s3Uri": "s3://amzn-s3-demo-bucket/my-dataset.jsonl"}},
 )
 ```
 

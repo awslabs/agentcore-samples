@@ -237,7 +237,10 @@ evaluator_id = result["evaluatorId"]
 
 - Python 3.10+
 - AWS CLI configured with credentials (`aws configure` or environment variables)
-- Permissions for: `bedrock-agentcore:*`, `bedrock-agentcore-control:*`, `logs:*`, `iam:CreateRole`, `iam:PutRolePolicy`, `s3:PutObject`, `bedrock:InvokeModel`
+- IAM permissions for the operations the scripts call (replace `<region>` and `<account-id>`):
+  - To deploy the agent (`../utils/deploy.py`): `bedrock-agentcore:CreateAgentRuntime` and `bedrock-agentcore:GetAgentRuntime`; `iam:CreateRole`, `iam:GetRole`, `iam:PutRolePolicy`, and `iam:PassRole` (with `iam:PassedToService` set to `bedrock-agentcore.amazonaws.com`) on `arn:aws:iam::<account-id>:role/hr_assistant_*`; and `s3:CreateBucket` and `s3:PutObject` on `arn:aws:s3:::bedrock-agentcore-code-<account-id>-<region>` and its objects
+  - To run `evaluate.py`: `bedrock-agentcore:InvokeAgentRuntime`, `CreateEvaluator`, `Evaluate`, `StartBatchEvaluation`, `GetBatchEvaluation`, `CreateDataset`, `GetDataset`, `ListDatasetExamples`, `CreateDatasetVersion`, `ListDatasetVersions`, and `DeleteDataset`; `logs:StartQuery` on `aws/spans` and the agent's runtime log group, and `logs:DescribeLogGroups` and `logs:GetQueryResults`; `logs:CreateLogGroup`, `logs:CreateLogStream`, `logs:PutLogEvents`, and `logs:PutRetentionPolicy` on `/aws/bedrock-agentcore/evaluations/*`, where batch results are written; and `bedrock:InvokeModel` on the inference profile and foundation models of the judge model the custom evaluators use (`us.amazon.nova-lite-v1:0`)
+  - See [AgentCore Evaluations prerequisites](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/evaluations-prerequisites.html) for an example policy
 
 ---
 

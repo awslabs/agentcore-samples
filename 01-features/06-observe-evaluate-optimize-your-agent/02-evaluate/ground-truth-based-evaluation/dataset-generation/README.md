@@ -110,10 +110,94 @@ Each finding is replaced with `*` characters of the same length. If detection fa
 
   This writes `../../utils/agent_config.json`, which `generate_datasets.py` reads automatically.
 - [CloudWatch Transaction Search](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Enable-TransactionSearch.html) enabled in the account and region, so spans are written to `aws/spans`
-- IAM permissions for:
-  - `bedrock-agentcore:*` for the datasets, generations, batch evaluation, and online evaluation config (the control plane and data plane share the `bedrock-agentcore` prefix)
-  - `logs:StartQuery` and `logs:GetQueryResults` on every log group a generation reads: `aws/spans`, the runtime log group, and `/aws/bedrock-agentcore/evaluations/*` for the evaluation sources. Also `logs:FilterLogEvents`, which the script uses to wait for spans and online scores
-  - For Part D: `iam:CreateRole`, `iam:PutRolePolicy`, `iam:PassRole`, `iam:DeleteRolePolicy`, and `iam:DeleteRole`
+- IAM permissions for the operations the script calls:
+  - The AgentCore operations for datasets, generations, the batch evaluation, the online evaluation config, and invoking the agent
+  - `logs:StartQuery`, `logs:FilterLogEvents`, and `logs:GetLogEvents` on the log groups the script reads: `aws/spans`, the runtime log group, and `/aws/bedrock-agentcore/evaluations/*` for the evaluation results. Also `logs:DescribeLogGroups`, which the batch evaluation uses to check the log groups, and `logs:GetQueryResults`. Neither supports resource-level permissions
+  - For the evaluations, which run with your credentials: `logs:CreateLogGroup`, `logs:CreateLogStream`, `logs:PutLogEvents`, and `logs:PutRetentionPolicy` on `/aws/bedrock-agentcore/evaluations/*`, where results are written ([batch evaluation prerequisites](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/batch-evaluations-prereqs.html)), and `logs:DescribeIndexPolicies` and `logs:PutIndexPolicy` on `aws/spans`
+  - For Part D: `iam:CreateRole`, `iam:PutRolePolicy`, `iam:DeleteRolePolicy`, and `iam:DeleteRole` on the role the script creates, and `iam:PassRole` for that role to `bedrock-agentcore.amazonaws.com` only
+
+  <details>
+  <summary>Example policy (replace REGION and ACCOUNT_ID)</summary>
+
+  ```json
+  {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Sid": "AgentCoreOperations",
+        "Effect": "Allow",
+        "Action": [
+          "bedrock-agentcore:InvokeAgentRuntime",
+          "bedrock-agentcore:CreateDataset",
+          "bedrock-agentcore:GetDataset",
+          "bedrock-agentcore:DeleteDataset",
+          "bedrock-agentcore:ListDatasetExamples",
+          "bedrock-agentcore:UpdateDatasetExamples",
+          "bedrock-agentcore:CreateDatasetVersion",
+          "bedrock-agentcore:StartDatasetGeneration",
+          "bedrock-agentcore:GetDatasetGeneration",
+          "bedrock-agentcore:StartBatchEvaluation",
+          "bedrock-agentcore:GetBatchEvaluation",
+          "bedrock-agentcore:DeleteBatchEvaluation",
+          "bedrock-agentcore:CreateOnlineEvaluationConfig",
+          "bedrock-agentcore:GetOnlineEvaluationConfig",
+          "bedrock-agentcore:UpdateOnlineEvaluationConfig",
+          "bedrock-agentcore:DeleteOnlineEvaluationConfig"
+        ],
+        "Resource": "*"
+      },
+      {
+        "Sid": "ReadAgentTracesAndResults",
+        "Effect": "Allow",
+        "Action": ["logs:StartQuery", "logs:FilterLogEvents", "logs:GetLogEvents"],
+        "Resource": [
+          "arn:aws:logs:REGION:ACCOUNT_ID:log-group:aws/spans:*",
+          "arn:aws:logs:REGION:ACCOUNT_ID:log-group:/aws/bedrock-agentcore/runtimes/*",
+          "arn:aws:logs:REGION:ACCOUNT_ID:log-group:/aws/bedrock-agentcore/evaluations/*"
+        ]
+      },
+      {
+        "Sid": "WriteEvaluationResults",
+        "Effect": "Allow",
+        "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents", "logs:PutRetentionPolicy"],
+        "Resource": [
+          "arn:aws:logs:REGION:ACCOUNT_ID:log-group:/aws/bedrock-agentcore/evaluations/*",
+          "arn:aws:logs:REGION:ACCOUNT_ID:log-group:/aws/bedrock-agentcore/evaluations/*:*"
+        ]
+      },
+      {
+        "Sid": "SpansIndexPolicy",
+        "Effect": "Allow",
+        "Action": ["logs:DescribeIndexPolicies", "logs:PutIndexPolicy"],
+        "Resource": [
+          "arn:aws:logs:REGION:ACCOUNT_ID:log-group:aws/spans",
+          "arn:aws:logs:REGION:ACCOUNT_ID:log-group:aws/spans:*"
+        ]
+      },
+      {
+        "Sid": "LogsActionsWithoutResourceScope",
+        "Effect": "Allow",
+        "Action": ["logs:DescribeLogGroups", "logs:GetQueryResults"],
+        "Resource": "*"
+      },
+      {
+        "Sid": "OnlineEvaluationRole",
+        "Effect": "Allow",
+        "Action": ["iam:CreateRole", "iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:DeleteRole"],
+        "Resource": "arn:aws:iam::ACCOUNT_ID:role/hr_dsgen_online_eval_role_*"
+      },
+      {
+        "Sid": "PassOnlineEvaluationRole",
+        "Effect": "Allow",
+        "Action": "iam:PassRole",
+        "Resource": "arn:aws:iam::ACCOUNT_ID:role/hr_dsgen_online_eval_role_*",
+        "Condition": {"StringEquals": {"iam:PassedToService": "bedrock-agentcore.amazonaws.com"}}
+      }
+    ]
+  }
+  ```
+
+  </details>
 
 > **Note:** There is no execution role for dataset generation. The service reads your traces with your own credentials, so without `logs:StartQuery` and `logs:GetQueryResults` on those log groups, `StartDatasetGeneration` is rejected with an access error. See [Prerequisites](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/dataset-generation-prereqs.html) for a least-privilege policy.
 
