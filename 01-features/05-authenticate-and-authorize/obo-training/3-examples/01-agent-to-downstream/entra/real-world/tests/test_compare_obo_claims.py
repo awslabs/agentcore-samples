@@ -4,7 +4,8 @@ The lines are built the way they reach the script: the agent logs through
 BedrockAgentCoreApp's logger, whose RequestContextFormatter writes each record
 as JSON, and `agentcore logs runtime` (CLI 1.3.0) prints
 `<ISO timestamp>  <message>` per CloudWatch event. The formatter adds the
-invocation's `requestId` to each record, which the parser pairs records by.
+invocation's `requestId` to each record, which the parser pairs records by;
+a claims record without one makes the script fail instead of pairing it.
 
 Run from real-world/. The tests build log lines with the runtime SDK's
 formatter, so install `bedrock-agentcore` (agent/requirements.txt) too:
@@ -17,8 +18,10 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
+import sys
 from pathlib import Path
 
+import pytest
 from bedrock_agentcore.runtime.app import RequestContextFormatter
 from bedrock_agentcore.runtime.context import BedrockAgentCoreContext
 
@@ -31,9 +34,10 @@ INBOUND = {"aud": "api://agent-app", "oid": "user-1", "appid": "frontend-app", "
 OUTBOUND = {"aud": "https://graph.microsoft.com", "oid": "user-1", "appid": "agent-app", "scp": "User.Read"}
 
 
-def _cli_line(message: str, timestamp: str = "2026-12-02T10:00:00.000Z", request_id: str = "req-a") -> str:
+def _cli_line(message: str, timestamp: str = "2026-12-02T10:00:00.000Z", request_id: str | None = "req-a") -> str:
     """One `agentcore logs runtime` output line for an `app.logger.info(message)` call
-    made while the runtime handles the invocation `request_id`."""
+    made while the runtime handles the invocation `request_id` (None: outside any
+    invocation, so the formatter writes no requestId)."""
     BedrockAgentCoreContext.set_request_context(request_id, "session-1")
     record = logging.LogRecord("bedrock_agentcore.app", logging.INFO, __file__, 1, message, None, None)
     return f"{timestamp}  {RequestContextFormatter().format(record)}"
@@ -141,14 +145,73 @@ def test_unmatched_records_are_skipped():
     assert compare._extract_claims_pair(text) == (INBOUND, OUTBOUND)
 
 
-def test_plain_lines_without_request_id_pair_in_order():
+def _run_main(monkeypatch, capsys, log_text: str) -> tuple[int | str | None, str, str]:
+    """Run the script's main() on `log_text` instead of `agentcore logs` output."""
+    monkeypatch.setattr(compare, "_fetch_logs", lambda name, since: log_text)
+    monkeypatch.setattr(sys, "argv", ["compare_obo_claims.py", "--name", "testAgent"])
+    code = 0
+    try:
+        compare.main()
+    except SystemExit as exc:
+        code = exc.code
+    out, err = capsys.readouterr()
+    return code, out, err
+
+
+def test_untagged_overlapping_calls_fail_without_a_comparison(monkeypatch, capsys):
+    # Regression: A-in, B-in, A-out with no requestId used to pair B's inbound
+    # with A's outbound (both inbound records shared the `None` key).
+    b_in = dict(INBOUND, oid="user-2")
     text = "\n".join(
         [
-            "2026-12-02T10:00:00.000Z  CLAIMS_INBOUND: " + json.dumps(INBOUND),
-            "2026-12-02T10:00:01.000Z  CLAIMS_OUTBOUND: " + json.dumps(OUTBOUND),
+            _cli_line("Invoking agent for OBO use case 1", request_id=None),
+            _cli_line("CLAIMS_INBOUND: " + json.dumps(INBOUND), request_id=None),
+            _cli_line("CLAIMS_INBOUND: " + json.dumps(b_in), "2026-12-02T10:00:01.000Z", request_id=None),
+            _cli_line("CLAIMS_OUTBOUND: " + json.dumps(OUTBOUND), "2026-12-02T10:00:02.000Z", request_id=None),
+        ]
+    )
+    with pytest.raises(
+        compare.MissingRequestIdError,
+        match=r"CLAIMS_INBOUND record on log line 2 \(starting '2026-12-02T10:00:00.000Z'\)",
+    ):
+        compare._extract_claims_pair(text)
+
+    code, out, err = _run_main(monkeypatch, capsys, text)
+    assert code not in (0, None)
+    assert "CLAIMS_INBOUND record on log line 2" in err
+    assert "has no requestId" in err
+    assert "No comparison printed" in err
+    assert out == ""  # no table, no invariants
+    assert "OBO invariants" not in err
+
+
+def test_missing_or_empty_request_id_on_any_claims_record_fails():
+    tagged_in = _cli_line("CLAIMS_INBOUND: " + json.dumps(INBOUND), request_id="req-a")
+    # Plain line: the record was not written through the runtime's formatter.
+    plain_out = "2026-12-02T10:00:01.000Z  CLAIMS_OUTBOUND: " + json.dumps(OUTBOUND)
+    with pytest.raises(compare.MissingRequestIdError, match="CLAIMS_OUTBOUND record on log line 2"):
+        compare._extract_claims_pair(tagged_in + "\n" + plain_out)
+    # JSON record whose requestId is present but empty.
+    empty_id_out = "2026-12-02T10:00:01.000Z  " + json.dumps(
+        {"message": "CLAIMS_OUTBOUND: " + json.dumps(OUTBOUND), "requestId": ""}
+    )
+    with pytest.raises(compare.MissingRequestIdError, match="CLAIMS_OUTBOUND record on log line 2"):
+        compare._extract_claims_pair(tagged_in + "\n" + empty_id_out)
+
+
+def test_unrelated_untagged_lines_are_ignored(monkeypatch, capsys):
+    text = "\n".join(
+        [
+            "2026-12-02T09:59:59.000Z  Starting runtime",
+            _cli_line("Invoking agent for OBO use case 1", request_id=None),
+            _cli_line("CLAIMS_INBOUND: " + json.dumps(INBOUND), request_id="req-a"),
+            _cli_line("CLAIMS_OUTBOUND: " + json.dumps(OUTBOUND), request_id="req-a"),
         ]
     )
     assert compare._extract_claims_pair(text) == (INBOUND, OUTBOUND)
+    code, out, _ = _run_main(monkeypatch, capsys, text)
+    assert code in (0, None)
+    assert "OBO invariants" in out
 
 
 def test_no_pair_returns_none():

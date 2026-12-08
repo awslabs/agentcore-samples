@@ -263,29 +263,37 @@ A+B+C triangulate:
 
 4. Ask another question in the UI.
 
-5. Compare in Terminal 2. Requires `jq` (`brew install jq`). Each line `agentcore logs runtime` prints is `<timestamp>  <log record>`, and the agent's logger writes each record as JSON (`{"timestamp": ..., "message": "CLAIMS_INBOUND: {...}", "requestId": ..., ...}`), so the first line strips the timestamp and keeps the records. `requestId` is the same on every record of one invocation, so the next lines pair the two tokens of the same request:
+5. Compare in Terminal 2. Requires `jq` (`brew install jq`). Each line `agentcore logs runtime` prints is `<timestamp>  <log record>`, and the agent's logger writes each record as JSON (`{"timestamp": ..., "message": "CLAIMS_INBOUND: {...}", "requestId": ..., ...}`), so the first line strips the timestamp and keeps the records. `requestId` is the same on every record of one invocation, so the next lines pair the two tokens of the same request. A claims record without a `requestId` is flagged instead of paired, and no table is printed:
 
    ```bash
    logs=$(agentcore logs runtime --name oboUc1OktaAgent --since 2m | sed -E 's/^[^ ]+  //' \
      | jq -Rc 'fromjson? | select(type == "object" and (.message | type) == "string")')
-   # Latest outbound record, then the inbound record of the same invocation (same requestId),
+   # A claims record without a requestId can't be tied to its invocation: flag it, don't pair it.
+   untagged=$(echo "$logs" | jq -r 'select((.message | test("^CLAIMS_(INBOUND|OUTBOUND): "))
+     and ((.requestId | type) != "string" or .requestId == "")) | "\(.timestamp)  \(.message | split(":")[0])"')
+   [ -n "$untagged" ] && printf 'ERROR: claims records without a requestId:\n%s\n' "$untagged" >&2
+   # Latest tagged outbound record, then the inbound record of the same invocation (same requestId),
    # so two overlapping invocations are never mixed up.
-   out_rec=$(echo "$logs" | jq -c 'select(.message | startswith("CLAIMS_OUTBOUND: "))' | tail -1)
-   rid=$(echo "$out_rec" | jq -r '.requestId // ""')
+   out_rec=$(echo "$logs" | jq -c 'select((.requestId | type) == "string" and .requestId != ""
+     and (.message | startswith("CLAIMS_OUTBOUND: ")))' | tail -1)
+   rid=$(echo "$out_rec" | jq -r '.requestId')
    out=$(echo "$out_rec" | jq -r '.message | ltrimstr("CLAIMS_OUTBOUND: ")')
    inb=$(echo "$logs" | jq -r --arg rid "$rid" \
-     'select((.requestId // "") == $rid and (.message | startswith("CLAIMS_INBOUND: "))) | .message | ltrimstr("CLAIMS_INBOUND: ")' \
+     'select(.requestId == $rid and (.message | startswith("CLAIMS_INBOUND: "))) | .message | ltrimstr("CLAIMS_INBOUND: ")' \
      | tail -1)
-
-   {
-     printf "claim\tinbound (user → agent)\toutbound (agent → userinfo)\n"
-     printf "─────\t──────────────────────\t──────────────────────────\n"
-     for claim in iss aud sub cid scp uid iat exp; do
-       iv=$(echo "$inb" | jq -r --arg k "$claim" '.[$k] // "—"')
-       ov=$(echo "$out" | jq -r --arg k "$claim" '.[$k] // "—"')
-       printf "%s\t%s\t%s\n" "$claim" "$iv" "$ov"
-     done
-   } | column -t -s $'\t'
+   if [ -n "$untagged" ] || [ -z "$out" ] || [ -z "$inb" ]; then
+     echo "No verified CLAIMS_INBOUND/CLAIMS_OUTBOUND pair (same requestId) in the last 2m." >&2
+   else
+     {
+       printf "claim\tinbound (user → agent)\toutbound (agent → userinfo)\n"
+       printf "─────\t──────────────────────\t──────────────────────────\n"
+       for claim in iss aud sub cid scp uid iat exp; do
+         iv=$(echo "$inb" | jq -r --arg k "$claim" '.[$k] // "—"')
+         ov=$(echo "$out" | jq -r --arg k "$claim" '.[$k] // "—"')
+         printf "%s\t%s\t%s\n" "$claim" "$iv" "$ov"
+       done
+     } | column -t -s $'\t'
+   fi
    ```
 
    Things to notice:
