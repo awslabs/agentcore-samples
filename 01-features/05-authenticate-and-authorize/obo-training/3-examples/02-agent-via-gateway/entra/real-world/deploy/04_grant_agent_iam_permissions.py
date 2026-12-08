@@ -61,11 +61,13 @@ def _cli_lookup_failed(project_dir: Path, reason: str) -> None:
 
 
 def find_agent_role_via_cli(agent_runtime_name: str, project_dir: Path) -> str | None:
-    """Look up the execution role through the AgentCore CLI (v1).
+    """Look up the execution role ARN through the AgentCore CLI (v1).
 
     `agentcore status --json` (run inside the project) lists the deployed
     runtime's ARN; `agentcore runtime get --id <id> --json` returns its
-    `roleArn`.
+    `roleArn`. The full ARN is returned (not just the role name) so the
+    caller can check its account against the boto3 credentials before
+    writing to IAM.
 
     Returns None only when there is no CLI project folder, so the caller can
     fall back to CloudFormation. If the project exists but the lookup fails
@@ -112,7 +114,27 @@ def find_agent_role_via_cli(agent_runtime_name: str, project_dir: Path) -> str |
         _cli_lookup_failed(
             project_dir, f"`agentcore runtime get --id {runtime_id} --region {runtime_region}` returned no roleArn"
         )
-    return role_arn.rsplit("/", 1)[-1]
+    return role_arn
+
+
+def check_role_account(role_arn: str, account_id: str) -> None:
+    """Stop before any IAM write if the role is not in the boto3 caller's account.
+
+    The CLI resolves the runtime with its own credentials; boto3 may resolve a
+    different account (AWS_PROFILE, env keys). `put_role_policy` takes only a
+    role name, so a same-named role in the boto3 account would get the policy
+    while the runtime's real role gets nothing.
+    """
+    role_account = role_arn.split(":")[4] if role_arn.count(":") >= 5 else ""
+    if role_account != account_id:
+        print(
+            f"ERROR: the runtime's execution role {role_arn} is in account {role_account or '(unknown)'}, "
+            f"not the account of your current AWS credentials ({account_id}).\n"
+            f"       Use the credentials you deployed with (`agentcore deploy`), for example by setting\n"
+            f"       AWS_PROFILE to that profile, or check agentcore/aws-targets.json. No IAM changes were made.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
 
 def find_agent_role_via_cfn(agent_runtime_name: str, region: str) -> str | None:
@@ -165,8 +187,12 @@ def find_agent_role_via_iam_scan(iam, agent_runtime_name: str) -> list[str]:
     return [n for n in matched if not (n in seen or seen.add(n))]
 
 
-def find_agent_role(iam, agent_runtime_name: str, region: str, project_dir: Path) -> str:
+def find_agent_role(iam, agent_runtime_name: str, region: str, project_dir: Path) -> tuple[str, str | None]:
     """Locate the agent runtime's execution role.
+
+    Returns (role_name, role_arn). role_arn is set only when the role came from
+    the CLI, whose credentials can differ from boto3's; the other sources
+    already use the boto3 credentials.
 
     Resolution order:
       1. AGENT_EXECUTION_ROLE_NAME env var (explicit override — always wins).
@@ -176,15 +202,15 @@ def find_agent_role(iam, agent_runtime_name: str, region: str, project_dir: Path
     """
     override = os.environ.get("AGENT_EXECUTION_ROLE_NAME", "").strip()
     if override:
-        return override
+        return override, None
 
-    cli_role = find_agent_role_via_cli(agent_runtime_name, project_dir)
-    if cli_role:
-        return cli_role
+    cli_role_arn = find_agent_role_via_cli(agent_runtime_name, project_dir)
+    if cli_role_arn:
+        return cli_role_arn.rsplit("/", 1)[-1], cli_role_arn
 
     cfn_role = find_agent_role_via_cfn(agent_runtime_name, region)
     if cfn_role:
-        return cfn_role
+        return cfn_role, None
 
     candidates = find_agent_role_via_iam_scan(iam, agent_runtime_name)
     if len(candidates) == 1:
@@ -194,7 +220,7 @@ def find_agent_role(iam, agent_runtime_name: str, region: str, project_dir: Path
             f"         This scan can pick the wrong role. Verify it, or set AGENT_EXECUTION_ROLE_NAME.",
             file=sys.stderr,
         )
-        return candidates[0]
+        return candidates[0], None
 
     if not candidates:
         print(
@@ -301,7 +327,9 @@ def main() -> None:
     iam = boto3.client("iam")
 
     # find_agent_role() honors AGENT_EXECUTION_ROLE_NAME internally.
-    role_name = find_agent_role(iam, agent_runtime_name, region, real_world_root / agent_runtime_name)
+    role_name, role_arn = find_agent_role(iam, agent_runtime_name, region, real_world_root / agent_runtime_name)
+    if role_arn:
+        check_role_account(role_arn, account_id)
     print(f"• Agent execution role: {role_name}")
 
     policy = build_policy(account_id, region, workload_name)
