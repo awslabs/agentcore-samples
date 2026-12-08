@@ -2,7 +2,7 @@
 # AgentCorePaymentsPlugin 402 handler. Older releases parse the x402 402
 # response (and CreatePaymentSession) differently. Bump deliberately and re-test.
 bedrock-agentcore[strands-agents]==1.18.0
-strands-agents==1.47.0
+strands-agents==1.48.0
 requests==2.34.2
 python-dotenv==1.2.2
 fastapi==0.139.0
