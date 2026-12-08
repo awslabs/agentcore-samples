@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import requests
+
 from config import LIVE_CATALOG_CACHE_PATH, get_config
 
 # --- Safety limits ---------------------------------------------------------

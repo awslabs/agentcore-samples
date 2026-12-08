@@ -81,7 +81,7 @@ def invoke_payload(
         return {
             "output": {
                 "message": message,
-                "timestamp": datetime.now(timezone.utc).isoformat(),  # noqa: UP017
+                "timestamp": datetime.now(timezone.utc).isoformat(),
                 "model": "pay-for-x402-secure-data",
             }
         }

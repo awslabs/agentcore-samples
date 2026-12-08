@@ -76,7 +76,7 @@ if _MISSING:
 
 # ── Local imports (utils.py lives one directory up) ───────────────────────────
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from utils import load_tutorial_env, print_summary
+from utils import load_tutorial_env, print_summary  # noqa: E402
 
 ENV_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
 load_dotenv(ENV_FILE, override=True)
@@ -212,7 +212,7 @@ def main() -> None:
         # Use yesterday's date so cached research always looks recent —
         # otherwise the agent decides the memory hit is too stale and
         # pays for fresh data anyway.
-        yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")  # noqa: UP017
+        yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
 
         hydration_records = [
             {

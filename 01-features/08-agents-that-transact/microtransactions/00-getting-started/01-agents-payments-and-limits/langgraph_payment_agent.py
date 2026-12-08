@@ -81,7 +81,7 @@ print(f"Network: {NETWORK}")
 # yourself, set `auto_session=True` and the middleware lazily creates a session on the first
 # 402, capped at `auto_session_budget`. This is the minimal setup — no session ID to manage.
 # (To manage the session yourself, drop auto_session and pass payment_session_id instead.)
-from bedrock_agentcore.payments.integrations.langgraph import (
+from bedrock_agentcore.payments.integrations.langgraph import (  # noqa: E402
     AgentCorePaymentsConfig,
     AgentCorePaymentsMiddleware,
 )
@@ -122,11 +122,9 @@ for chunk, metadata in agent.stream(
         "messages": [
             (
                 "user",
-                (
-                    "Access this paid market-news API and tell me what data you get back: "
-                    "https://x402-test.genesisblock.ai/api/market-news "
-                    "Report the data and how much it cost."
-                ),
+                "Access this paid market-news API and tell me what data you get back: "
+                "https://x402-test.genesisblock.ai/api/market-news "
+                "Report the data and how much it cost.",
             )
         ]
     },

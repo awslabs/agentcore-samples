@@ -32,13 +32,13 @@ from aws_cdk import (
     Duration,
     RemovalPolicy,
     Stack,
-    aws_lambda,
+    aws_bedrockagentcore as bedrockagentcore,
+    aws_codebuild as codebuild,
+    aws_ecr as ecr,
+    aws_iam as iam,
+    aws_lambda as aws_lambda,
+    aws_s3_assets as s3_assets,
 )
-from aws_cdk import aws_bedrockagentcore as bedrockagentcore
-from aws_cdk import aws_codebuild as codebuild
-from aws_cdk import aws_ecr as ecr
-from aws_cdk import aws_iam as iam
-from aws_cdk import aws_s3_assets as s3_assets
 from constructs import Construct
 
 # The container source lives in a sibling folder to cdk/ — resolve the
@@ -105,11 +105,9 @@ class AgentCorePaymentsBuyerAgentStack(Stack):
                         "pre_build": {
                             "commands": [
                                 "echo Logging in to ECR...",
-                                (
-                                    "aws ecr get-login-password --region $AWS_DEFAULT_REGION | "
-                                    "docker login --username AWS --password-stdin "
-                                    "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com"
-                                ),
+                                "aws ecr get-login-password --region $AWS_DEFAULT_REGION | "
+                                "docker login --username AWS --password-stdin "
+                                "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com",
                             ],
                         },
                         "build": {
@@ -385,11 +383,9 @@ def _respond(event, context, status, data):
                 sid="CreateServiceLinkedRoleForAppSignals",
                 actions=["iam:CreateServiceLinkedRole"],
                 resources=[
-                    (
-                        "arn:*:iam::*:role/aws-service-role/"
-                        "application-signals.cloudwatch.amazonaws.com/"
-                        "AWSServiceRoleForCloudWatchApplicationSignals"
-                    ),
+                    "arn:*:iam::*:role/aws-service-role/"
+                    "application-signals.cloudwatch.amazonaws.com/"
+                    "AWSServiceRoleForCloudWatchApplicationSignals",
                 ],
             )
         )

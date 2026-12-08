@@ -27,6 +27,7 @@ import boto3
 import botocore.exceptions
 from dotenv import load_dotenv
 
+
 # ── Fixed IAM Role Names ────────────────────────────────────────
 CONTROL_PLANE_ROLE = "AgentCorePaymentsControlPlaneRole"
 MANAGEMENT_ROLE = "AgentCorePaymentsManagementRole"
@@ -192,7 +193,7 @@ def setup_payment_roles(region=None):
         role_name = caller_arn.split(":")[-1].split("/")[1]
         try:
             caller_role_arn = iam.get_role(RoleName=role_name)["Role"]["Arn"]
-        except Exception:  # noqa: BLE001
+        except Exception:
             caller_role_arn = f"arn:aws:iam::{account_id}:role/{role_name}"
 
     # Build trust policies
@@ -694,7 +695,7 @@ def enable_observability(resource_arn, resource_id, account_id, region="us-west-
         print(f"  Allowed vended log delivery for {resource_arn}")
     except agentcore_client.exceptions.ConflictException:
         print(f"  Vended log delivery already allowed for {resource_arn}")
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         # Non-fatal — some accounts may already have this enabled or the API may not
         # be available in all regions yet.
         print(f"  Note: AllowVendedLogDeliveryForResource returned: {e}")
@@ -982,7 +983,6 @@ def verify_privy_signer_on_wallet(app_id, app_secret, wallet_address_or_id, quor
         RuntimeError: if Privy returns an unexpected error.
     """
     import re
-
     import requests
 
     auth = (app_id, app_secret)

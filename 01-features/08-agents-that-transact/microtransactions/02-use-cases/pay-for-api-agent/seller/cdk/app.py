@@ -4,6 +4,7 @@
 import os
 
 import aws_cdk as cdk
+
 from seller_stack import AgentCorePaymentsFunFactsSellerStack
 
 app = cdk.App()

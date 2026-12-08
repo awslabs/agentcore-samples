@@ -76,7 +76,7 @@ print_summary(
 )
 
 # ── Step 2: Create Payment Session ────────────────────────────────────────────
-from bedrock_agentcore.payments import PaymentManager
+from bedrock_agentcore.payments import PaymentManager  # noqa: E402
 
 manager = PaymentManager(payment_manager_arn=PAYMENT_MANAGER_ARN, region_name=REGION)
 
@@ -97,9 +97,10 @@ SESSION_ID = session["paymentSessionId"]
 print(f"Created payment session {SESSION_ID} (budget ${SESSION_BUDGET_USD}, {SESSION_EXPIRY_MINUTES} min)")
 
 # ── Step 3-4: Build the browse_with_payment Tool ──────────────────────────────
-from bedrock_agentcore.tools.browser_client import BrowserClient
-from playwright.async_api import async_playwright
-from strands import tool
+from playwright.async_api import async_playwright  # noqa: E402
+from strands import tool  # noqa: E402
+
+from bedrock_agentcore.tools.browser_client import BrowserClient  # noqa: E402
 
 
 def _format_result(status: int, content: str, paid: bool, url: str) -> str:
@@ -205,8 +206,8 @@ print("browse_with_payment tool created")
 print("Uses: BrowserClient + Playwright + PaymentManager.generate_payment_header()")
 
 # ── Step 5: Create the Agent ──────────────────────────────────────────────────
-from strands import Agent
-from strands.models import BedrockModel
+from strands import Agent  # noqa: E402
+from strands.models import BedrockModel  # noqa: E402
 
 SYSTEM_PROMPT = """You are a content retrieval agent with browser access and payment capabilities.
 

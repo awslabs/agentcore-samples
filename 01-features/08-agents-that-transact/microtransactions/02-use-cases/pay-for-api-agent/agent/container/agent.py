@@ -361,7 +361,7 @@ def _build_agent(payment_config: dict | None):
     # with a fresh agent — the plugin still pays.
     try:
         return Agent(**kwargs)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         if session_manager is None:
             raise
         logger.warning(
@@ -418,7 +418,7 @@ async def invocations(request: fastapi.Request):
             content={"error": f"prompt exceeds {MAX_PROMPT_LEN} characters"},
             status_code=400,
         )
-    if not seller_url.startswith(("https://", "http://")):
+    if not (seller_url.startswith("https://") or seller_url.startswith("http://")):
         return JSONResponse(
             content={"error": "sellerUrl must be an http(s) URL"},
             status_code=400,
@@ -454,8 +454,8 @@ async def invocations(request: fastapi.Request):
         agent = _build_agent(payment_config=payment_config)
         result = agent(enriched_prompt)
         return JSONResponse(content={"response": str(result)})
-    except Exception as exc:
-        logger.error("Invocation error: %s", exc, exc_info=True)  # noqa: G201
+    except Exception as exc:  # noqa: BLE001
+        logger.error("Invocation error: %s", exc, exc_info=True)
         return JSONResponse(
             content={"error": "Agent invocation failed. See runtime logs for details."},
             status_code=500,
