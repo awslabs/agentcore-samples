@@ -35,9 +35,10 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from utils.gateway_auth import create_streamable_http_transport
 
 from strands.tools.mcp.mcp_client import MCPClient
+
+from utils.gateway_auth import create_streamable_http_transport
 
 # ── Configuration ─────────────────────────────────────────────────────────────
 
