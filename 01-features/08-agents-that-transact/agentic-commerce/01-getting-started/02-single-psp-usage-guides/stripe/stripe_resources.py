@@ -335,7 +335,7 @@ def create(args: argparse.Namespace) -> None:
         provider_arn = provider["credentialProviderArn"]
         secret_arn = provider["providerConfigurationOutput"]["stripeConfiguration"]["restrictedKeyArn"]["secretArn"]
         print(f"  created {provider_arn}")
-        print(f"  AgentCore keeps the restricted key in AWS Secrets Manager: {secret_arn}")
+        print("  AgentCore keeps the restricted key in AWS Secrets Manager.")
 
         print(f"2. Service role {args.role_name}")
         role_arn = iam.create_role(

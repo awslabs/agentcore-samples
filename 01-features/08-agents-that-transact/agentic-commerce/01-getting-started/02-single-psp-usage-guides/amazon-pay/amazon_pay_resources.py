@@ -312,7 +312,7 @@ def create(args: argparse.Namespace) -> None:
         amazon_pay = provider["providerConfigurationOutput"]["amazonPayConfiguration"]
         secret_arn = amazon_pay["authorizationTokenArn"]["secretArn"]
         print(f"  created {provider_arn}")
-        print(f"  AgentCore keeps the MWS auth token in AWS Secrets Manager: {secret_arn}")
+        print("  AgentCore keeps the MWS auth token in AWS Secrets Manager.")
 
         print(f"2. Service role {ROLE_NAME}")
         role_arn = iam.create_role(
