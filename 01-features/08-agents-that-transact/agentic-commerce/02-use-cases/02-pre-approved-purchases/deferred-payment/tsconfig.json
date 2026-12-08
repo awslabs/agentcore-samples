@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "paths": {
+      "@aws/buyer-approval-sdk-agentcore-payments": [
+        "../../../01-getting-started/01-front-end-checkout-starter-template/node_modules/@aws/buyer-approval-sdk-agentcore-payments"
+      ]
+    }
+  },
+  "include": ["src"]
+}

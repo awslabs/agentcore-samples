@@ -154,3 +154,7 @@
 - Joshua M. Smith (joshuamarksmith)
 - Max Tybar (maxtybar)
 - Victor Gallo (victorgalloo)
+- Dave Connelly (signumfidei)
+- Madhavi Evana (mevana)
+- Samuel KK (kksamu)
+- Joel Ponukumatla (joelnishanth)

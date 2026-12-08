@@ -1,0 +1,14 @@
+# Local values and everything setup creates. Never commit these.
+config.yaml
+state/
+build/
+logs/
+.venv/
+node_modules/
+package-lock.json
+.env
+*.pem
+**/aws-targets.json
+__pycache__/
+.pytest_cache/
+*.pyc

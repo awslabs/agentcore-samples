@@ -1,0 +1,50 @@
+# Future capture (Human present at payment): example environment
+#
+# Copy to `.env` (git-ignored) and fill in the empty values. Only the variables listed here are
+# read. Everything here stays in the Node backend.
+
+# ---- Core ----
+PORT=8787
+
+# The shop's exact origin. The backend accepts state-changing requests only from this origin, and
+# the buyer approval widget is bound to it. The widget needs HTTPS, or HTTP on localhost for local
+# testing; this demo uses HTTPS.
+MERCHANT_A_ORIGIN=https://localhost:5173
+
+# A certificate for localhost, for example from mkcert (see the README). Read by the Vite client.
+DEV_HTTPS_CERT=localhost.pem
+DEV_HTTPS_KEY=localhost-key.pem
+
+# ---- Back-orders ----
+# How long the shop holds a payment while it waits for the product, from when the buyer pays, in
+# whole minutes from 1 to 1440. If the product isn't back by then, the shop releases the hold. Set
+# 2 to watch one run out.
+WAIT_MINUTES=60
+
+# ---- Shopping agent (Strands Agents on Amazon Bedrock) ----
+# The agent uses the same AWS credential chain as AgentCore, for example AWS_PROFILE.
+AWS_REGION=us-east-1
+# Optional. Defaults to Claude Haiku 5.5 through the US cross-Region inference profile. Outside
+# the US, use your geography's profile or the global one, for example:
+# AGENT_MODEL_ID=global.anthropic.claude-haiku-5-5
+
+# ---- AgentCore ----
+# arn:aws:bedrock-agentcore:<region>:<account>:payment-manager/<id>. Its Region selects the
+# AgentCore endpoint; there are no AgentCore URLs to configure.
+AGENTCORE_PAYMENT_MANAGER_ARN=
+
+# ---- Payment connector ----
+# The Stripe connector, and the Stripe publishable key (pk_test_..., browser-safe) the payment form
+# needs. The demo offers only Stripe.
+STRIPE_PAYMENT_CONNECTOR_ID=
+STRIPE_PUBLISHABLE_KEY=
+
+# ---- Observability (optional) ----
+# Uncomment to trace the agent in CloudWatch GenAI Observability, after creating the log group
+# (see "Observability" in the README). `npm run dev:server` reads these when it starts.
+# AGENT_OBSERVABILITY_ENABLED=true
+# OTEL_RESOURCE_ATTRIBUTES=service.name=future-capture-agent,aws.log.group.names=/aws/bedrock-agentcore/runtimes/future-capture-agent
+# OTEL_EXPORTER_OTLP_LOGS_HEADERS=x-aws-log-group=/aws/bedrock-agentcore/runtimes/future-capture-agent,x-aws-log-stream=runtime-logs,x-aws-metric-namespace=bedrock-agentcore
+# Optional, with the three above: show REDACTED in the spans instead of the prompts, the agent's
+# replies, its system prompt and the tool messages.
+# AWS_REDACT_SPAN_ATTRIBUTES=content,message,system_prompt

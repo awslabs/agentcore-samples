@@ -1,0 +1,65 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "WorkloadIdentityManagement",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock-agentcore:CreateWorkloadIdentity",
+        "bedrock-agentcore:DeleteWorkloadIdentity",
+        "bedrock-agentcore:TagResource"
+      ],
+      "Resource": [
+        "arn:aws:bedrock-agentcore:REGION:ACCOUNT_ID:workload-identity-directory/default",
+        "arn:aws:bedrock-agentcore:REGION:ACCOUNT_ID:workload-identity-directory/default/workload-identity/*"
+      ]
+    },
+    {
+      "Sid": "WorkloadIdentityAccess",
+      "Effect": "Allow",
+      "Action": "bedrock-agentcore:GetWorkloadAccessToken",
+      "Resource": [
+        "arn:aws:bedrock-agentcore:REGION:ACCOUNT_ID:workload-identity-directory/default",
+        "arn:aws:bedrock-agentcore:REGION:ACCOUNT_ID:workload-identity-directory/default/workload-identity/MANAGER_NAME-*"
+      ]
+    },
+    {
+      "Sid": "PaymentTokenAccess",
+      "Effect": "Allow",
+      "Action": "bedrock-agentcore:GetResourcePaymentToken",
+      "Resource": [
+        "arn:aws:bedrock-agentcore:REGION:ACCOUNT_ID:token-vault/default",
+        "arn:aws:bedrock-agentcore:REGION:ACCOUNT_ID:token-vault/default/paymentcredentialprovider/*",
+        "arn:aws:bedrock-agentcore:REGION:ACCOUNT_ID:workload-identity-directory/default",
+        "arn:aws:bedrock-agentcore:REGION:ACCOUNT_ID:workload-identity-directory/default/workload-identity/MANAGER_NAME-*"
+      ]
+    },
+    {
+      "Sid": "PaymentCredentialProviderAccess",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock-agentcore:CreatePaymentCredentialProvider",
+        "bedrock-agentcore:GetPaymentCredentialProvider",
+        "bedrock-agentcore:TagResource"
+      ],
+      "Resource": [
+        "arn:aws:bedrock-agentcore:REGION:ACCOUNT_ID:token-vault/default",
+        "arn:aws:bedrock-agentcore:REGION:ACCOUNT_ID:token-vault/default/paymentcredentialprovider/*"
+      ]
+    },
+    {
+      "Sid": "StripeSecretRead",
+      "Effect": "Allow",
+      "Action": "secretsmanager:GetSecretValue",
+      "Resource": "arn:aws:secretsmanager:REGION:ACCOUNT_ID:secret:STRIPE_SECRET_NAME-*",
+      "Condition": { "StringEquals": { "aws:ResourceAccount": "ACCOUNT_ID" } }
+    },
+    {
+      "Sid": "AgentCoreManagedPaymentSecretRead",
+      "Effect": "Allow",
+      "Action": "secretsmanager:GetSecretValue",
+      "Resource": "arn:aws:secretsmanager:REGION:ACCOUNT_ID:secret:bedrock-agentcore-identity*default/payment/*",
+      "Condition": { "StringEquals": { "aws:ResourceAccount": "ACCOUNT_ID" } }
+    }
+  ]
+}
