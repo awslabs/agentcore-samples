@@ -236,8 +236,9 @@ if list_resp.get("nextToken"):
 
 # ── Step 4: Update dataset metadata ──────────────────────────────────────────
 #
-# Only description and tags can be updated. datasetName, schemaType, and
-# kmsKeyArn are immutable after creation. This is a synchronous operation.
+# Only description can be updated; change tags with TagResource and
+# UntagResource. datasetName and kmsKeyArn are immutable after creation.
+# This is a synchronous operation.
 
 print("\n[A4] Updating dataset metadata ...")
 client.update_dataset(
@@ -251,7 +252,7 @@ print(f"  description updated to: {got.get('description', '?')!r}")
 #
 # add_examples_and_wait appends examples to the existing DRAFT.
 # It waits until the async mutation finishes (status: UPDATING → ACTIVE).
-# Each example gets an auto-generated exampleId (returned in addedCount).
+# Each example gets an auto-generated exampleId (returned in exampleIds).
 # All-or-nothing: if any example fails schema validation, none are added.
 
 print("\n[A5] Adding new examples to the DRAFT ...")

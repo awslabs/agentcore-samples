@@ -95,7 +95,7 @@ CreateDataset ──► DRAFT (mutable, always present)
 | `create_dataset_and_wait` | Async | Create dataset from inline examples or S3; polls until `ACTIVE` |
 | `get_dataset` | Sync | Get metadata + presigned download URL for dataset.jsonl |
 | `list_datasets` | Sync | Paginated list of all datasets in the account |
-| `update_dataset` | Sync | Update description and tags (name and schema are immutable) |
+| `update_dataset` | Sync | Update the description (use `TagResource` and `UntagResource` for tags) |
 | `add_examples_and_wait` | Async | Add examples to the DRAFT; polls until `ACTIVE` |
 | `list_dataset_examples` | Sync | Paginated list of examples with full content |
 | `update_examples_and_wait` | Async | Update existing examples in the DRAFT by exampleId |
@@ -235,7 +235,7 @@ for d in all_datasets:
 ### Updating Dataset Metadata
 
 ```python
-# Only description and tags can be updated. datasetName, schemaType, kmsKeyArn are immutable.
+# Only description can be updated. Use TagResource and UntagResource for tags.
 client.update_dataset(
     datasetId=dataset_id,
     description="Updated description for my evaluation dataset",

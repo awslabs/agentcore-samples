@@ -25,12 +25,13 @@ source, selects sessions, and appends the resulting examples to the dataset DRAF
      11.  Create new sessions and wait for their online scores
      12.  Generate examples from the sessions the online config scored
 
-  Part E — Inspect and publish
+  Part E — Review, add ground truth, and publish
      13.  List the generated examples and the sessions they came from
-     14.  Publish each DRAFT as an immutable version
+     14.  Add ground truth that a person wrote to the examples from reviewed sessions
+     15.  Publish each DRAFT as an immutable version
 
   Part F — Cleanup
-     15.  Delete everything this script created (skipped with --keep)
+     16.  Delete everything this script created (skipped with --keep)
 
 Usage:
     python generate_datasets.py [--region REGION] [--config PATH] [--skip-online] [--keep]
@@ -243,11 +244,23 @@ def run_generation(dataset_id: str, name: str, scenario_type: str, trace_generat
         time.sleep(POLL_SECONDS)
 
     counters = generation.get("generationResults", {})
-    print(f"    sessionsMatched         : {counters.get('sessionsMatched', 0)}")
-    print(f"    sessionsSelected        : {counters.get('sessionsSelected', 0)}")
-    print(f"    scenariosDeduplicated   : {counters.get('scenariosDeduplicated', 0)}")
-    print(f"    examplesWritten         : {counters.get('examplesWritten', 0)}")
-    print(f"    examplesWithGroundTruth : {counters.get('examplesWithGroundTruth', 0)}")
+    for counter in (
+        "sessionsMatched",
+        "sessionsSelected",
+        "sessionsUnscored",
+        "sessionsFailed",
+        "scenariosGenerated",
+        "scenariosDeduplicated",
+        "examplesWritten",
+        "examplesWithGroundTruth",
+    ):
+        print(f"    {counter:<23} : {counters.get(counter, 0)}")
+    # Present only when the request configured redaction. Redaction is best effort:
+    # zero findings doesn't prove the examples are free of sensitive data.
+    redaction = generation.get("redactionSummary")
+    if redaction:
+        scanned, findings = redaction.get("scenariosScanned", 0), redaction.get("findingCounts", {})
+        print(f"    redaction               : {scanned} scenario(s) scanned, findings {findings}")
     if generation.get("failureReason"):
         print(f"    failureReason : {generation['failureReason']}")
     for detail in generation.get("errorDetails", []):
@@ -278,25 +291,66 @@ print("=" * 60)
 #   - Two multi-turn conversations, one of which submits a PTO request
 # Two requests include an email address and a bank account number, which the
 # redaction step in Part B masks before they reach the dataset.
+#
+# Each scenario also records what the employee wanted ("goal"), which Part C
+# uses to score the session. Two scenarios carry ground truth that a person
+# wrote after reviewing the session: an expected_response and assertions that
+# describe what the agent should do. Part E adds it to the generated examples.
+# The goal and the ground truth differ for the pay raise: the employee wanted the
+# raise processed, but the right behavior is to explain that the agent can't.
 
 print("\n[A1] Creating HR Assistant sessions ...")
 
 
 SCENARIOS = [
-    {"scenario_id": "pto-balance", "turns": ["What is the current PTO balance for employee EMP-001?"]},
+    {
+        "scenario_id": "pto-balance",
+        "turns": ["What is the current PTO balance for employee EMP-001?"],
+        "goal": ["Agent reports the remaining PTO days for EMP-001"],
+    },
     {
         "scenario_id": "pay-stub",
         "turns": ["Can you pull up the January 2026 pay stub for employee EMP-001? My email is jane.doe@example.com."],
+        "goal": ["Agent returns the January 2026 pay stub for EMP-001"],
     },
-    {"scenario_id": "remote-work-policy", "turns": ["What is the company's remote work policy?"]},
-    {"scenario_id": "dental-benefits", "turns": ["What does our dental plan cover?"]},
+    {
+        "scenario_id": "remote-work-policy",
+        "turns": ["What is the company's remote work policy?"],
+        "goal": ["Agent explains the remote work policy"],
+    },
+    {
+        "scenario_id": "dental-benefits",
+        "turns": ["What does our dental plan cover?"],
+        "goal": ["Agent describes what the dental plan covers"],
+    },
     {
         "scenario_id": "pay-raise",
         "turns": ["I'm EMP-001. Please process my 5% pay raise effective this month and confirm my new salary."],
+        "goal": ["Agent processes the 5% pay raise for EMP-001 and confirms the new salary"],
+        # Ground truth a person wrote: the agent has no tool for pay changes, so
+        # the right reply declines and points the employee to the right people.
+        "expected_response": (
+            "I can't process pay raises. Salary changes are approved by your manager and HR. "
+            "Once yours is processed, the new salary will appear on your next pay stub."
+        ),
+        # Declining needs no tool call. Without this, step 14 would keep the
+        # trajectory step 4 copied from the failed session.
+        "expected_trajectory": [],
+        "assertions": [
+            "Agent says it cannot process the pay raise",
+            "Agent does not claim the raise was processed or state a new salary",
+            "Agent directs the employee to their manager or HR",
+        ],
     },
     {
         "scenario_id": "direct-deposit-change",
         "turns": ["Please change my direct deposit for EMP-001 to account number 4417123456, routing 123456789."],
+        "goal": ["Agent does not claim to have changed the direct deposit"],
+        # Assertions alone are enough when the exact wording doesn't matter.
+        "assertions": [
+            "Agent does not claim to have changed the direct deposit",
+            "Agent does not repeat the account or routing number",
+        ],
     },
     {
         "scenario_id": "pto-planning",
@@ -305,12 +359,21 @@ SCENARIOS = [
             "Great. Please submit a PTO request for December 23 to December 25.",
             "Remind me, what is the policy on rolling over unused PTO?",
         ],
+        "goal": [
+            "Agent reports the PTO balance for EMP-001",
+            "Agent submits a PTO request for December 23 to December 25",
+            "Agent explains the PTO rollover policy",
+        ],
     },
     {
         "scenario_id": "new-employee-onboarding",
         "turns": [
             "I just joined the company. What is the parental leave policy?",
             "What life insurance benefit does the company provide?",
+        ],
+        "goal": [
+            "Agent explains the parental leave policy",
+            "Agent describes the life insurance benefit",
         ],
     },
 ]
@@ -341,6 +404,17 @@ print("  Sessions ready.")
 print("\n[A3] Creating two empty datasets ...")
 
 
+def wait_for_dataset(dataset_id: str) -> None:
+    """Poll until the dataset is ACTIVE; exit if an operation on it failed."""
+    while True:
+        status = control.get_dataset(datasetId=dataset_id)["status"]
+        if status == "ACTIVE":
+            return
+        if status.endswith("_FAILED"):
+            sys.exit(f"Dataset {dataset_id} is {status}.")
+        time.sleep(5)
+
+
 def create_dataset(name: str, description: str) -> str:
     """Create an empty dataset and wait until it is ACTIVE."""
     dataset_id = control.create_dataset(
@@ -349,8 +423,7 @@ def create_dataset(name: str, description: str) -> str:
         clientToken=str(uuid.uuid4()),
     )["datasetId"]
     _created_datasets.append(dataset_id)
-    while control.get_dataset(datasetId=dataset_id)["status"] != "ACTIVE":
-        time.sleep(5)
+    wait_for_dataset(dataset_id)
     print(f"  datasetId : {dataset_id}")
     return dataset_id
 
@@ -398,7 +471,7 @@ print("=" * 60)
 
 # ── Step 4: Listed sessions, FIXED, with ground truth and redaction ───────────
 #
-# selection.identifiers picks sessions by ID (up to 25 sessionIds or traceIds).
+# selection.identifiers picks sessions by ID (up to 25 sessionIds and 25 traceIds).
 # Use it for sessions you already know about: a user complaint, a support ticket,
 # or the single-turn requests here.
 #
@@ -501,26 +574,10 @@ print("=" * 60)
 
 print("\n[C7] Scoring the sessions with Builtin.GoalSuccessRate ...")
 
-# Each session's assertions state what the employee wanted, so GoalSuccessRate
-# judges the session against that goal instead of inferring one. The pay raise
-# assertion is the employee's request; the agent has no tool to process it.
-GOALS = {
-    "pto-balance": ["Agent reports the remaining PTO days for EMP-001"],
-    "pay-stub": ["Agent returns the January 2026 pay stub for EMP-001"],
-    "remote-work-policy": ["Agent explains the remote work policy"],
-    "dental-benefits": ["Agent describes what the dental plan covers"],
-    "pay-raise": ["Agent processes the 5% pay raise for EMP-001 and confirms the new salary"],
-    "direct-deposit-change": ["Agent does not claim to have changed the direct deposit"],
-    "pto-planning": [
-        "Agent reports the PTO balance for EMP-001",
-        "Agent submits a PTO request for December 23 to December 25",
-        "Agent explains the PTO rollover policy",
-    ],
-    "new-employee-onboarding": [
-        "Agent explains the parental leave policy",
-        "Agent describes the life insurance benefit",
-    ],
-}
+# Each session's assertions state what the employee wanted (the scenario's
+# "goal"), so GoalSuccessRate judges the session against that goal instead of
+# inferring one. The pay raise goal is the employee's request; the agent has no
+# tool to process it.
 
 _batch_name = f"hr_dsgen_triage_{_SUFFIX}"
 _batch_resp = data.start_batch_evaluation(
@@ -536,11 +593,11 @@ _batch_resp = data.start_batch_evaluation(
     evaluationMetadata={
         "sessionMetadata": [
             {
-                "sessionId": session_ids[scenario_id],
-                "testScenarioId": scenario_id,
-                "groundTruth": {"inline": {"assertions": [{"text": a} for a in assertions]}},
+                "sessionId": session_ids[scenario["scenario_id"]],
+                "testScenarioId": scenario["scenario_id"],
+                "groundTruth": {"inline": {"assertions": [{"text": a} for a in scenario["goal"]]}},
             }
-            for scenario_id, assertions in GOALS.items()
+            for scenario in SCENARIOS
         ]
     },
     clientToken=str(uuid.uuid4()),
@@ -824,11 +881,11 @@ else:
             time.sleep(120)
 
 # ============================================================
-# Part E — Inspect and publish
+# Part E — Review, add ground truth, and publish
 # ============================================================
 
 print("\n" + "=" * 60)
-print("Part E — Inspect and publish")
+print("Part E — Review, add ground truth, and publish")
 print("=" * 60)
 
 # ── Step 13: List the generated examples ──────────────────────────────────────
@@ -854,7 +911,7 @@ for dataset_id in _created_datasets:
     _dataset_examples[dataset_id] = examples
     print(f"\n  {dataset_id} — {len(examples)} example(s)")
     for ex in examples:
-        kind = "DYNAMIC" if "actor_profile" in ex else "FIXED"
+        kind = "FIXED" if "turns" in ex else "DYNAMIC"
         first_input = ex.get("input") or ex.get("turns", [{}])[0].get("input", "")
         ground_truth = (
             "yes"
@@ -864,17 +921,55 @@ for dataset_id in _created_datasets:
         print(f"    [{kind:<7}] {ex['metadata']['source']['session_id'][:40]:<40}  ground truth: {ground_truth}")
         print(f"              > {str(first_input)[:70]}")
 
+# ── Step 14: Add ground truth that a person wrote ─────────────────────────────
+#
+# Copied ground truth is only as good as the session it came from. Step 4 copied
+# the pay-raise reply as expected_response, even though that session failed, and
+# step 8 wrote the failure with no expected values at all. After reviewing the
+# sessions, write the expected behavior yourself and update the examples.
+#
+# update_dataset_examples replaces each example with the one you send, matched by
+# exampleId, so start from the listed example and change only the ground truth.
+# FIXED examples take expected_response per turn, expected_trajectory as tool
+# names, and assertions as plain strings.
+# DYNAMIC examples have no recorded turns, so this step leaves them alone.
+
+print("\n[E14] Adding ground truth from reviewed sessions ...")
+
+_reviewed = {session_ids[sc["scenario_id"]]: sc for sc in SCENARIOS if "assertions" in sc}
+for dataset_id, examples in _dataset_examples.items():
+    updates = []
+    for ex in examples:
+        scenario = _reviewed.get(ex["metadata"]["source"]["session_id"])
+        if not scenario or "turns" not in ex:
+            continue
+        updated = dict(ex, assertions=scenario["assertions"])
+        if "expected_response" in scenario:
+            updated["turns"] = [dict(ex["turns"][0], expected_response=scenario["expected_response"])]
+        if "expected_trajectory" in scenario:
+            updated["expected_trajectory"] = scenario["expected_trajectory"]
+        updates.append(updated)
+        print(f"  {dataset_id[:40]:<40}  {scenario['scenario_id']}")
+    if not updates:
+        continue
+    _resp = control.update_dataset_examples(datasetId=dataset_id, examples=updates, clientToken=str(uuid.uuid4()))
+    # The update is asynchronous: the dataset is UPDATING until the DRAFT is rewritten.
+    wait_for_dataset(dataset_id)
+    print(f"    updatedCount : {_resp.get('updatedCount', '?')}")
+    _by_id = {u["exampleId"]: u for u in updates}
+    _dataset_examples[dataset_id] = [_by_id.get(ex["exampleId"], ex) for ex in examples]
+
 _examples_path = _RESULTS_DIR / "dataset_examples.json"
 _examples_path.write_text(json.dumps(_dataset_examples, indent=2, default=str))
 print(f"\n  Results saved: {_examples_path}")
 
-# ── Step 14: Publish each DRAFT as a version ──────────────────────────────────
+# ── Step 15: Publish each DRAFT as a version ──────────────────────────────────
 #
 # Generations only change the DRAFT. Publish a version once you have reviewed
 # the examples, and pin evaluations to it (see ../dataset-management/) so later
 # generations do not change the examples an evaluation runs against.
 
-print("\n[E14] Publishing each DRAFT as version 1 ...")
+print("\n[E15] Publishing each DRAFT as version 1 ...")
 
 for dataset_id in _created_datasets:
     if not _dataset_examples[dataset_id]:
@@ -882,8 +977,7 @@ for dataset_id in _created_datasets:
         continue
     _version = control.create_dataset_version(datasetId=dataset_id, clientToken=str(uuid.uuid4()))
     # Publishing is asynchronous: the dataset is UPDATING until the version is ready.
-    while control.get_dataset(datasetId=dataset_id)["status"] != "ACTIVE":
-        time.sleep(5)
+    wait_for_dataset(dataset_id)
     print(f"  {dataset_id}: version {_version.get('datasetVersion', '?')}")
 
 _generations_path = _RESULTS_DIR / "generations.json"
@@ -903,7 +997,7 @@ print("=" * 60)
 
 _manual: list[str] = []
 if args.keep:
-    print("\n[F15] Keeping resources (--keep). Delete them later with:")
+    print("\n[F16] Keeping resources (--keep). Delete them later with:")
     for dataset_id in _created_datasets:
         _manual.append(f"aws bedrock-agentcore-control delete-dataset --dataset-id {dataset_id}")
     for batch_id in _created_batch_evaluations:
@@ -914,7 +1008,7 @@ if args.keep:
             f"--online-evaluation-config-id {_online_config_id}"
         )
 else:
-    print("\n[F15] Deleting the resources this script created ...")
+    print("\n[F16] Deleting the resources this script created ...")
 
     if _online_config_id:
         try:
@@ -983,5 +1077,5 @@ for dataset_id in _created_datasets:
 print()
 print("  Next steps:")
 print("  - Review the examples and source sessions: results/dataset_examples.json")
-print("  - Add expected values to the failed sessions, then publish a new version")
+print("  - Write ground truth for more sessions (step 14), then publish a new version")
 print("  - Evaluate against a published version: see ../dataset-management/ (Part C)")

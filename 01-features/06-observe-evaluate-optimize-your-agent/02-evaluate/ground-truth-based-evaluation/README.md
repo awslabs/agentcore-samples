@@ -7,7 +7,7 @@
 Evaluate an agent using **Amazon Bedrock AgentCore evaluations** with ground-truth reference inputs. Ground truth evaluation lets you supply the correct answer, expected tool calls, and session-level assertions alongside each agent invocation — the service compares the agent's actual behavior against your references and produces a numeric score.
 
 > [!NOTE]
-> This is sample code, for non-production usage. You should work with your security and legal teams to meet your organizational security, regulatory and compliance requirements before deployment.
+> This is sample code for demonstration purposes and is not intended for production use.
 
 ```
 ┌───────────────┐   invoke_agent_runtime()   ┌──────────────────────────────┐
