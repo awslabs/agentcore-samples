@@ -38,10 +38,10 @@ observability data to Amazon CloudWatch. What changes is who pays and where the 
 In a microtransaction, your agent is the buyer. It pays from a wallet within the spending limits of
 a payment session, and the seller is a paid API, MCP server or website.
 
-In agentic commerce, your agent works for the merchant. It creates a payment intent for the cart,
-and the buyer approves the exact merchant, items and total in a widget that AgentCore payments
-hosts. The merchant's backend, which the agent never calls, then takes the payment. Funds move from
-the buyer to the merchant's own PSP or wallet provider account, outside AWS.
+In agentic commerce, your agent works for the merchant. It builds the cart, and the merchant's
+backend creates a payment intent for it. The buyer approves the merchant, the number of items and
+the total in a widget that AgentCore payments hosts, and the backend then takes the payment. Funds
+move from the buyer to the merchant's own PSP or wallet provider account, outside AWS.
 
 ## Test accounts and charges
 

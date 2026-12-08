@@ -13,20 +13,24 @@ in the AgentCore developer guide.
 ## What AgentCore payments adds
 
 Your code calls one payment intent API for Amazon Pay, Stripe and PayPal, and each provider reports
-the same statuses. Before checkout can start, the buyer approves the exact merchant, line items and
-total in the approval widget. Your provider credentials stay in AgentCore Identity, and neither your
-agent nor your code holds them. The permissions keep the agent away from the operations that move
-money: the agent's tools create the payment intent, and the merchant backend, which the agent never
-calls, does the rest.
+the same statuses. Before checkout can start, the buyer approves the merchant, the number of items
+and the total in the approval widget. Your provider credentials stay in AgentCore Identity, and
+neither your agent nor your code holds them. The permissions keep the agent away from the operations
+that move money. In these samples the agent builds the cart, and the merchant backend creates the
+payment intent, either when the buyer checks out or when the agent calls a checkout tool. The agent
+never calls AgentCore payments itself.
 
 ## How a payment works
 
 Every sample follows the same flow:
 
-1. Set up a payment auth and connector for your PSP or wallet provider account. You do this once per
-   account.
-2. The agent's tools create a payment intent with the connector, the cart and a capture strategy.
-   Its status is `CREATED`.
+1. Create a payment manager, then set up a payment auth and connector for your PSP or wallet
+   provider account. You do this once per account. See
+   [Create a Payment Manager and Connector](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/payments-create-manager.html)
+   and
+   [Set up a payment auth and connector for your payment service provider](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/payments-agentic-commerce-setup.html).
+2. When checkout starts, the merchant backend creates a payment intent with the connector, the cart
+   and a capture strategy. Its status is `CREATED`.
 3. The merchant backend gets the buyer's approval in the approval widget.
 4. The backend calls `InitiatePaymentIntent`, and the buyer pays in the provider's own form or
    window on your page. The status is `INITIATED`.
