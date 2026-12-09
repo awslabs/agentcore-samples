@@ -6,7 +6,7 @@
 # Prerequisites:
 #   - AWS credentials configured
 #   - Python 3.10+ with .venv set up
-#   - Node.js 20+ with @aws/agentcore CLI installed
+#   - Node.js 20.12+ with AgentCore CLI 1.3.0 or a later 1.x release (npm install -g @aws/agentcore@^1.3.0)
 #   - CDK bootstrapped: npx cdk bootstrap aws://<ACCOUNT>/<REGION>
 #
 # Usage:

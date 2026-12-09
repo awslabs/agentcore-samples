@@ -4,62 +4,40 @@ KMS access for the token vault, and registers OAuth2 callback URLs for 3LO flows
 
 JWT inbound auth is now handled natively by the CLI via agentcore.json.
 
-Run this once after 'agentcore deploy -y'.
+Run this once after 'agentcore deploy'.
+
+It acts only on logical runtime MyAgent in project M2MAuthDemo (override with
+--project/--runtime or AGENTCORE_PROJECT/AGENTCORE_RUNTIME) and exits before any
+IAM write unless exactly one deployed runtime matches.
 
 Usage:
-    python configure_inbound_auth.py
+    python configure_inbound_auth.py [--project M2MAuthDemo] [--runtime MyAgent]
 """
 
-import boto3
+import argparse
 import json
 import os
 import sys
 
-
-def find_project_dir() -> str:
-    base = os.path.dirname(os.path.abspath(__file__))
-    for entry in os.listdir(base):
-        candidate = os.path.join(base, entry)
-        if os.path.isdir(candidate) and os.path.isdir(os.path.join(candidate, "agentcore")):
-            return candidate
-    raise FileNotFoundError("No agentcore project directory found. Run 'agentcore create' first.")
+import boto3
+from agentcore_project import DEFAULT_PROJECT, DEFAULT_RUNTIME, RuntimeSelectionError, get_runtime_arn
 
 
-def _find_in_json(obj, key):
-    """Recursively search for a key in nested JSON."""
-    if isinstance(obj, dict):
-        if key in obj:
-            return obj[key]
-        for v in obj.values():
-            result = _find_in_json(v, key)
-            if result:
-                return result
-    elif isinstance(obj, list):
-        for item in obj:
-            result = _find_in_json(item, key)
-            if result:
-                return result
-    return None
+def get_runtime_id(project_name: str, runtime_name: str) -> str:
+    """Return the ID (last ARN segment) of the named deployed runtime, or exit before any IAM write."""
+    try:
+        return get_runtime_arn(project_name, runtime_name).rsplit("/", 1)[-1]
+    except RuntimeSelectionError as e:
+        print(f"ERROR: {e}\nNo IAM policies or callback URLs were changed.")
+        sys.exit(1)
 
 
-def get_runtime_id() -> str:
-    """Read the deployed runtime ID from deployed-state.json.
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--project", default=DEFAULT_PROJECT, help=f"CLI project name (default: {DEFAULT_PROJECT})")
+    parser.add_argument("--runtime", default=DEFAULT_RUNTIME, help=f"logical runtime name (default: {DEFAULT_RUNTIME})")
+    args = parser.parse_args(argv)
 
-    Searches for runtimeId recursively to work across CLI versions.
-    """
-    project_dir = find_project_dir()
-    state_file = os.path.join(project_dir, "agentcore", ".cli", "deployed-state.json")
-    if not os.path.exists(state_file):
-        raise FileNotFoundError("No deployed-state.json found. Run 'agentcore deploy -y' first.")
-    with open(state_file) as f:
-        state = json.load(f)
-    rid = _find_in_json(state, "runtimeId")
-    if rid:
-        return rid
-    raise ValueError("No deployed agent found. Run 'agentcore deploy -y' first.")
-
-
-def main():
     try:
         with open("cognito_config.json") as f:
             config = json.load(f)
@@ -67,7 +45,7 @@ def main():
         print("ERROR: cognito_config.json not found. Run 'python setup_cognito.py' first.")
         sys.exit(1)
 
-    runtime_id = get_runtime_id()
+    runtime_id = get_runtime_id(args.project, args.runtime)
     print(f"Configuring post-deploy permissions on runtime: {runtime_id}")
 
     ctrl = boto3.client("bedrock-agentcore-control", region_name=config["region"])

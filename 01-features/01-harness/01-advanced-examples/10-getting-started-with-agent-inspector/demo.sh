@@ -27,7 +27,7 @@
 #   ./demo.sh --self-test     # offline checks only (no AWS calls), for CI
 #
 # Prerequisites:
-#   - AgentCore CLI:  npm install -g @aws/agentcore@0.30.0
+#   - AgentCore CLI:  npm install -g @aws/agentcore@^1.3.0
 #   - AWS CLI v2 + credentials for a harness preview region
 #     (us-east-1, us-west-2, ap-southeast-2, eu-central-1)
 #   - CloudWatch Transaction Search enabled once per account (the script checks
@@ -41,9 +41,12 @@ set -euo pipefail
 # name would 409 — the auto suffix avoids that entirely. Override any value by
 # exporting it before running; otherwise safe, unique defaults are generated.
 REGION="${AWS_REGION:-us-east-1}"
+# The AgentCore CLI reads AWS_REGION before AWS_DEFAULT_REGION; export both so every
+# CLI and aws call uses the region printed in the banner.
+export AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION"
 RUN_ID="${RUN_ID:-$(uuidgen | tr -d '-' | tr '[:upper:]' '[:lower:]' | cut -c1-6)}"
 PROJECT_NAME="${PROJECT_NAME:-acdemo${RUN_ID}}"     # <=23 chars, alphanumeric, starts with a letter
-HARNESS_NAME="${HARNESS_NAME:-acdemo_${RUN_ID}}"    # <=48 chars, starts with a letter
+HARNESS_NAME="${HARNESS_NAME:-acdemo_${RUN_ID}}"    # starts with a letter; <project>_default_<harness> must be <=40 chars
 MODEL_ID="${MODEL_ID:-global.anthropic.claude-sonnet-4-6}"
 WORKDIR="${WORKDIR:-$(pwd)/.demo-workspace-${PROJECT_NAME}}"
 SESSION_ID="acqa-demo-$(uuidgen | tr '[:upper:]' '[:lower:]')"   # >= 33 chars
@@ -97,11 +100,11 @@ preflight() {
   step "Step 0: Pre-flight checks"
 
   command -v agentcore >/dev/null 2>&1 || {
-    echo "${YELLOW}agentcore CLI not found. Install: npm install -g @aws/agentcore@0.30.0${RESET}"; exit 1; }
-  node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-    || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-  agentcore --version | grep -q '^0\.' \
-    || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+    echo "${YELLOW}agentcore CLI not found. Install: npm install -g @aws/agentcore@^1.3.0${RESET}"; exit 1; }
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || { echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"; exit 1; }
   command -v aws >/dev/null 2>&1 || { echo "${YELLOW}aws CLI not found.${RESET}"; exit 1; }
 
   say "AgentCore CLI version:"; run agentcore --version
@@ -141,7 +144,7 @@ scaffold() {
   step "Step 1: Scaffold project and add the harness"
   rm -rf "$WORKDIR"; mkdir -p "$WORKDIR"; cd "$WORKDIR"
 
-  run agentcore create --project-name "$PROJECT_NAME" --no-agent
+  run agentcore create --name "$PROJECT_NAME" --skip-git
 
   # aws-targets.json needs the real account to deploy, so we GENERATE it here at
   # runtime. It is git-ignored — the sample ships this script, not your account id.
@@ -156,10 +159,17 @@ EOF
   mask < "$PROJECT_NAME/agentcore/aws-targets.json"
 
   cd "$PROJECT_NAME"
+  # The CLI's generated .gitignore re-includes agentcore/.cli/deployed-state.json
+  # (account ID, ARNs) and does not ignore agentcore/aws-targets.json (account ID).
+  # Drop the negation and ignore the targets file so neither is ever committed.
+  [[ -f .gitignore ]] || { echo "ERROR: agentcore create did not write .gitignore in $(pwd)"; exit 1; }
+  sed -i.bak '/^!agentcore\/\.cli\/deployed-state\.json$/d' .gitignore && rm -f .gitignore.bak
+  ! grep -qxF '!agentcore/.cli/deployed-state.json' .gitignore \
+    || { echo "ERROR: could not remove the deployed-state.json re-include from .gitignore"; exit 1; }
+  printf '\n# Account-specific deployment targets\nagentcore/aws-targets.json\n' >> .gitignore
   run agentcore add harness \
     --name "$HARNESS_NAME" \
-    --model-provider bedrock \
-    --model-id "$MODEL_ID" \
+    --model "{\"provider\":\"bedrock\",\"modelId\":\"${MODEL_ID}\"}" \
     --system-prompt "$(cat "${DEMO_DIR}/system-prompt.md")"
 }
 
@@ -184,7 +194,7 @@ invoke() {
   )
   for p in "${prompts[@]}"; do
     echo; say "── turn ──"
-    AWS_REGION="$REGION" run agentcore invoke --harness "$HARNESS_NAME" --session-id "$SESSION_ID" "$p"
+    AWS_REGION="$REGION" run agentcore invoke --harness "$HARNESS_NAME" --session-id "$SESSION_ID" --prompt "$p"
   done
 }
 
@@ -228,7 +238,8 @@ verify() {
 # This is the point of the sample. The harness is deployed and has emitted traces
 # (Step 4); now `agentcore dev` opens the Agent Inspector web UI so you can chat
 # with the agent and watch its sessions / traces / spans live. We pass
-# --skip-deploy because Step 2 already deployed (otherwise `dev` would redeploy).
+# --mode browser (the default mode is headless) and --skip-deploy because Step 2
+# already deployed (otherwise `dev` would redeploy).
 inspect() {
   step "Step 5: Launch the Agent Inspector (agentcore dev)"
   cd "$WORKDIR/$PROJECT_NAME"
@@ -245,8 +256,8 @@ inspect() {
   echo
   # --skip-deploy: we already deployed in Step 2.  This is interactive and blocks
   # until you Ctrl-C — that is expected; it's the inspector you explore live.
-  echo "${GREEN}\$ agentcore dev --skip-deploy${RESET}" | mask
-  AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION" agentcore dev --skip-deploy 2>&1 | mask
+  echo "${GREEN}\$ agentcore dev --skip-deploy --mode browser${RESET}" | mask
+  AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION" agentcore dev --skip-deploy --mode browser 2>&1 | mask
 }
 
 # ── self-test: offline validation (no AWS calls), for CI / pre-commit ──────────
@@ -265,6 +276,19 @@ self_test() {
   [[ -f "${DEMO_DIR}/system-prompt.md" ]] || { echo "FAIL: system-prompt.md missing"; exit 1; }
   echo "PASS: masking redacts account ids; system-prompt.md present."
 }
+
+# On a failed step (set -e exits the script), say where the workspace is so the
+# reader can inspect it or tear it down. Ctrl-C in the Agent Inspector is not a failure.
+REACHED_INSPECT=""
+on_exit() {
+  local rc=$?
+  if (( rc != 0 )) && [[ -z "$REACHED_INSPECT" && -d "$WORKDIR" ]]; then
+    echo
+    echo "${YELLOW}demo.sh stopped on a failed step (exit ${rc}). Workspace: ${WORKDIR}${RESET}" | mask
+    echo "${YELLOW}Inspect it there, or tear down whatever was created with: ./cleanup.sh${RESET}"
+  fi
+}
+trap on_exit EXIT
 
 # ── main ───────────────────────────────────────────────────────────────────────
 DEMO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -303,4 +327,5 @@ scaffold
 deploy
 invoke
 verify
+REACHED_INSPECT=1
 inspect        # launch the Agent Inspector (interactive; Ctrl-C to stop)

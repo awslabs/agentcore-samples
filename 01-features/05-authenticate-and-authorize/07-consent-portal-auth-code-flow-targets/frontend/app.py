@@ -223,9 +223,9 @@ async def _invoke_agent(request: Request, body: dict, label: str) -> Any:
         raise HTTPException(
             503,
             "AGENT_RUNTIME_INVOKE_URL is not set. Deploy the agent "
-            "(`agentcore deploy -y -v`), take the invoke URL from "
-            "`agentcore status`, append ?qualifier=DEFAULT, add it to .env, and "
-            "restart this frontend.",
+            "(`agentcore deploy`), build the invoke URL from the runtime ARN in "
+            "`agentcore status --json` with ?qualifier=DEFAULT (README step 8), "
+            "add it to .env, and restart this frontend.",
         )
 
     async with httpx.AsyncClient(timeout=180.0) as client:

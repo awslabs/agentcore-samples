@@ -1,0 +1,33 @@
+{
+  "name": "multi-psp-agent-checkout",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Agent checkout with multiple PSPs and wallets: an AI agent builds a cart in a chat and asks how the buyer wants to pay, and the merchant backend routes that method to its own payment connector. Built on the front-end checkout starter template.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev:server": "tsx watch src/server/main.ts",
+    "dev:client": "vite",
+    "build:client": "vite build",
+    "typecheck": "tsc --noEmit",
+    "verify": "npm run typecheck && npm run build:client"
+  },
+  "dependencies": {
+    "@strands-agents/sdk": "1.19.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "zod": "4.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "22.12.0",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.1.1",
+    "tsx": "4.19.2",
+    "typescript": "5.9.3",
+    "vite": "8.3.1"
+  }
+}

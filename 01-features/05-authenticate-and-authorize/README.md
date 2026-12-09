@@ -88,8 +88,9 @@ AgentCore identity integrates seamlessly with other AgentCore components:
 | `06-okta-xaa/` | Okta Cross-App Access: an agent reaches a resource app through Okta's identity-assertion grant |
 | `07-consent-portal-auth-code-flow-targets/` | Managed consent dashboard end-to-end: FastAPI BFF → agent on Runtime → Gateway → GitHub MCP server over the authorization code flow (3LO). Users connect GitHub themselves on the AWS-hosted consent portal (Entra ID or Okta) |
 | `08-okta-xaa-delegation-chain/` | Okta **Cross App Access** (ID-JAG) performed by a **gateway interceptor** rather than the agent: user → BFF → Runtime → Gateway → API, with an OBO exchange on the way in and a two-leg ID-JAG on the way out. The API receives a token whose `sub` is the human and whose `act` is the agent |
+| `09-agent-workload-identity/` | IAM **agent and workload identity** (preview): give a Runtime agent its own identity, so an S3 bucket policy admits one agent instead of every agent on the execution role, and CloudTrail shows which agent the role acted for |
 | `obo-training/` | On-Behalf-Of training curriculum: concept guides plus worked Entra and Okta examples for agent-to-downstream and agent-via-gateway |
-| `okta-auth-three-tier-end-to-end-demo/` | End-to-end Okta OAuth2 three-tier demo: per-tier JWT isolation across User → Runtime → Gateway → MCP Server with RBAC |
+| [Historical Okta three-tier demo](okta-auth-three-tier-end-to-end-demo/) | Choosing between inbound authentication, workload authorization and delegated user access; replacement paths and ownership notes |
 | `auth0-multi-agent-obo/` | Multi-agent RFC 8693 On-Behalf-Of token exchange via Auth0: coordinator mints attenuated tokens per sub-agent rather than forwarding the user JWT |
 
 ## How this section is organized
@@ -110,8 +111,8 @@ followed by combined multi-flow examples in `03-m2m-3lo/` and `04-entra-obo-mcp-
 | Custom JWT (Okta) | 01-inbound-auth/03 | Protect runtime/gateway with Okta JWT + scope enforcement |
 | Custom JWT (PingFederate) | 01-inbound-auth/04 | Protect gateway with self-hosted PingFederate (CDK deploy) |
 | API Key outbound | 02-outbound-auth/01 | Agent calls OpenAI with stored API key |
-| 3LO outbound (Google) | 02-outbound-auth/02 | Agent calls Google Calendar with user consent flow |
-| 3LO outbound (GitHub) | 02-outbound-auth/03 | Agent calls GitHub API with user consent flow |
+| 3LO outbound (Google) | 02-outbound-auth/02 | Confirm a read-only Calendar user grant (no calendar query) |
+| 3LO outbound (GitHub) | 02-outbound-auth/03 | Confirm a GitHub user grant (no repository query) |
 | M2M outbound | 02-outbound-auth/04 | Agent calls self-hosted resource server with client credentials |
 | M2M + 3LO combined | 03-m2m-3lo/ | Single agent with both M2M and Auth Code outbound flows |
 | Entra OBO | 04-entra-obo-mcp-runtime/ | Agent calls MCP server carrying user-delegated Graph token |
@@ -119,6 +120,7 @@ followed by combined multi-flow examples in `03-m2m-3lo/` and `04-entra-obo-mcp-
 | Okta Cross-App Access | 06-okta-xaa/ | Agent reaches a resource app via Okta's identity-assertion grant |
 | Consent portal + authorization-code-flow MCP target | 07-consent-portal-auth-code-flow-targets/ | Hosted consent dashboard where end users grant the agent GitHub access out of band |
 | Cross App Access (ID-JAG) at the gateway | 08-okta-xaa-delegation-chain/ | Gateway interceptor runs the ID-JAG legs; the agent never holds the resource credential |
+| Agent and workload identity (IAM) | 09-agent-workload-identity/ | Resource policies and CloudTrail that tell apart agents sharing one execution role (`aws:OriginIdentity/Subject`) |
 | Auth0 OBO (multi-agent) | auth0-multi-agent-obo/ | Coordinator mints scoped tokens per sub-agent using RFC 8693 via Auth0 |
 
 ## Finding Things
@@ -133,25 +135,28 @@ followed by combined multi-flow examples in `03-m2m-3lo/` and `04-entra-obo-mcp-
 **By external API:**
 - OpenAI → `02-outbound-auth/01-outbound-auth-openai/`
 - Google Calendar → `02-outbound-auth/02-outbound-auth-3lo/`, `03-m2m-3lo/`
-- GitHub → `02-outbound-auth/03-outbound-auth-github/` (REST API), `03-m2m-3lo/`, `07-consent-portal-auth-code-flow-targets/` (MCP server via Gateway)
-- Microsoft Graph → `01-inbound-auth/02-inbound-auth-EntraID/` (OneNote), `04-entra-obo-mcp-runtime/`, `obo-training/`
+- GitHub → `02-outbound-auth/03-outbound-auth-github/` (consent check), `03-m2m-3lo/`, `07-consent-portal-auth-code-flow-targets/` (MCP server via Gateway)
+- Microsoft Graph → `04-entra-obo-mcp-runtime/`, `obo-training/`
 
 **By deployment method:**
-- AgentCore CLI (`agentcore create/deploy`) → `03-m2m-3lo/`, `07-consent-portal-auth-code-flow-targets/`, `obo-training/3-examples/`
+- AgentCore CLI v1 (`agentcore create/deploy`) → `03-m2m-3lo/`, `06-okta-xaa/`, `07-consent-portal-auth-code-flow-targets/`, `08-okta-xaa-delegation-chain/`
+- AgentCore CLI v0 (`@aws/agentcore@0.30.0`, not yet moved to v1) → `obo-training/3-examples/`
 - Python SDK (`boto3` `bedrock-agentcore-control`) → all other folders
 - AWS CDK → `01-inbound-auth/04-inbound-auth-pingfederate/`
 
 **By end-user experience:**
 - Hosted consent dashboard (AWS-managed, no consent UI to build) → `07-consent-portal-auth-code-flow-targets/`
-- Local callback server you run → `02-outbound-auth/02-outbound-auth-3lo/`, `02-outbound-auth/03-outbound-auth-github/`
+- Single-user loopback consent check → [Google Calendar or GitHub](02-outbound-auth/DELEGATED_CONSENT.md)
 - No user interaction (M2M / OBO) → `03-m2m-3lo/`, `04-entra-obo-mcp-runtime/`, `obo-training/`
 
 ## Prerequisites
 
 - Python 3.10+
 - AWS CLI configured with credentials
-- Node.js 20+ and `@aws/agentcore` npm package (for `03-m2m-3lo/`, `07-consent-portal-auth-code-flow-targets/`, and `obo-training/3-examples/`)
+- Node.js 20.12+ and the `@aws/agentcore` npm package, CLI 1.3.0 or later 1.x (for `03-m2m-3lo/`, `06-okta-xaa/`, `07-consent-portal-auth-code-flow-targets/`, and `08-okta-xaa-delegation-chain/`)
+- `obo-training/3-examples/` still uses AgentCore CLI v0 (`@aws/agentcore@0.30.0`); follow the install and version check in its own READMEs
 - AWS CDK (`npm install -g aws-cdk`) for `04-inbound-auth-pingfederate/`, and for any folder deployed with the AgentCore CLI
+- boto3/botocore **≥ 1.44.17** and `bedrock-agentcore` **≥ 1.30.0** for `09-agent-workload-identity/` — earlier releases have no IAM workload identity APIs, and earlier SDKs don't attach the agent's identity to its credentials
 - boto3/botocore **≥ 1.43.88** for `07-consent-portal-auth-code-flow-targets/` — earlier releases have no consent-portal operations in the `bedrock-agentcore-control` model
 - Bedrock model access: enable `claude-haiku-4-5` and/or `claude-sonnet-4-5` in the Bedrock console
 - identity provider accounts as needed (see individual sub-folder READMEs)
@@ -168,10 +173,9 @@ python inbound_auth_runtime.py
 
 # Inbound auth — Entra ID
 cd 01-inbound-auth/02-inbound-auth-EntraID/
-pip install -r requirements.txt
-python entra_id_inbound_auth.py       # Tutorial 1: runtime
-python entra_gateway_m2m.py           # Tutorial 2: gateway M2M
-python entra_gateway_auth_code.py     # Tutorial 3: gateway 3LO
+python -m pip install -r requirements.txt
+python check_inbound.py --help  # checks a supplied Runtime; no deployment
+
 
 # Inbound auth — Okta
 cd 01-inbound-auth/03-inbound-auth-okta/
@@ -185,16 +189,11 @@ pip install -r requirements.txt
 python outbound_auth_runtime.py
 
 # Outbound auth — Google 3LO
-cd 02-outbound-auth/02-outbound-auth-3lo/
-pip install -r requirements.txt
-python outbound_auth_3lo.py
+cd 02-outbound-auth/
+# See DELEGATED_CONSENT.md for owner-managed provider prerequisites
+python delegated_consent.py --help
 
-# Outbound auth — GitHub 3LO
-cd 02-outbound-auth/03-outbound-auth-github/
-pip install -r requirements.txt
-python outbound_auth_github.py
-
-# Outbound auth — Self-hosted OAuth2
+# Self-hosted OAuth example (from the auth tutorial root)
 cd 02-outbound-auth/04-outbound-auth-self-hosted/
 pip install -r requirements.txt
 bash create_cognito.sh
@@ -208,8 +207,7 @@ python setup_cognito.py
 
 # Entra OBO + MCP runtime
 cd 04-entra-obo-mcp-runtime/
-pip install -r requirements.txt
-python entra_obo_mcp_runtime.py
+# See README.md: build the two ARM64 images and create a fresh runtimes.yaml stack.
 
 # Consent portal + GitHub MCP server (multi-step; see its README)
 cd 07-consent-portal-auth-code-flow-targets/
@@ -237,56 +235,62 @@ python outbound_private_key_jwt_obo.py
 
 ## AgentCore CLI
 
-The AgentCore CLI supports both inbound and outbound auth configuration. Install it:
+The AgentCore CLI supports both inbound and outbound auth configuration. `03-m2m-3lo/`, `06-okta-xaa/`, `07-consent-portal-auth-code-flow-targets/`, `08-okta-xaa-delegation-chain/` and the examples below use CLI v1, version 1.3.0 or later (`obo-training/3-examples/` has not moved yet and still uses CLI v0, `@aws/agentcore@0.30.0`, with commands that v1 does not have). Install it:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ```
 
 ### Inbound auth — protect a runtime with a JWT authorizer
 
-Pass `--authorizer-type CUSTOM_JWT` when adding an agent to require bearer token authentication
-on every inbound request:
+Pass `--authorizer-type CUSTOM_JWT` with an `--authorizer-configuration` when adding a runtime to require bearer token authentication
+on every inbound request. The runtime's code lives in `app/<name>/` of the project:
 
 ```bash
-agentcore add agent \
+agentcore create --name MyProject --skip-git
+cd MyProject
+mkdir -p app/MyAgent   # put main.py and pyproject.toml here
+
+export RUNTIME_AUTHORIZER=$(printf '{"customJwtAuthorizer":{"discoveryUrl":"%s","allowedClients":["%s"]}}' \
+  "$COGNITO_DISCOVERY_URL" "$COGNITO_CLIENT_ID")
+
+agentcore add runtime \
   --name MyAgent \
-  --type byo \
-  --code-location app/MyAgent \
-  --entrypoint main.py \
-  --language Python \
+  --language python \
   --authorizer-type CUSTOM_JWT \
-  --discovery-url $COGNITO_DISCOVERY_URL \
-  --allowed-clients $COGNITO_CLIENT_ID
+  --authorizer-configuration "$RUNTIME_AUTHORIZER"
 
 agentcore deploy
 ```
 
+> [!NOTE]
+> The `.gitignore` that `agentcore create` writes re-includes `agentcore/.cli/deployed-state.json`, which records your account ID and resource ARNs. Delete that `!agentcore/.cli/deployed-state.json` line before you commit a project.
+
 ### Outbound auth — store credentials for agents to call external APIs
+
+Secrets are read from stdin (`-`) or a file (`file://path`); the CLI rejects them as plain arguments, keeps them in the gitignored `agentcore/.env.local`, and stores them in AgentCore Identity on deploy.
 
 Store an API key (e.g. OpenAI):
 
 ```bash
-agentcore add credential \
+printf '%s' "$OPENAI_API_KEY" | agentcore add credentials api-key \
   --name OpenAIKey \
-  --type api-key \
-  --api-key $OPENAI_API_KEY
+  --api-key -
 ```
 
 Store OAuth2 client credentials for M2M (machine-to-machine) access:
 
 ```bash
-agentcore add credential \
+printf '%s' "$GITHUB_CLIENT_SECRET" | agentcore add credentials oauth \
   --name GitHubM2M \
-  --type oauth \
   --discovery-url $GITHUB_DISCOVERY_URL \
   --client-id $GITHUB_CLIENT_ID \
-  --client-secret $GITHUB_CLIENT_SECRET \
-  --scopes repo,read:user
+  --scopes repo read:user \
+  --client-secret -
 ```
 
 Then deploy to provision all configured resources:

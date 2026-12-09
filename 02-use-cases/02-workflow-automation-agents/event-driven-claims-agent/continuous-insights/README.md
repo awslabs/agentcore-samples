@@ -23,6 +23,8 @@ Steps 9 and 10 archive and restore Insights and remove what you created.
 | **First Insights** | After about 20 failed sessions are evaluated. In our run, 12 minutes after the first claim. |
 | **Language** | Python 3.12 or later |
 
+**CLI v1 migration note:** The original measurements and reference patch below are historical. The full Insights observe/fix/redeploy loop has not yet been validated on the migrated parent. Use the actual Runtime name from your deployment; do not apply the historical patch to the v1 source.
+
 This folder sits inside the [Event-Driven Claims Agent](../README.md) sample, which you deploy first. It holds the scripts, documents, and a reference patch for the loop around the claims agent.
 
 ## How it works in a minute
@@ -45,7 +47,7 @@ An insurance company runs a claims agent. A Claims Processor agent decides each 
 | Term | Meaning |
 |---|---|
 | **Agent Insight** | A group of recurring failures with a name, a description, an affected-session count, root causes, a suggested fix for each, and sample sessions. |
-| **Application name** | The `service.name` your agent emits. On AgentCore Runtime it is `<runtime name>.DEFAULT`, here `ClaimsAgent_claimsagent.DEFAULT`. Insights belong to an application name. |
+| **Application name** | The `service.name` your agent emits. On AgentCore Runtime it is `<runtime name>.DEFAULT`, for example `Claims<suffix>_dev_claimsagent.DEFAULT`. Insights belong to an application name. |
 | **Agent Insight Store** | Where your account keeps its Insights, one store for each account and Region. |
 | **Online evaluation configuration** | The rule that selects live sessions and runs evaluators on them. Continuous Insights uses the built-in `Builtin.FailureAnalysis` evaluator. |
 | **Managed dataset** | A named set of evaluation scenarios that AgentCore stores for you. This sample keeps its claim scenarios in one, so the test traffic is defined in one place. |
@@ -55,12 +57,12 @@ An insurance company runs a claims agent. A Claims Processor agent decides each 
 
 | You need | Detail |
 |---|---|
-| AWS account | A sandbox account. The claims agent creates about 76 resources. This sample adds one IAM role and one online evaluation configuration. |
+| AWS account | A sandbox account. Review the parent’s synthesized stack before deploying. This sample adds one IAM role and one online evaluation configuration. |
 | Region | `us-east-1`. The scripts default to it. |
-| The claims agent | Deploy the [Event-Driven Claims Agent](../README.md) (the parent folder) into `us-east-1` with `./deploy.sh us-east-1`, as its README describes. Step 1 shows the commands. It creates the AgentCore runtime `ClaimsAgent_claimsagent`. Its prerequisites are Node.js 20 or later, the AgentCore CLI (`npm install -g @aws/agentcore@0.30.0`), the AWS CDK CLI, Docker or Finch, `uv`, and AWS CLI v2. |
+| The claims agent | Follow the [parent CLI v1 deployment guide](../docs/deployment.md) for fresh target configuration, authentication, pinned local CLI, and guarded deployment. Select the same Region for both samples. |
 | Model access | Anthropic Claude Sonnet 4.6 (`global.anthropic.claude-sonnet-4-6`, the Claims Processor) and Claude Haiku 4.5 (`us.anthropic.claude-haiku-4-5-20251001-v1:0`, the Validation Agent), enabled in Amazon Bedrock in `us-east-1`. |
-| Permissions | Permission to create IAM roles and policies, call `bedrock-agentcore-control` and `bedrock-agentcore`, invoke the runtime, and query CloudWatch Logs. Administrator access in a sandbox account is the simplest option. |
-| CloudWatch Transaction Search | Turned on in the account. Check with `aws xray get-trace-segment-destination --region us-east-1`. The output shows `"Status": "ACTIVE"`. To turn it on, run the claims agent's `scripts/enable_observability.py` or follow [Transaction Search](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Transaction-Search.html). Transaction Search is an account-wide setting that bills per ingested span. |
+| Permissions | Permission to create IAM roles and policies, call `bedrock-agentcore-control` and `bedrock-agentcore`, invoke the runtime, and query CloudWatch Logs. Use an approved, scoped sandbox role. |
+| CloudWatch Transaction Search | Turned on in the account. Check with `aws xray get-trace-segment-destination --region us-east-1`. The output shows `"Status": "ACTIVE"`. If it is not already enabled, coordinate with the account owner before following [Transaction Search](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Transaction-Search.html). Transaction Search is an account-wide setting that bills per ingested span. |
 | Tools | Python 3.12 or later, `pip`, `git`, AWS CLI 2.41.0 or later (for the optional CLI commands), and AWS credentials for the sandbox account in your environment. `pip install -r requirements.txt` installs boto3 1.44.5 or later, which has the Agent Insight operations. |
 | An AI coding assistant | Any assistant that edits files in a folder, such as Kiro or Claude Code. Step 6 uses one. |
 
@@ -83,8 +85,9 @@ Two folder names appear in the steps:
 # Clone this repository and deploy the claims agent
 git clone https://github.com/awslabs/agentcore-samples.git
 cd agentcore-samples/02-use-cases/02-workflow-automation-agents/event-driven-claims-agent   # <claims-agent-dir>
-./deploy.sh us-east-1
-python3 scripts/test_invoke.py --region us-east-1
+# Complete the fresh configuration and auth steps in docs/deployment.md first.
+./deploy.sh --allow-cloud
+python3 scripts/test_invoke.py --allow-cloud --prompt 'Review a synthetic claim.'
 
 # Install this sample's scripts
 cd continuous-insights   # <sample-dir>
@@ -92,14 +95,7 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-**What you should see.** `deploy.sh` finishes without an error and creates the runtime `ClaimsAgent_claimsagent`. `test_invoke.py` prints the claims agent's answer to a test claim. Deployment takes 20 to 30 minutes.
-
-**If it does not match.** Two issues in the claims agent's deployment are known:
-
-- `./deploy.sh` stops at the CDK step because the AgentCore CLI does not accept the project's `aws-cdk` version. In `agentcore/cdk/package.json`, change `"aws-cdk": "^2.1128.0"` to `"aws-cdk": "~2.1126.0"`, then run `./deploy.sh us-east-1` again.
-- The first `./deploy.sh` fails with `DiscoveryUrl is not a valid URL`. Run `agentcore remove credential --name cognito-gateway-m2m --yes` in `<claims-agent-dir>` (it changes local configuration only), then run `./deploy.sh us-east-1` again.
-
-For other deployment errors, use the claims agent's own README.
+**What you should see.** The parent deploys a uniquely named Runtime. Confirm its exact physical name and Region against your owned stack before registering. On failure keep the deployment receipt and follow the parent recovery guide; do not remove credentials or change CDK pins to retry.
 
 ### Step 2: Register the deployed runtime
 
@@ -108,10 +104,13 @@ For other deployment errors, use the claims agent's own README.
 **Run.**
 
 ```bash
-python scripts/register_agent.py --name ClaimsAgent
+# Match the ARN to your parent deployment, then set RUNTIME_NAME to its exact name.
+aws bedrock-agentcore-control list-agent-runtimes --region "${AWS_REGION:?Set the deployment Region}" \
+  --query 'agentRuntimes[].[agentRuntimeName,agentRuntimeArn,status]' --output table
+python scripts/register_agent.py --name ClaimsAgent --runtime-name "${RUNTIME_NAME:?Set the exact deployed Runtime name}" --region "${AWS_REGION:?Set the deployment Region}"
 ```
 
-`--name` labels the state file, the evaluation configuration, and the evaluation role. Start it with a letter and use only letters, digits, and underscores (up to 48 characters). If your runtime has a different name, add `--runtime-name <name>`. Add `--region <region>` only if you deployed outside `us-east-1`.
+`--name` labels the state file, the evaluation configuration, and the evaluation role. Start it with a letter and use only letters, digits, and underscores (up to 48 characters). `--runtime-name` is required and must identify the deployed Runtime, not this state label. Outputs below from the earlier example use its historical Runtime name.
 
 **What you should see.**
 
@@ -287,12 +286,7 @@ To decide whether a change fits, read each Insight's root causes in `FAILURES.md
 
 **Review the changes.** Read the whole `git diff` before you deploy. Check that the prompts, the tool descriptions, and the code agree, and that each change matches your business rules. For example, decide whether a claim from an email address that is not on the policy should be rejected or sent to a human reviewer. In our run, we accepted the assistant's changes as they were. The smoke test in step 8 then found one problem, which the assistant fixed in a second pass (see [Sample results](#sample-results)).
 
-**Reference patch.** To skip the coding assistant, apply the patch from our run, [`patches/claims-agent-insight-fixes.patch`](patches/claims-agent-insight-fixes.patch), from inside `<claims-agent-dir>`:
-
-```bash
-cd <claims-agent-dir>
-patch -p1 < <sample-dir>/patches/claims-agent-insight-fixes.patch
-```
+**Historical reference only.** The [original patch](patches/claims-agent-insight-fixes.patch) illustrates changes from the pre-migration run. It does not apply to the v1 parent. Use your own insight evidence and validate changes against the current routing and tests instead.
 
 The patch holds the coding assistant's changes from our run:
 
@@ -313,9 +307,9 @@ The patch holds the coding assistant's changes from our run:
 
 ```bash
 cd <claims-agent-dir>
-./deploy.sh us-east-1
+./deploy.sh --allow-cloud
 
-cd ../../../01-features/06-observe-evaluate-optimize-your-agent/04-continuous-insights   # <sample-dir>
+cd continuous-insights   # <sample-dir>
 python scripts/drive.py --name ClaimsAgent --count 100 --concurrency 20
 ```
 
@@ -400,14 +394,14 @@ python scripts/cleanup.py --name ClaimsAgent --delete-logs
 
 # The claims agent and its resources
 cd <claims-agent-dir>
-./scripts/destroy.sh us-east-1
+./destroy.sh --allow-cloud
 ```
 
 `cleanup.py` asks you to type `yes` (`--yes` skips the prompt). It removes the online evaluation configuration, the evaluation role with its inline policies, the scenario dataset, and, with `--delete-logs`, the evaluation results log group. Delete `agent_state_ClaimsAgent.json`, `sessions_ClaimsAgent.jsonl`, and `insights/` from `<sample-dir>` when you no longer need them.
 
 Two account-wide settings stay in place:
 
-- **The Agent Insight Store.** To disable it, run `aws bedrock-agentcore-control update-agent-insight-store --agent-insight-store-id default-insight-store --enablement-status DISABLED --region us-east-1`. **Disabling the store deletes the stored Insights for every application in the account.**
+- **The Agent Insight Store.** Leave the account-wide store in place. Disabling it deletes the stored Insights for every application in the account.
 - **CloudWatch Transaction Search.** It bills per ingested span for every traced workload in the account. Turn it off only if nothing else needs it.
 
 **What you should see.** One `deleted` line for each resource, then `Done. Remove agent_state_ClaimsAgent.json when you no longer need it.` A resource that is already gone prints `skip ... (already gone)`.

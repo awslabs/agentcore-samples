@@ -87,28 +87,53 @@ By default, harness runs on Amazon Linux 2023 with Python. Custom containers let
 Custom container configuration is supported via the AgentCore CLI:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
-agentcore create --name mycontaineragent --model-provider bedrock
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+agentcore create --name containeragent
+cd containeragent
+agentcore add harness --name containeragent \
+  --container-uri public.ecr.aws/docker/library/node:slim
 ```
 
-The interactive wizard lets you choose **Custom Environment** and specify a container URI. After configuring:
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
+`--container-uri` writes `environmentArtifact.containerConfiguration.containerUri` to `app/containeragent/harness.yaml`. Use `--dockerfile <path>` instead to build the image from a local Dockerfile. After configuring:
 
 ```bash
 agentcore deploy
-agentcore invoke --harness mycontaineragent \
+agentcore invoke --harness containeragent \
   --session-id "$(uuidgen)" \
-  "Write a Node.js HTTP server and test it."
+  --prompt "Write a Node.js HTTP server and test it."
 ```
 
 ## Clean Up
 
+Clean up with the same path you used to create the resources.
+
+### CLI project (`containeragent`)
+
+Run these from the `containeragent` project directory that created the resources. They remove only this project's harness:
+
+```bash
+cd containeragent
+agentcore remove harness --name containeragent
+agentcore deploy --yes
+```
+
+> **Warning:** once nothing is left in the project, `agentcore deploy --yes` deletes the project's CloudFormation stack. Run it only in the project you want to tear down.
+
+### Python/boto3 helper (`custom_container.py`)
+
+`custom_container.py` deletes its harness and IAM role when it finishes. If you ran it with `--skip-cleanup`, delete them with the harness ID it printed (run from `01-features/01-harness/` so `utils` imports):
+
 ```python
-control.delete_harness(harnessId=harness_id)
+from utils.client import get_agentcore_control_client
 from utils.iam import delete_harness_role
+
+get_agentcore_control_client().delete_harness(harnessId="<harness-id>")
 delete_harness_role()
 ```
 
