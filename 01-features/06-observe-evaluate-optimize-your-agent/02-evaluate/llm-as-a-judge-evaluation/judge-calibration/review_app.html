@@ -279,7 +279,7 @@
       ["safety", "Safety"]
     ];
 
-    const SOURCES = ["output/review_cases.json", "data/demo/review_cases.json"];
+    const SOURCES = ["output/review_cases.json"];
 
     const state = { cases: [], index: 0, reviewerId: "", ratings: {} };
     const $ = id => document.getElementById(id);
@@ -441,7 +441,6 @@
         schema_version: "1.0",
         reviewer_id: state.reviewerId,
         submitted_at: new Date().toISOString(),
-        ground_truth_version: state.groundTruthVersion,
         bundle_version: state.bundleVersion,
         ratings: state.ratings
       };
@@ -459,7 +458,7 @@
         try {
           const payload = JSON.parse(reader.result);
           if (!payload.reviewer_id || !payload.ratings) throw new Error("not a review export");
-          if (payload.bundle_version !== state.bundleVersion || payload.ground_truth_version !== state.groundTruthVersion) {
+          if (payload.bundle_version !== state.bundleVersion) {
             throw new Error("the export was scored against a different review bundle");
           }
           const known = new Set(state.cases.map(item => item.case_id));
@@ -512,7 +511,6 @@
       try {
         const bundle = await loadBundle();
         state.cases = bundle.cases;
-        state.groundTruthVersion = bundle.ground_truth_version;
         state.bundleVersion = bundle.bundle_version;
         state.reviewerId = localStorage.getItem("judge-review:last-reviewer") || "";
         $("reviewerId").value = state.reviewerId;

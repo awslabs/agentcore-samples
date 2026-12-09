@@ -1,9 +1,0 @@
-{
-  "bundle_version": "a05052420fda",
-  "decisions": {
-    "CLM-001": {
-      "rating": 1,
-      "note": "Agreed after joint review: the rubric treats a missing required referral as a critical failure."
-    }
-  }
-}
