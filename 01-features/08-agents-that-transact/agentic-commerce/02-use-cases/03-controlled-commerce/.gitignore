@@ -5,7 +5,6 @@ build/
 logs/
 .venv/
 node_modules/
-package-lock.json
 .env
 *.pem
 **/aws-targets.json
