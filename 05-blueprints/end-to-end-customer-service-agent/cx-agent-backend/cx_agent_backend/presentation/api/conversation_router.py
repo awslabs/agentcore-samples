@@ -1,7 +1,6 @@
 """FastAPI router for conversation endpoints."""
 
 import logging
-import time
 from uuid import UUID
 
 from dependency_injector.wiring import Provide, inject
@@ -24,10 +23,14 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["conversations"])
 
 
-@router.get("/ping", response_model=HealthResponse)
+@router.get("/ping", response_model=HealthResponse, response_model_exclude_none=True)
 async def ping() -> HealthResponse:
-    """Health check endpoint."""
-    return HealthResponse(time_of_last_update=int(time.time()))
+    """Health check endpoint.
+
+    time_of_last_update is omitted on purpose. A timestamp that advances on every ping
+    stops the AgentCore idle timeout from ever firing.
+    """
+    return HealthResponse()
 
 
 def _message_to_schema(message: Message) -> MessageSchema:

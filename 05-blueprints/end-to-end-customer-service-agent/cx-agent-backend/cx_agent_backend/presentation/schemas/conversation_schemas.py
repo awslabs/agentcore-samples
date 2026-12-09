@@ -95,7 +95,13 @@ class HealthResponse(BaseModel):
     """Health check response model."""
 
     status: str = Field(default="Healthy")
-    time_of_last_update: int = Field(..., description="Unix timestamp of last update")
+    time_of_last_update: int | None = Field(
+        default=None,
+        description=(
+            "Unix timestamp of the last status change. Leave unset unless the status "
+            "changed; advancing it on every ping prevents the idle timeout from firing."
+        ),
+    )
 
 
 class ErrorResponse(BaseModel):
