@@ -96,11 +96,7 @@ def check_versions(python_version, node_text: str, cli_text: str) -> None:
     if node is None or node < MIN_NODE:
         raise Fatal(2, "node: Node.js 20.12 or later is required (only to run the pinned AgentCore CLI)")
     if _version(cli_text) != _version(CLI_VERSION):
-        raise Fatal(
-            2,
-            f"agentcore CLI: version {CLI_VERSION} is required; "
-            "run `npm install --no-package-lock --ignore-scripts` in the sample",
-        )
+        raise Fatal(2, f"agentcore CLI: version {CLI_VERSION} is required; run `npm ci --ignore-scripts` in the sample")
 
 
 def check_identity(sts) -> tuple[str, str]:

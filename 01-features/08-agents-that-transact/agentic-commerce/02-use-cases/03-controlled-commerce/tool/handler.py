@@ -54,7 +54,13 @@ from pathlib import Path
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import BotoCoreError, ClientError, ParamValidationError
+from botocore.exceptions import (
+    BotoCoreError,
+    ClientError,
+    ConnectTimeoutError,
+    EndpointConnectionError,
+    ParamValidationError,
+)
 from sample import awslog
 from sample.redact import redact, redact_text
 
@@ -124,16 +130,31 @@ def payments_client():
 
 
 def dynamodb_client():
-    """One attempt per call. The spend counter's ADD isn't idempotent, so a botocore retry after a lost response
-    could count or release an amount twice. A failed call fails closed instead: a reserve refuses the checkout
-    with limit_check_unavailable, a failed release leaves the amount counted, and a cart write gives cart_busy or
-    cart_unavailable."""
+    """Cart reads and conditional cart writes, with botocore's standard retries. A retried write that had already
+    applied fails its condition, and the callers handle that (cart_busy, the lock re-read, already_saved)."""
     if "dynamodb" not in _clients:
-        client = boto3.Session().client(
-            "dynamodb", config=Config(retries={"total_max_attempts": 1}, read_timeout=5, connect_timeout=3)
-        )
+        client = boto3.Session().client("dynamodb", config=Config(read_timeout=5, connect_timeout=3))
         _clients["dynamodb"] = awslog.install(client)
     return _clients["dynamodb"]
+
+
+def spend_client():
+    """The spend counter's ADD in reserve() and release(), with botocore's retries off. ADD isn't idempotent, so a
+    retry after a lost response could count or release an amount twice. _spend_update retries only errors that
+    prove the write was never applied (throttling, a connection that could not be opened). Any other failure
+    fails closed: a reserve refuses the checkout with limit_check_unavailable, and a failed release leaves the
+    amount counted."""
+    if "spend" not in _clients:
+        client = boto3.Session().client(
+            "dynamodb",
+            config=Config(
+                retries={"total_max_attempts": 1},
+                read_timeout=SPEND_READ_TIMEOUT_S,
+                connect_timeout=SPEND_CONNECT_TIMEOUT_S,
+            ),
+        )
+        _clients["spend"] = awslog.install(client)
+    return _clients["spend"]
 
 
 def amount_string(value, name: str = "expected_total") -> str:
@@ -199,6 +220,46 @@ def _spend_key(buyer_id: str, day: str) -> dict:
     return {"pk": {"S": f"{buyer_id}#{day}"}}
 
 
+# Errors that prove the spend counter's non-idempotent ADD was never applied, so they are safe to retry:
+# DynamoDB rejects a throttled request before applying it, and a connection that could not be opened sent
+# nothing. A read timeout, a dropped connection or a 5xx may have applied it, so those are final.
+SPEND_THROTTLE_CODES = ("ProvisionedThroughputExceededException", "ThrottlingException", "RequestLimitExceeded")
+SPEND_NOT_SENT = (EndpointConnectionError, ConnectTimeoutError)
+SPEND_RETRIES = 5
+SPEND_BACKOFF_BASE_S = 0.05
+SPEND_BACKOFF_CAP_S = 1.0
+# One spend attempt takes at most SPEND_ATTEMPT_S (connect plus read timeout). A retry runs only if it can
+# finish by SPEND_BUDGET_S after the first try started, so the whole update, retries included, takes at most
+# SPEND_BUDGET_S and an unreachable or slow endpoint can't use up the Lambda's time before CreatePaymentIntent.
+SPEND_CONNECT_TIMEOUT_S = 1
+SPEND_READ_TIMEOUT_S = 2
+SPEND_ATTEMPT_S = SPEND_CONNECT_TIMEOUT_S + SPEND_READ_TIMEOUT_S
+SPEND_BUDGET_S = 6.0
+_jitter = secrets.SystemRandom()
+_monotonic = time.monotonic
+
+
+def _spend_update(**kwargs) -> None:
+    """One spend-counter UpdateItem. Retried up to SPEND_RETRIES times, with full-jitter exponential backoff,
+    only when the error proves the write was never applied, and only while a whole attempt still fits
+    SPEND_BUDGET_S."""
+    deadline = _monotonic() + SPEND_BUDGET_S
+    for retry in range(SPEND_RETRIES + 1):
+        try:
+            spend_client().update_item(**kwargs)
+            return
+        except ClientError as e:
+            if e.response.get("Error", {}).get("Code") not in SPEND_THROTTLE_CODES:
+                raise
+            error = e
+        except SPEND_NOT_SENT as e:
+            error = e
+        delay_s = _jitter.uniform(0, min(SPEND_BACKOFF_CAP_S, SPEND_BACKOFF_BASE_S * 2**retry))
+        if retry == SPEND_RETRIES or _monotonic() + delay_s + SPEND_ATTEMPT_S > deadline:
+            raise error
+        _sleep(delay_s)
+
+
 def reserve(buyer_id: str, amount: str, limit: Decimal, day: str) -> str | None:
     """Reserve `amount` against the limit for `day`. Returns an error code, or None when reserved.
 
@@ -209,7 +270,7 @@ def reserve(buyer_id: str, amount: str, limit: Decimal, day: str) -> str | None:
         return "buyer_limit_exceeded"
     expires = int((_now() + dt.timedelta(days=2)).timestamp())
     try:
-        dynamodb_client().update_item(
+        _spend_update(
             TableName=os.environ["SPEND_TABLE"],
             Key=_spend_key(buyer_id, day),
             UpdateExpression="ADD spent :amount SET expiresAt = if_not_exists(expiresAt, :expires)",
@@ -235,7 +296,7 @@ def release(buyer_id: str, amount: str, day: str) -> bool:
     created. The row keeps an expiry."""
     expires = int((_now() + dt.timedelta(days=2)).timestamp())
     try:
-        dynamodb_client().update_item(
+        _spend_update(
             TableName=os.environ["SPEND_TABLE"],
             Key=_spend_key(buyer_id, day),
             UpdateExpression="ADD spent :minusAmount SET expiresAt = if_not_exists(expiresAt, :expires)",
@@ -798,7 +859,8 @@ def checkout(event: dict, base: dict, remaining_ms=None) -> dict:
         try:
             _start_checkout(buyer_id, session_id, cart, client_token, total, reserved, day, lines)
         except CartError as e:
-            # A timeout or server error on the lock write doesn't prove it didn't apply. Re-read the cart: if it is locked with this token, keep the
+            # A timeout or server error on the lock write doesn't prove it didn't apply (and a botocore retry of
+            # an applied write fails its condition). Re-read the cart: if it is locked with this token, keep the
             # reservation, because the next checkout replays this token without reserving again. Release only
             # when the lock definitely isn't there; if the cart can't be read, keep it (fail closed).
             try:
