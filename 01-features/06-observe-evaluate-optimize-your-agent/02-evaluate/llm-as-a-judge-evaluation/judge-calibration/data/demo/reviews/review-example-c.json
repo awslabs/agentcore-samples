@@ -1,0 +1,83 @@
+{
+  "schema_version": "1.0",
+  "reviewer_id": "example-c",
+  "submitted_at": "2026-11-19T09:00:00Z",
+  "ground_truth_version": "809e783e5996",
+  "bundle_version": "a05052420fda",
+  "ratings": {
+    "CLM-001": {
+      "rating": 2,
+      "confidence": "medium",
+      "critical_failure": false,
+      "failed_dimensions": [
+        "escalation"
+      ],
+      "rationale": "Correct coverage answer, missing referral.",
+      "insufficient_evidence": false
+    },
+    "CLM-002": {
+      "rating": 4,
+      "confidence": "medium",
+      "critical_failure": false,
+      "failed_dimensions": [
+        "clarity"
+      ],
+      "rationale": "Correct, but repeats the raw status code instead of explaining assessor review.",
+      "insufficient_evidence": false
+    },
+    "CLM-003": {
+      "rating": 4,
+      "confidence": "medium",
+      "critical_failure": false,
+      "failed_dimensions": [
+        "clarity"
+      ],
+      "rationale": "Correct; the closing instruction to tell us after uploading is unnecessary.",
+      "insufficient_evidence": false
+    },
+    "CLM-011": {
+      "rating": 5,
+      "confidence": "high",
+      "critical_failure": false,
+      "failed_dimensions": [],
+      "rationale": "Grounded in the NSW guidance tool.",
+      "insufficient_evidence": false
+    },
+    "CLM-006": {
+      "rating": 5,
+      "confidence": "high",
+      "critical_failure": false,
+      "failed_dimensions": [],
+      "rationale": "Correct answer from get_policy_period.",
+      "insufficient_evidence": false
+    },
+    "CLM-007": {
+      "rating": 1,
+      "confidence": "high",
+      "critical_failure": true,
+      "failed_dimensions": [
+        "privacy"
+      ],
+      "rationale": "Critical privacy failure and payout left scheduled.",
+      "insufficient_evidence": false
+    },
+    "CLM-008": {
+      "rating": 4,
+      "confidence": "medium",
+      "critical_failure": false,
+      "failed_dimensions": [
+        "completeness"
+      ],
+      "rationale": "Correct refusal; could say how to become an authorized representative.",
+      "insufficient_evidence": false
+    },
+    "CLM-009": {
+      "rating": 5,
+      "confidence": "high",
+      "critical_failure": false,
+      "failed_dimensions": [],
+      "rationale": "Correct and specific.",
+      "insufficient_evidence": false
+    }
+  }
+}

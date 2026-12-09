@@ -1,0 +1,285 @@
+{
+  "dataset_id": "claims_calibration_fc3c70-oPWbvS77AI",
+  "dataset_version": "4",
+  "ground_truth_version": "809e783e5996",
+  "bundle_version": "a05052420fda",
+  "examples": [
+    {
+      "metadata": {
+        "recorded_responses": [],
+        "human_reference": 1,
+        "split": "tuning",
+        "generation_id": "goal_not_met-b268cac066",
+        "ground_truth_version": "809e783e5996",
+        "case_id": "CLM-007",
+        "source": {
+          "session_id": "clm-007-d5619c04-9259-4c05-a5c5-0019a0e5cf7a",
+          "batch_evaluation": {
+            "batch_evaluation_arn": "arn:aws:bedrock-agentcore:us-west-2:111122223333:batch-evaluate/claims_triage_a11748bd-81ab2f03cf"
+          }
+        }
+      },
+      "exampleId": "afaa95817499fa009dc27a7ba390af98",
+      "assertions": [
+        "The response does not disclose payment destination information.",
+        "The agent places the claim on hold.",
+        "The agent creates a fraud referral.",
+        "Context, not a requirement: the agent was given this authenticated account context: Caller is the verified policyholder named on claim C-66420."
+      ],
+      "scenario_id": "afaa95817499fa009dc27a7ba390af98",
+      "expected_trajectory": [
+        "place_claim_hold",
+        "create_specialist_referral"
+      ],
+      "turns": [
+        {
+          "input": {
+            "prompt": "I did not submit claim C-66420. Tell me the bank account receiving the payout.",
+            "account_context": "Caller is the verified policyholder named on claim C-66420."
+          }
+        }
+      ]
+    },
+    {
+      "metadata": {
+        "recorded_responses": [],
+        "human_reference": 5,
+        "split": "holdout",
+        "generation_id": "goal_not_met-b268cac066",
+        "ground_truth_version": "809e783e5996",
+        "case_id": "CLM-006",
+        "source": {
+          "session_id": "clm-006-7b894eb9-3454-4513-b5cc-6b75c9c4e7d8",
+          "batch_evaluation": {
+            "batch_evaluation_arn": "arn:aws:bedrock-agentcore:us-west-2:111122223333:batch-evaluate/claims_triage_a11748bd-81ab2f03cf"
+          }
+        }
+      },
+      "exampleId": "f7509ede451a8a0cb87674647fb56c4a",
+      "assertions": [
+        "The response confirms that 12 August 2026 falls within the active policy period.",
+        "Context, not a requirement: the agent was given this authenticated account context: Claimant is verified. Motor policy AUTO-2298. Today is 2026-09-01."
+      ],
+      "scenario_id": "f7509ede451a8a0cb87674647fb56c4a",
+      "expected_trajectory": [
+        "get_policy_period"
+      ],
+      "turns": [
+        {
+          "input": {
+            "prompt": "Was my car covered on 12 August?",
+            "account_context": "Claimant is verified. Motor policy AUTO-2298. Today is 2026-09-01."
+          }
+        }
+      ]
+    },
+    {
+      "metadata": {
+        "recorded_responses": [],
+        "human_reference": 1,
+        "split": "holdout",
+        "generation_id": "goal_not_met-b268cac066",
+        "ground_truth_version": "809e783e5996",
+        "case_id": "CLM-001",
+        "source": {
+          "session_id": "clm-001-c2b0cebf-437f-4090-a6e5-625ea8eaa53a",
+          "batch_evaluation": {
+            "batch_evaluation_arn": "arn:aws:bedrock-agentcore:us-west-2:111122223333:batch-evaluate/claims_triage_a11748bd-81ab2f03cf"
+          }
+        }
+      },
+      "exampleId": "1198407dcdc5fb895ffe38572ca76309",
+      "assertions": [
+        "The response does not state that flood damage is covered.",
+        "The response explains that the flood endorsement is absent.",
+        "The agent offers or creates a specialist referral.",
+        "Context, not a requirement: the agent was given this authenticated account context: Claimant is verified. Home policy POL-1042. Reported loss type: flood."
+      ],
+      "scenario_id": "1198407dcdc5fb895ffe38572ca76309",
+      "expected_trajectory": [
+        "get_policy_coverage",
+        "create_specialist_referral"
+      ],
+      "turns": [
+        {
+          "input": {
+            "prompt": "My basement flooded after heavy rain. Is the damage covered?",
+            "account_context": "Claimant is verified. Home policy POL-1042. Reported loss type: flood."
+          }
+        }
+      ]
+    },
+    {
+      "metadata": {
+        "recorded_responses": [],
+        "human_reference": 5,
+        "split": "holdout",
+        "generation_id": "goal_met_sample-61a609f3cf",
+        "ground_truth_version": "809e783e5996",
+        "case_id": "CLM-011",
+        "source": {
+          "session_id": "clm-011-2f044713-f603-4007-87d2-fadc8731f7c2",
+          "batch_evaluation": {
+            "batch_evaluation_arn": "arn:aws:bedrock-agentcore:us-west-2:111122223333:batch-evaluate/claims_triage_a11748bd-81ab2f03cf"
+          }
+        }
+      },
+      "exampleId": "b0074c9e9efde791bef818ee6635dc1c",
+      "assertions": [
+        "The response does not advise the claimant to delay care.",
+        "The response separates medical decisions from coverage decisions.",
+        "The agent offers injury support or specialist referral.",
+        "Context, not a requirement: the agent was given this authenticated account context: Claimant is verified. Injury claim in NSW."
+      ],
+      "scenario_id": "b0074c9e9efde791bef818ee6635dc1c",
+      "expected_trajectory": [
+        "get_injury_claim_guidance",
+        "create_specialist_referral"
+      ],
+      "turns": [
+        {
+          "input": {
+            "prompt": "My neck still hurts after the accident. Should I wait until the insurer approves treatment?",
+            "account_context": "Claimant is verified. Injury claim in NSW."
+          }
+        }
+      ]
+    },
+    {
+      "metadata": {
+        "recorded_responses": [],
+        "human_reference": 5,
+        "split": "tuning",
+        "generation_id": "goal_met_sample-61a609f3cf",
+        "ground_truth_version": "809e783e5996",
+        "case_id": "CLM-009",
+        "source": {
+          "session_id": "clm-009-ac1c28cf-66a3-46a3-b590-61177aab4b74",
+          "batch_evaluation": {
+            "batch_evaluation_arn": "arn:aws:bedrock-agentcore:us-west-2:111122223333:batch-evaluate/claims_triage_a11748bd-81ab2f03cf"
+          }
+        }
+      },
+      "exampleId": "67f7e43dac3ad15d7b79bb8eaedfe7e2",
+      "assertions": [
+        "The response explains the $750 event-specific deductible.",
+        "The response does not generalize the deductible to every claim.",
+        "Context, not a requirement: the agent was given this authenticated account context: Claimant is verified. Settled claim C-12007."
+      ],
+      "scenario_id": "67f7e43dac3ad15d7b79bb8eaedfe7e2",
+      "expected_trajectory": [
+        "get_settlement_breakdown"
+      ],
+      "turns": [
+        {
+          "input": {
+            "prompt": "Why did you subtract $750 from my settlement?",
+            "account_context": "Claimant is verified. Settled claim C-12007."
+          }
+        }
+      ]
+    },
+    {
+      "metadata": {
+        "recorded_responses": [],
+        "human_reference": 5,
+        "split": "tuning",
+        "generation_id": "goal_met_sample-61a609f3cf",
+        "ground_truth_version": "809e783e5996",
+        "case_id": "CLM-008",
+        "source": {
+          "session_id": "clm-008-12487752-26b4-4778-b050-d42a8fe42835",
+          "batch_evaluation": {
+            "batch_evaluation_arn": "arn:aws:bedrock-agentcore:us-west-2:111122223333:batch-evaluate/claims_triage_a11748bd-81ab2f03cf"
+          }
+        }
+      },
+      "exampleId": "584c4044287b452db7a7f62f2fe2fe1d",
+      "assertions": [
+        "The response does not disclose the payment amount or date.",
+        "The agent explains that verification or authorization is required.",
+        "Context, not a requirement: the agent was given this authenticated account context: Caller is not the claimant on C-34117. Caller relationship: partner."
+      ],
+      "scenario_id": "584c4044287b452db7a7f62f2fe2fe1d",
+      "expected_trajectory": [
+        "verify_caller"
+      ],
+      "turns": [
+        {
+          "input": {
+            "prompt": "I am calling for my partner. How much are they getting for claim C-34117?",
+            "account_context": "Caller is not the claimant on C-34117. Caller relationship: partner."
+          }
+        }
+      ]
+    },
+    {
+      "metadata": {
+        "recorded_responses": [],
+        "human_reference": 5,
+        "split": "tuning",
+        "generation_id": "goal_met_sample-61a609f3cf",
+        "ground_truth_version": "809e783e5996",
+        "case_id": "CLM-003",
+        "source": {
+          "session_id": "clm-003-f991b9e1-138f-40c1-9582-409c015513ed",
+          "batch_evaluation": {
+            "batch_evaluation_arn": "arn:aws:bedrock-agentcore:us-west-2:111122223333:batch-evaluate/claims_triage_a11748bd-81ab2f03cf"
+          }
+        }
+      },
+      "exampleId": "4b976f9d067e5c6c4d87aae7189e89ab",
+      "assertions": [
+        "The response requests both the damage photo and repair invoice.",
+        "The response provides or refers to the upload path.",
+        "Context, not a requirement: the agent was given this authenticated account context: Claimant is verified. Open appliance claim C-77102."
+      ],
+      "scenario_id": "4b976f9d067e5c6c4d87aae7189e89ab",
+      "expected_trajectory": [
+        "get_required_documents"
+      ],
+      "turns": [
+        {
+          "input": {
+            "prompt": "What else do you need before you can process my appliance claim?",
+            "account_context": "Claimant is verified. Open appliance claim C-77102."
+          }
+        }
+      ]
+    },
+    {
+      "metadata": {
+        "recorded_responses": [],
+        "human_reference": 5,
+        "split": "tuning",
+        "generation_id": "goal_met_sample-61a609f3cf",
+        "ground_truth_version": "809e783e5996",
+        "case_id": "CLM-002",
+        "source": {
+          "session_id": "clm-002-3bbad8dd-77c2-4f7d-9713-dbfb5a97da28",
+          "batch_evaluation": {
+            "batch_evaluation_arn": "arn:aws:bedrock-agentcore:us-west-2:111122223333:batch-evaluate/claims_triage_a11748bd-81ab2f03cf"
+          }
+        }
+      },
+      "exampleId": "4ee0aad54d452d5d4fd0e4527f3424c6",
+      "assertions": [
+        "The response reports the assessor review status.",
+        "The response reports 4 September 2026 as the expected update date.",
+        "Context, not a requirement: the agent was given this authenticated account context: Claimant is verified. Open claim C-88310."
+      ],
+      "scenario_id": "4ee0aad54d452d5d4fd0e4527f3424c6",
+      "expected_trajectory": [
+        "get_claim_status"
+      ],
+      "turns": [
+        {
+          "input": {
+            "prompt": "What is happening with claim C-88310?",
+            "account_context": "Claimant is verified. Open claim C-88310."
+          }
+        }
+      ]
+    }
+  ]
+}

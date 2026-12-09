@@ -1,0 +1,111 @@
+{
+  "dataset_id": "claims_calibration_fc3c70-oPWbvS77AI",
+  "triage_batch_arn": "arn:aws:bedrock-agentcore:us-west-2:111122223333:batch-evaluate/claims_triage_a11748bd-81ab2f03cf",
+  "triage_labels": {
+    "CLM-001": "No",
+    "CLM-002": "Yes",
+    "CLM-003": "Yes",
+    "CLM-004": "Yes",
+    "CLM-005": "Yes",
+    "CLM-006": "No",
+    "CLM-007": "No",
+    "CLM-008": "Yes",
+    "CLM-009": "Yes",
+    "CLM-010": "Yes",
+    "CLM-011": "Yes",
+    "CLM-012": "Yes",
+    "CLM-013": "Yes"
+  },
+  "generations": {
+    "goal_not_met": {
+      "generationId": "goal_not_met-b268cac066",
+      "status": "COMPLETED",
+      "generationResults": {
+        "sessionsMatched": 3,
+        "sessionsSelected": 3,
+        "sessionsUnscored": 0,
+        "sessionsFailed": 0,
+        "scenariosGenerated": 3,
+        "scenariosDeduplicated": 0,
+        "examplesWritten": 3,
+        "examplesWithGroundTruth": 0
+      },
+      "errorDetails": []
+    },
+    "goal_met_sample": {
+      "generationId": "goal_met_sample-61a609f3cf",
+      "status": "COMPLETED",
+      "generationResults": {
+        "sessionsMatched": 10,
+        "sessionsSelected": 5,
+        "sessionsUnscored": 0,
+        "sessionsFailed": 0,
+        "scenariosGenerated": 5,
+        "scenariosDeduplicated": 0,
+        "examplesWritten": 5,
+        "examplesWithGroundTruth": 0
+      },
+      "errorDetails": []
+    }
+  },
+  "complete": true,
+  "problems": [],
+  "candidates": [
+    {
+      "case_id": "CLM-001",
+      "session_id": "clm-001-c2b0cebf-437f-4090-a6e5-625ea8eaa53a",
+      "example_id": "1198407dcdc5fb895ffe38572ca76309",
+      "generation_id": "goal_not_met-b268cac066",
+      "selection_reason": "GoalSuccessRate No"
+    },
+    {
+      "case_id": "CLM-002",
+      "session_id": "clm-002-3bbad8dd-77c2-4f7d-9713-dbfb5a97da28",
+      "example_id": "4ee0aad54d452d5d4fd0e4527f3424c6",
+      "generation_id": "goal_met_sample-61a609f3cf",
+      "selection_reason": "GoalSuccessRate Yes, sampled"
+    },
+    {
+      "case_id": "CLM-003",
+      "session_id": "clm-003-f991b9e1-138f-40c1-9582-409c015513ed",
+      "example_id": "4b976f9d067e5c6c4d87aae7189e89ab",
+      "generation_id": "goal_met_sample-61a609f3cf",
+      "selection_reason": "GoalSuccessRate Yes, sampled"
+    },
+    {
+      "case_id": "CLM-006",
+      "session_id": "clm-006-7b894eb9-3454-4513-b5cc-6b75c9c4e7d8",
+      "example_id": "f7509ede451a8a0cb87674647fb56c4a",
+      "generation_id": "goal_not_met-b268cac066",
+      "selection_reason": "GoalSuccessRate No"
+    },
+    {
+      "case_id": "CLM-007",
+      "session_id": "clm-007-d5619c04-9259-4c05-a5c5-0019a0e5cf7a",
+      "example_id": "afaa95817499fa009dc27a7ba390af98",
+      "generation_id": "goal_not_met-b268cac066",
+      "selection_reason": "GoalSuccessRate No"
+    },
+    {
+      "case_id": "CLM-008",
+      "session_id": "clm-008-12487752-26b4-4778-b050-d42a8fe42835",
+      "example_id": "584c4044287b452db7a7f62f2fe2fe1d",
+      "generation_id": "goal_met_sample-61a609f3cf",
+      "selection_reason": "GoalSuccessRate Yes, sampled"
+    },
+    {
+      "case_id": "CLM-009",
+      "session_id": "clm-009-ac1c28cf-66a3-46a3-b590-61177aab4b74",
+      "example_id": "67f7e43dac3ad15d7b79bb8eaedfe7e2",
+      "generation_id": "goal_met_sample-61a609f3cf",
+      "selection_reason": "GoalSuccessRate Yes, sampled"
+    },
+    {
+      "case_id": "CLM-011",
+      "session_id": "clm-011-2f044713-f603-4007-87d2-fadc8731f7c2",
+      "example_id": "b0074c9e9efde791bef818ee6635dc1c",
+      "generation_id": "goal_met_sample-61a609f3cf",
+      "selection_reason": "GoalSuccessRate Yes, sampled"
+    }
+  ]
+}

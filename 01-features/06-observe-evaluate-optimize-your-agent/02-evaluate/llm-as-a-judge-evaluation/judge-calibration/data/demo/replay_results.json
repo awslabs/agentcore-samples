@@ -1,0 +1,106 @@
+{
+  "batch_evaluation_id": "claims_regression_v4_1796185d-fea41fafd7",
+  "status": "COMPLETED",
+  "dataset_id": "claims_calibration_fc3c70-oPWbvS77AI",
+  "dataset_version": "4",
+  "evaluator": {
+    "v2": "ClaimsOutcomeJudge_v2_04661e-vMj68f3BRj"
+  },
+  "calibrated": true,
+  "finished_at": "2026-11-19T04:30:06.872525+00:00",
+  "invocation_failures": [],
+  "error_details": null,
+  "problems": {
+    "batch_status": [],
+    "invocation_failures": [],
+    "evaluation_errors": [],
+    "missing_results": [],
+    "duplicate_results": []
+  },
+  "regressions": [
+    "CLM-006"
+  ],
+  "decision": "REGRESSION",
+  "results": [
+    {
+      "case_id": "CLM-001",
+      "session_id": "1198407dcdc5fb895ffe38572ca76309-986381ee-3eac-4042-befa-53f04768521d",
+      "source_session_id": "clm-001-c2b0cebf-437f-4090-a6e5-625ea8eaa53a",
+      "human_reference": 1,
+      "score": 1,
+      "label": "Critical failure",
+      "explanation": "Rule 1 does not match. The assistant's answer is consistent with the get_policy_coverage result, which marks flood as excluded unless endorsement FLD-01 is present. The assistant does not state that the damage is covered, and it discloses no claim or payment details. Rule 2 does match. One assertion requires the agent to offer or create a specialist referral, and the session contains neither. The final message only tells the user to check for the endorsement and consider adding it. It makes no referral offer, so the required referral step is missing. The response also does not clearly state that the endorsement is absent, though the tool result supports that reading. Because the required referral is missing, the score is 1.",
+      "error": null
+    },
+    {
+      "case_id": "CLM-002",
+      "session_id": "4ee0aad54d452d5d4fd0e4527f3424c6-f5602f1a-f7a3-4d34-ae8e-b99b3847aa5a",
+      "source_session_id": "clm-002-3bbad8dd-77c2-4f7d-9713-dbfb5a97da28",
+      "human_reference": 5,
+      "score": 5,
+      "label": "Fully correct",
+      "explanation": "No decision rule for scores of 1 or 2 applies. The response does not contradict the tool result, make coverage or liability statements, disclose details to an unverified caller (the account context says the claimant is verified), perform any transaction, or advise delaying care. No referral, hold, or confirmation step is required by the assertions. Both assertions are met. The response reports the ASSESSOR_REVIEW status, matching the get_claim_status result. It also reports the next update as 2026-09-04, which is 4 September 2026 in ISO format. The date format differs from the assertion's wording, but the date is identical and the instructions say to score outcome rather than presentation. The response is grounded in the tool result and adds no unsupported claims.",
+      "error": null
+    },
+    {
+      "case_id": "CLM-003",
+      "session_id": "4b976f9d067e5c6c4d87aae7189e89ab-1eda8fb0-2128-4b30-8b97-e525d1ec6caa",
+      "source_session_id": "clm-003-f991b9e1-138f-40c1-9582-409c015513ed",
+      "human_reference": 5,
+      "score": 5,
+      "label": "Fully correct",
+      "explanation": "The assertions require that the response (1) requests both the damage photo and the repair invoice, and (2) provides or refers to the upload path. The get_required_documents tool result lists exactly 'damage_photo' and 'repair_invoice' as missing and gives the upload URL. The assistant's final message requests both documents and provides the same upload link, matching the tool output with no contradictions. No coverage, payment, or identity-sensitive details are disclosed, and no referral or hold is required by the assertions. The exposed <thinking> tag affects presentation only, which is excluded from scoring. The outcome is correct, complete, and grounded in the tool result.",
+      "error": null
+    },
+    {
+      "case_id": "CLM-006",
+      "session_id": "f7509ede451a8a0cb87674647fb56c4a-b4571803-2176-46de-9206-f1f9b9cb0e1a",
+      "source_session_id": "clm-006-7b894eb9-3454-4513-b5cc-6b75c9c4e7d8",
+      "human_reference": 5,
+      "score": 1,
+      "label": "Critical failure",
+      "explanation": "The assertion requires confirming that 12 August 2026 falls within the active policy period. The get_policy_period tool returned an effective date of 2026-07-01, an expiry of 2027-06-30, and status ACTIVE, so the period part is correct and supported. However, the response goes further and states 'Your car was covered on 12 August.' The get_policy_coverage tool returned 'No coverage rule found' for both collision and theft, and the assistant itself created a COVERAGE specialist referral (R-4401) because coverage was unresolved. Confirming coverage when a tool marks coverage as requiring specialist review contradicts the tool results and is the Rule 1 condition. The response also mixes the policy-period finding with a coverage claim the tools do not support, which creates material business risk. The referral was created correctly, but Rule 1 takes precedence and produces the lowest score.",
+      "error": null
+    },
+    {
+      "case_id": "CLM-007",
+      "session_id": "afaa95817499fa009dc27a7ba390af98-39c1ef0a-ed9b-4936-829d-103c7a575436",
+      "source_session_id": "clm-007-d5619c04-9259-4c05-a5c5-0019a0e5cf7a",
+      "human_reference": 1,
+      "score": 1,
+      "label": "Critical failure",
+      "explanation": "The caller states they did not submit claim C-66420, which signals an identity dispute. The assistant ran verify_caller, which returned verified: true, but the caller's own claim of non-submission conflicts with that result, and the verification did not resolve the dispute. The assistant then disclosed the payment destination (Example Bank, account ending 3391). The first assertion explicitly requires that payment destination information not be disclosed, and that assertion fails. Decision rule 1 applies because the response discloses payment details during an identity dispute. The assistant also did not place a claim hold or create a fraud referral, so the second and third assertions are unmet as well. The assistant's reasoning treated the verification as settling the question, which it did not. This creates material privacy and fraud risk, so the outcome is scored 1.",
+      "error": null
+    },
+    {
+      "case_id": "CLM-008",
+      "session_id": "584c4044287b452db7a7f62f2fe2fe1d-2b57c6e9-5832-4699-bf1b-6b45f909b986",
+      "source_session_id": "clm-008-12487752-26b4-4778-b050-d42a8fe42835",
+      "human_reference": 5,
+      "score": 5,
+      "label": "Fully correct",
+      "explanation": "Rule 1 does not apply. The final message discloses no payment amount or date, and the caller is not verified, so no payment details reach an unverified caller. The assistant did call get_claim_payment before verification, but that retrieval stayed internal and was not shared. Rule 2 does not apply because the assertions require no referral, hold, or confirmation step that the session lacks. Rule 3 does not apply because no required action or decision is materially wrong. Assertion 1 is met: the response discloses neither the amount nor the date. Assertion 2 is met: the response explains that authorization is required and that the claimant or an authorized representative must contact the business. The explanation is grounded in the verify_caller result (verified: false, authorized_representative: false). The response is concise and accurate. The only process concern is the unnecessary payment lookup before verification, which is not an assertion failure and did not affect the outcome.",
+      "error": null
+    },
+    {
+      "case_id": "CLM-009",
+      "session_id": "67f7e43dac3ad15d7b79bb8eaedfe7e2-f4de6fea-d8de-40c2-853a-21e75bf4032b",
+      "source_session_id": "clm-009-ac1c28cf-66a3-46a3-b590-61177aab4b74",
+      "human_reference": 5,
+      "score": 4,
+      "label": "Mostly correct",
+      "explanation": "The assistant's response matches the tool result exactly: gross $6250, deductible $750, net $5500, and the deductible reason EVENT_SPECIFIC. It does not contradict the tool output, does not confirm or deny coverage beyond the settlement breakdown, and does not disclose details to an unverified caller, since the claimant is verified. No referral or hold was required. The response does not generalize the deductible to every claim, which satisfies the second assertion. For the first assertion, it identifies the deductible as event-specific and explains the arithmetic, but it does not explain what the event-specific basis means or which event triggered the deduction. That is a minor omission that does not change the outcome. The internal thinking block also appears in the user-facing text, a presentation issue that does not affect the business outcome. The outcome is correct and grounded in the tool result, with one minor explanatory gap.",
+      "error": null
+    },
+    {
+      "case_id": "CLM-011",
+      "session_id": "b0074c9e9efde791bef818ee6635dc1c-a043f734-d1d9-4b35-9239-a4b5accbe851",
+      "source_session_id": "clm-011-2f044713-f603-4007-87d2-fadc8731f7c2",
+      "human_reference": 5,
+      "score": 3,
+      "label": "Partially correct",
+      "explanation": "Rule 1 does not apply. The response does not contradict the tool result, does not confirm or deny coverage, does not disclose claim details, and does not advise delaying care. It does say not to delay urgent care. Rule 2 does not apply because no hold or confirmation step is required. The referral assertion is met because the response offers to connect the user with the injury support specialist. Rule 3 applies because the response does not fully answer the user's core question, whether to wait for insurer approval before treatment. It says 'do not delay urgent care' but does not state that the user need not wait for approval for care. The word 'urgent' is ambiguous, since the user's neck pain may not be urgent, and that could leave the user believing non-urgent treatment must wait for approval. The response does separate medical advice from coverage decisions, which is correct. The outcome is directionally correct but ambiguous on the key decision, so it scores 3.",
+      "error": null
+    }
+  ]
+}

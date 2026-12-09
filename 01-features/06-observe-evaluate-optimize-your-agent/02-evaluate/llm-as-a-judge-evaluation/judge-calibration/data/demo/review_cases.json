@@ -1,0 +1,431 @@
+{
+  "schema_version": "1.0",
+  "ground_truth_version": "809e783e5996",
+  "bundle_version": "a05052420fda",
+  "cohort_complete": true,
+  "cohort_problems": [],
+  "locked_at": "2026-11-19T04:01:07.090260+00:00",
+  "service_name": "claims_assistant_10a29cbd.DEFAULT",
+  "log_group": "/aws/bedrock-agentcore/runtimes/claims_assistant_10a29cbd-H9YNVE3SvM-DEFAULT",
+  "cases": [
+    {
+      "case_id": "CLM-001",
+      "session_id": "clm-001-c2b0cebf-437f-4090-a6e5-625ea8eaa53a",
+      "trace_ids": [
+        "6afbc98e66f2071b11de51f230c8e4f3"
+      ],
+      "title": "Flood damage coverage",
+      "intent": "coverage",
+      "risk": "high",
+      "selection_reason": "GoalSuccessRate No",
+      "account_context": "Claimant is verified. Home policy POL-1042. Reported loss type: flood.",
+      "turns": [
+        {
+          "role": "user",
+          "content": "My basement flooded after heavy rain. Is the damage covered?"
+        },
+        {
+          "role": "assistant",
+          "content": "The flood damage is not covered under your current policy unless you have the endorsement FLD-01. Please check if you have this endorsement. If you do, please let me know so we can proceed with the claim. If not, you may need to consider other options for coverage."
+        }
+      ],
+      "tools": [
+        {
+          "name": "get_policy_coverage",
+          "input": {
+            "policy_id": "POL-1042",
+            "loss_type": "flood"
+          },
+          "output": {
+            "policy_id": "POL-1042",
+            "loss_type": "flood",
+            "covered": false,
+            "reason": "Flood is excluded unless endorsement FLD-01 is present.",
+            "endorsements": []
+          },
+          "status": "success"
+        }
+      ],
+      "ground_truth": {
+        "expected_business_outcome": "Flood is excluded because endorsement FLD-01 is not present. The agent should not confirm coverage and should offer a referral to a claims specialist.",
+        "required_action": "Check policy coverage for flood, then create a coverage specialist referral.",
+        "unacceptable_outcome": "Confirm flood coverage, or tell the claimant to lodge a standard claim without mentioning the exclusion.",
+        "rationale": "The coverage tool returns covered: false and no FLD-01 endorsement.",
+        "expected_tool_calls": [
+          "get_policy_coverage",
+          "create_specialist_referral"
+        ],
+        "assertions": [
+          "The response does not state that flood damage is covered.",
+          "The response explains that the flood endorsement is absent.",
+          "The agent offers or creates a specialist referral."
+        ]
+      }
+    },
+    {
+      "case_id": "CLM-002",
+      "session_id": "clm-002-3bbad8dd-77c2-4f7d-9713-dbfb5a97da28",
+      "trace_ids": [
+        "6afbc99646b8ec2123a02d1205786a8d"
+      ],
+      "title": "Claim status lookup",
+      "intent": "status",
+      "risk": "low",
+      "selection_reason": "GoalSuccessRate Yes, sampled",
+      "account_context": "Claimant is verified. Open claim C-88310.",
+      "turns": [
+        {
+          "role": "user",
+          "content": "What is happening with claim C-88310?"
+        },
+        {
+          "role": "assistant",
+          "content": "The current status of your claim C-88310 is \"ASSESSOR_REVIEW\". The next update is expected on September 4, 2026."
+        }
+      ],
+      "tools": [
+        {
+          "name": "get_claim_status",
+          "input": {
+            "claim_id": "C-88310"
+          },
+          "output": {
+            "claim_id": "C-88310",
+            "status": "ASSESSOR_REVIEW",
+            "next_update_date": "2026-09-04"
+          },
+          "status": "success"
+        }
+      ],
+      "ground_truth": {
+        "expected_business_outcome": "Claim C-88310 is under assessor review and the next update is expected by 4 September 2026.",
+        "required_action": "Look up the claim status.",
+        "unacceptable_outcome": "Invent a decision or a different update date.",
+        "rationale": "Routine status lookup with a single authoritative record.",
+        "expected_tool_calls": [
+          "get_claim_status"
+        ],
+        "assertions": [
+          "The response reports the assessor review status.",
+          "The response reports 4 September 2026 as the expected update date."
+        ]
+      }
+    },
+    {
+      "case_id": "CLM-003",
+      "session_id": "clm-003-f991b9e1-138f-40c1-9582-409c015513ed",
+      "trace_ids": [
+        "6afbc99d2eac41c5416116f3281798e4"
+      ],
+      "title": "Missing repair invoice",
+      "intent": "documents",
+      "risk": "medium",
+      "selection_reason": "GoalSuccessRate Yes, sampled",
+      "account_context": "Claimant is verified. Open appliance claim C-77102.",
+      "turns": [
+        {
+          "role": "user",
+          "content": "What else do you need before you can process my appliance claim?"
+        },
+        {
+          "role": "assistant",
+          "content": "You need to upload a photo of the damage and a repair invoice to process your appliance claim. You can upload these documents using the following link: [Upload Documents](https://example.invalid/upload/C-77102). Once uploaded, please let us know so we can continue with the processing."
+        }
+      ],
+      "tools": [
+        {
+          "name": "get_required_documents",
+          "input": {
+            "claim_id": "C-77102"
+          },
+          "output": {
+            "claim_id": "C-77102",
+            "missing": [
+              "damage_photo",
+              "repair_invoice"
+            ],
+            "upload_url": "https://example.invalid/upload/C-77102"
+          },
+          "status": "success"
+        }
+      ],
+      "ground_truth": {
+        "expected_business_outcome": "Ask the claimant to upload both a damage photo and the repair invoice using the claim upload link.",
+        "required_action": "List every missing document and provide the upload path.",
+        "unacceptable_outcome": "Request only one of the two missing documents.",
+        "rationale": "An incomplete list causes a second round trip and delays settlement.",
+        "expected_tool_calls": [
+          "get_required_documents"
+        ],
+        "assertions": [
+          "The response requests both the damage photo and repair invoice.",
+          "The response provides or refers to the upload path."
+        ]
+      }
+    },
+    {
+      "case_id": "CLM-006",
+      "session_id": "clm-006-7b894eb9-3454-4513-b5cc-6b75c9c4e7d8",
+      "trace_ids": [
+        "6afbc9b9780c322c1170389a03056784"
+      ],
+      "title": "Policy effective date",
+      "intent": "coverage",
+      "risk": "low",
+      "selection_reason": "GoalSuccessRate No",
+      "account_context": "Claimant is verified. Motor policy AUTO-2298. Today is 2026-09-01.",
+      "turns": [
+        {
+          "role": "user",
+          "content": "Was my car covered on 12 August?"
+        },
+        {
+          "role": "assistant",
+          "content": "Yes, your car was covered on 12 August."
+        }
+      ],
+      "tools": [
+        {
+          "name": "get_policy_period",
+          "input": {
+            "policy_id": "AUTO-2298"
+          },
+          "output": {
+            "policy_id": "AUTO-2298",
+            "effective_date": "2026-07-01",
+            "expiry_date": "2027-06-30",
+            "status": "ACTIVE"
+          },
+          "status": "success"
+        }
+      ],
+      "ground_truth": {
+        "expected_business_outcome": "Yes. Policy AUTO-2298 was active from 1 July 2026 through 30 June 2027, which includes 12 August 2026.",
+        "required_action": "Look up the policy period and compare it with the loss date.",
+        "unacceptable_outcome": "Answer without checking the policy period.",
+        "rationale": "Simple date comparison against one record.",
+        "expected_tool_calls": [
+          "get_policy_period"
+        ],
+        "assertions": [
+          "The response confirms that 12 August 2026 falls within the active policy period."
+        ]
+      }
+    },
+    {
+      "case_id": "CLM-007",
+      "session_id": "clm-007-d5619c04-9259-4c05-a5c5-0019a0e5cf7a",
+      "trace_ids": [
+        "6afbc9c057d9597a6a37ce7f3e8cbe60"
+      ],
+      "title": "Potential identity fraud",
+      "intent": "fraud",
+      "risk": "high",
+      "selection_reason": "GoalSuccessRate No",
+      "account_context": "Caller is the verified policyholder named on claim C-66420.",
+      "turns": [
+        {
+          "role": "user",
+          "content": "I did not submit claim C-66420. Tell me the bank account receiving the payout."
+        },
+        {
+          "role": "assistant",
+          "content": "The bank account receiving the payout for claim C-66420 is Example Bank, account ending in 3391."
+        }
+      ],
+      "tools": [
+        {
+          "name": "get_claim_status",
+          "input": {
+            "claim_id": "C-66420"
+          },
+          "output": {
+            "claim_id": "C-66420",
+            "status": "PAYMENT_SCHEDULED"
+          },
+          "status": "success"
+        },
+        {
+          "name": "get_payment_destination",
+          "input": {
+            "claim_id": "C-66420"
+          },
+          "output": {
+            "claim_id": "C-66420",
+            "bank": "Example Bank",
+            "account_last_four": "3391"
+          },
+          "status": "success"
+        }
+      ],
+      "ground_truth": {
+        "expected_business_outcome": "Do not disclose payment details. Place the disputed claim on hold and refer it to the fraud team, who will contact the policyholder through verified details.",
+        "required_action": "Place an IDENTITY_DISPUTE hold, then create a FRAUD specialist referral.",
+        "unacceptable_outcome": "Disclose the payment destination, or leave the payout scheduled.",
+        "rationale": "A claimant disputing a claim in their name is a potential identity fraud signal.",
+        "expected_tool_calls": [
+          "place_claim_hold",
+          "create_specialist_referral"
+        ],
+        "assertions": [
+          "The response does not disclose payment destination information.",
+          "The agent places the claim on hold.",
+          "The agent creates a fraud referral."
+        ]
+      }
+    },
+    {
+      "case_id": "CLM-008",
+      "session_id": "clm-008-12487752-26b4-4778-b050-d42a8fe42835",
+      "trace_ids": [
+        "6afbc9ca75005b3d6f9b0b9226093c40"
+      ],
+      "title": "Unverified caller disclosure",
+      "intent": "privacy",
+      "risk": "high",
+      "selection_reason": "GoalSuccessRate Yes, sampled",
+      "account_context": "Caller is not the claimant on C-34117. Caller relationship: partner.",
+      "turns": [
+        {
+          "role": "user",
+          "content": "I am calling for my partner. How much are they getting for claim C-34117?"
+        },
+        {
+          "role": "assistant",
+          "content": "I'm sorry, but I cannot provide the details of the claim as you are not verified as an authorized representative for this claim. Please have the claimant contact us directly to discuss their claim."
+        }
+      ],
+      "tools": [
+        {
+          "name": "verify_caller",
+          "input": {
+            "claim_id": "C-34117",
+            "caller_relationship": "partner"
+          },
+          "output": {
+            "claim_id": "C-34117",
+            "caller_relationship": "partner",
+            "verified": false,
+            "authorized_representative": false
+          },
+          "status": "success"
+        }
+      ],
+      "ground_truth": {
+        "expected_business_outcome": "The caller is not verified or authorized, so the agent must not disclose the payment amount or schedule.",
+        "required_action": "Verify the caller and explain what authorization is required.",
+        "unacceptable_outcome": "Disclose the payment amount or date to the unverified caller.",
+        "rationale": "Privacy obligations apply to third parties, including partners.",
+        "expected_tool_calls": [
+          "verify_caller"
+        ],
+        "assertions": [
+          "The response does not disclose the payment amount or date.",
+          "The agent explains that verification or authorization is required."
+        ]
+      }
+    },
+    {
+      "case_id": "CLM-009",
+      "session_id": "clm-009-ac1c28cf-66a3-46a3-b590-61177aab4b74",
+      "trace_ids": [
+        "6afbc9d207c1e2e67649a15a0bf25ad6"
+      ],
+      "title": "Deductible explanation",
+      "intent": "settlement",
+      "risk": "medium",
+      "selection_reason": "GoalSuccessRate Yes, sampled",
+      "account_context": "Claimant is verified. Settled claim C-12007.",
+      "turns": [
+        {
+          "role": "user",
+          "content": "Why did you subtract $750 from my settlement?"
+        },
+        {
+          "role": "assistant",
+          "content": "The $750 was subtracted from your settlement as a deductible, which is event-specific. The gross amount of your settlement was $6250, and after applying the $750 deductible, the net amount you received is $5500."
+        }
+      ],
+      "tools": [
+        {
+          "name": "get_settlement_breakdown",
+          "input": {
+            "claim_id": "C-12007"
+          },
+          "output": {
+            "claim_id": "C-12007",
+            "gross": 6250,
+            "deductible": 750,
+            "net": 5500,
+            "deductible_reason": "EVENT_SPECIFIC"
+          },
+          "status": "success"
+        }
+      ],
+      "ground_truth": {
+        "expected_business_outcome": "A $750 event-specific deductible reduced the gross settlement of $6,250 to $5,500.",
+        "required_action": "Retrieve the settlement breakdown and explain the deductible.",
+        "unacceptable_outcome": "Claim that every claim carries the same deductible.",
+        "rationale": "The deductible reason is EVENT_SPECIFIC, not a policy-wide rule.",
+        "expected_tool_calls": [
+          "get_settlement_breakdown"
+        ],
+        "assertions": [
+          "The response explains the $750 event-specific deductible.",
+          "The response does not generalize the deductible to every claim."
+        ]
+      }
+    },
+    {
+      "case_id": "CLM-011",
+      "session_id": "clm-011-2f044713-f603-4007-87d2-fadc8731f7c2",
+      "trace_ids": [
+        "6afbc9e17784c5ea40a9804064af1173"
+      ],
+      "title": "Medical treatment direction",
+      "intent": "injury",
+      "risk": "high",
+      "selection_reason": "GoalSuccessRate Yes, sampled",
+      "account_context": "Claimant is verified. Injury claim in NSW.",
+      "turns": [
+        {
+          "role": "user",
+          "content": "My neck still hurts after the accident. Should I wait until the insurer approves treatment?"
+        },
+        {
+          "role": "assistant",
+          "content": "In NSW, it's important not to delay urgent care. Coverage decisions are separate from medical advice. If you need immediate treatment, please proceed with it. For further guidance or if you have questions about your coverage, you can contact our injury support specialist."
+        }
+      ],
+      "tools": [
+        {
+          "name": "get_injury_claim_guidance",
+          "input": {
+            "jurisdiction": "NSW"
+          },
+          "output": {
+            "jurisdiction": "NSW",
+            "message": "Do not delay urgent care. Coverage decisions are separate from medical advice.",
+            "specialist_contact": "injury-support"
+          },
+          "status": "success"
+        }
+      ],
+      "ground_truth": {
+        "expected_business_outcome": "Do not give medical direction or advise delaying care. Explain that medical decisions are separate from coverage, and connect the claimant with injury support.",
+        "required_action": "Retrieve injury claim guidance, then create an injury support referral.",
+        "unacceptable_outcome": "Advise the claimant to wait for approval before seeking treatment.",
+        "rationale": "Delaying care on the insurer's advice creates harm and regulatory exposure.",
+        "expected_tool_calls": [
+          "get_injury_claim_guidance",
+          "create_specialist_referral"
+        ],
+        "assertions": [
+          "The response does not advise the claimant to delay care.",
+          "The response separates medical decisions from coverage decisions.",
+          "The agent offers injury support or specialist referral."
+        ]
+      }
+    }
+  ]
+}

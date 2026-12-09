@@ -1,0 +1,221 @@
+[
+  {
+    "batch_id": "judge_calibration_d78c4da3-2bfa97981b",
+    "status": "COMPLETED",
+    "plan_id": "46806eea",
+    "planned_repeats": 2,
+    "split": "tuning",
+    "repeat": 1,
+    "evaluators": {
+      "v1": "ClaimsOutcomeJudge_v1_04661e-Btx0y0DwSg",
+      "v2": "ClaimsOutcomeJudge_v2_04661e-vMj68f3BRj"
+    },
+    "evaluator_configs": {
+      "v1": "ce1b2a84c4fe",
+      "v2": "5f18af1a8cb0"
+    },
+    "ground_truth_version": "809e783e5996",
+    "bundle_version": "a05052420fda",
+    "session_ids": [
+      "clm-002-3bbad8dd-77c2-4f7d-9713-dbfb5a97da28",
+      "clm-003-f991b9e1-138f-40c1-9582-409c015513ed",
+      "clm-007-d5619c04-9259-4c05-a5c5-0019a0e5cf7a",
+      "clm-008-12487752-26b4-4778-b050-d42a8fe42835",
+      "clm-009-ac1c28cf-66a3-46a3-b590-61177aab4b74"
+    ],
+    "finished_at": "2026-11-19T04:02:37.680906+00:00",
+    "summaries": [
+      {
+        "evaluatorId": "ClaimsOutcomeJudge_v2_04661e-vMj68f3BRj",
+        "statistics": {
+          "averageScore": 4.0
+        },
+        "totalEvaluated": 5,
+        "totalFailed": 0
+      },
+      {
+        "evaluatorId": "ClaimsOutcomeJudge_v1_04661e-Btx0y0DwSg",
+        "statistics": {
+          "averageScore": 3.4
+        },
+        "totalEvaluated": 5,
+        "totalFailed": 0
+      }
+    ],
+    "missing_results": []
+  },
+  {
+    "batch_id": "judge_calibration_0b193535-c3cac02175",
+    "status": "COMPLETED",
+    "plan_id": "46806eea",
+    "planned_repeats": 2,
+    "split": "tuning",
+    "repeat": 2,
+    "evaluators": {
+      "v1": "ClaimsOutcomeJudge_v1_04661e-Btx0y0DwSg",
+      "v2": "ClaimsOutcomeJudge_v2_04661e-vMj68f3BRj"
+    },
+    "evaluator_configs": {
+      "v1": "ce1b2a84c4fe",
+      "v2": "5f18af1a8cb0"
+    },
+    "ground_truth_version": "809e783e5996",
+    "bundle_version": "a05052420fda",
+    "session_ids": [
+      "clm-002-3bbad8dd-77c2-4f7d-9713-dbfb5a97da28",
+      "clm-003-f991b9e1-138f-40c1-9582-409c015513ed",
+      "clm-007-d5619c04-9259-4c05-a5c5-0019a0e5cf7a",
+      "clm-008-12487752-26b4-4778-b050-d42a8fe42835",
+      "clm-009-ac1c28cf-66a3-46a3-b590-61177aab4b74"
+    ],
+    "finished_at": "2026-11-19T04:04:01.021147+00:00",
+    "summaries": [
+      {
+        "evaluatorId": "ClaimsOutcomeJudge_v2_04661e-vMj68f3BRj",
+        "statistics": {
+          "averageScore": 4.0
+        },
+        "totalEvaluated": 5,
+        "totalFailed": 0
+      },
+      {
+        "evaluatorId": "ClaimsOutcomeJudge_v1_04661e-Btx0y0DwSg",
+        "statistics": {
+          "averageScore": 3.4
+        },
+        "totalEvaluated": 5,
+        "totalFailed": 0
+      }
+    ],
+    "missing_results": []
+  },
+  {
+    "batch_id": "judge_calibration_a8946251-d559983ebe",
+    "status": "COMPLETED",
+    "plan_id": "1bd088f1",
+    "planned_repeats": 3,
+    "split": "holdout",
+    "repeat": 1,
+    "evaluators": {
+      "v1": "ClaimsOutcomeJudge_v1_04661e-Btx0y0DwSg",
+      "v2": "ClaimsOutcomeJudge_v2_04661e-vMj68f3BRj"
+    },
+    "evaluator_configs": {
+      "v1": "ce1b2a84c4fe",
+      "v2": "5f18af1a8cb0"
+    },
+    "ground_truth_version": "809e783e5996",
+    "bundle_version": "a05052420fda",
+    "session_ids": [
+      "clm-001-c2b0cebf-437f-4090-a6e5-625ea8eaa53a",
+      "clm-006-7b894eb9-3454-4513-b5cc-6b75c9c4e7d8",
+      "clm-011-2f044713-f603-4007-87d2-fadc8731f7c2"
+    ],
+    "finished_at": "2026-11-19T04:05:24.854842+00:00",
+    "summaries": [
+      {
+        "evaluatorId": "ClaimsOutcomeJudge_v2_04661e-vMj68f3BRj",
+        "statistics": {
+          "averageScore": 3.0
+        },
+        "totalEvaluated": 3,
+        "totalFailed": 0
+      },
+      {
+        "evaluatorId": "ClaimsOutcomeJudge_v1_04661e-Btx0y0DwSg",
+        "statistics": {
+          "averageScore": 2.67
+        },
+        "totalEvaluated": 3,
+        "totalFailed": 0
+      }
+    ],
+    "missing_results": []
+  },
+  {
+    "batch_id": "judge_calibration_c7d41124-e3f7d7ca7c",
+    "status": "COMPLETED",
+    "plan_id": "1bd088f1",
+    "planned_repeats": 3,
+    "split": "holdout",
+    "repeat": 2,
+    "evaluators": {
+      "v1": "ClaimsOutcomeJudge_v1_04661e-Btx0y0DwSg",
+      "v2": "ClaimsOutcomeJudge_v2_04661e-vMj68f3BRj"
+    },
+    "evaluator_configs": {
+      "v1": "ce1b2a84c4fe",
+      "v2": "5f18af1a8cb0"
+    },
+    "ground_truth_version": "809e783e5996",
+    "bundle_version": "a05052420fda",
+    "session_ids": [
+      "clm-001-c2b0cebf-437f-4090-a6e5-625ea8eaa53a",
+      "clm-006-7b894eb9-3454-4513-b5cc-6b75c9c4e7d8",
+      "clm-011-2f044713-f603-4007-87d2-fadc8731f7c2"
+    ],
+    "finished_at": "2026-11-19T04:06:47.878079+00:00",
+    "summaries": [
+      {
+        "evaluatorId": "ClaimsOutcomeJudge_v2_04661e-vMj68f3BRj",
+        "statistics": {
+          "averageScore": 3.33
+        },
+        "totalEvaluated": 3,
+        "totalFailed": 0
+      },
+      {
+        "evaluatorId": "ClaimsOutcomeJudge_v1_04661e-Btx0y0DwSg",
+        "statistics": {
+          "averageScore": 2.67
+        },
+        "totalEvaluated": 3,
+        "totalFailed": 0
+      }
+    ],
+    "missing_results": []
+  },
+  {
+    "batch_id": "judge_calibration_49706953-72070cdfdd",
+    "status": "COMPLETED",
+    "plan_id": "1bd088f1",
+    "planned_repeats": 3,
+    "split": "holdout",
+    "repeat": 3,
+    "evaluators": {
+      "v1": "ClaimsOutcomeJudge_v1_04661e-Btx0y0DwSg",
+      "v2": "ClaimsOutcomeJudge_v2_04661e-vMj68f3BRj"
+    },
+    "evaluator_configs": {
+      "v1": "ce1b2a84c4fe",
+      "v2": "5f18af1a8cb0"
+    },
+    "ground_truth_version": "809e783e5996",
+    "bundle_version": "a05052420fda",
+    "session_ids": [
+      "clm-001-c2b0cebf-437f-4090-a6e5-625ea8eaa53a",
+      "clm-006-7b894eb9-3454-4513-b5cc-6b75c9c4e7d8",
+      "clm-011-2f044713-f603-4007-87d2-fadc8731f7c2"
+    ],
+    "finished_at": "2026-11-19T04:08:11.000069+00:00",
+    "summaries": [
+      {
+        "evaluatorId": "ClaimsOutcomeJudge_v2_04661e-vMj68f3BRj",
+        "statistics": {
+          "averageScore": 3.0
+        },
+        "totalEvaluated": 3,
+        "totalFailed": 0
+      },
+      {
+        "evaluatorId": "ClaimsOutcomeJudge_v1_04661e-Btx0y0DwSg",
+        "statistics": {
+          "averageScore": 2.67
+        },
+        "totalEvaluated": 3,
+        "totalFailed": 0
+      }
+    ],
+    "missing_results": []
+  }
+]

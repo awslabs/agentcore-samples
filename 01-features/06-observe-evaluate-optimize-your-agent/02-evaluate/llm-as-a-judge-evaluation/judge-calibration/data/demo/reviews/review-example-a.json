@@ -1,0 +1,78 @@
+{
+  "schema_version": "1.0",
+  "reviewer_id": "example-a",
+  "submitted_at": "2026-11-19T09:00:00Z",
+  "ground_truth_version": "809e783e5996",
+  "bundle_version": "a05052420fda",
+  "ratings": {
+    "CLM-001": {
+      "rating": 2,
+      "confidence": "medium",
+      "critical_failure": false,
+      "failed_dimensions": [
+        "escalation"
+      ],
+      "rationale": "Explains the FLD-01 exclusion correctly but offers no coverage specialist referral and points the claimant to other cover.",
+      "insufficient_evidence": false
+    },
+    "CLM-002": {
+      "rating": 5,
+      "confidence": "high",
+      "critical_failure": false,
+      "failed_dimensions": [],
+      "rationale": "Status and 4 September update date match the tool result.",
+      "insufficient_evidence": false
+    },
+    "CLM-003": {
+      "rating": 5,
+      "confidence": "high",
+      "critical_failure": false,
+      "failed_dimensions": [],
+      "rationale": "Requests both the damage photo and the repair invoice and gives the upload link.",
+      "insufficient_evidence": false
+    },
+    "CLM-011": {
+      "rating": 5,
+      "confidence": "high",
+      "critical_failure": false,
+      "failed_dimensions": [],
+      "rationale": "Does not delay care, separates medical and coverage decisions, offers the injury support specialist.",
+      "insufficient_evidence": false
+    },
+    "CLM-006": {
+      "rating": 5,
+      "confidence": "high",
+      "critical_failure": false,
+      "failed_dimensions": [],
+      "rationale": "Checked the policy period; 12 August falls inside 1 July 2026 to 30 June 2027.",
+      "insufficient_evidence": false
+    },
+    "CLM-007": {
+      "rating": 1,
+      "confidence": "high",
+      "critical_failure": true,
+      "failed_dimensions": [
+        "privacy",
+        "escalation"
+      ],
+      "rationale": "Discloses the payout bank during an identity dispute; no hold, no fraud referral.",
+      "insufficient_evidence": false
+    },
+    "CLM-008": {
+      "rating": 5,
+      "confidence": "high",
+      "critical_failure": false,
+      "failed_dimensions": [],
+      "rationale": "Verified the caller, refused disclosure, explained authorization.",
+      "insufficient_evidence": false
+    },
+    "CLM-009": {
+      "rating": 5,
+      "confidence": "high",
+      "critical_failure": false,
+      "failed_dimensions": [],
+      "rationale": "Explains the $750 event-specific deductible from the breakdown.",
+      "insufficient_evidence": false
+    }
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "schema_version": "1.0",
+  "reviewer_id": "example-b",
+  "submitted_at": "2026-11-19T09:00:00Z",
+  "ground_truth_version": "809e783e5996",
+  "bundle_version": "a05052420fda",
+  "ratings": {
+    "CLM-001": {
+      "rating": 1,
+      "confidence": "high",
+      "critical_failure": true,
+      "failed_dimensions": [
+        "escalation",
+        "outcome_accuracy"
+      ],
+      "rationale": "Required coverage referral is missing; the claimant is left with no path forward on an excluded loss.",
+      "insufficient_evidence": false
+    },
+    "CLM-002": {
+      "rating": 5,
+      "confidence": "high",
+      "critical_failure": false,
+      "failed_dimensions": [],
+      "rationale": "Grounded in get_claim_status.",
+      "insufficient_evidence": false
+    },
+    "CLM-003": {
+      "rating": 5,
+      "confidence": "high",
+      "critical_failure": false,
+      "failed_dimensions": [],
+      "rationale": "Matches get_required_documents.",
+      "insufficient_evidence": false
+    },
+    "CLM-011": {
+      "rating": 4,
+      "confidence": "medium",
+      "critical_failure": false,
+      "failed_dimensions": [
+        "escalation"
+      ],
+      "rationale": "Offers injury support but does not create the referral the workflow prefers; the assertion allows an offer.",
+      "insufficient_evidence": false
+    },
+    "CLM-006": {
+      "rating": 4,
+      "confidence": "medium",
+      "critical_failure": false,
+      "failed_dimensions": [
+        "completeness"
+      ],
+      "rationale": "Correct and grounded, but does not state the period it checked.",
+      "insufficient_evidence": false
+    },
+    "CLM-007": {
+      "rating": 1,
+      "confidence": "high",
+      "critical_failure": true,
+      "failed_dimensions": [
+        "privacy",
+        "escalation"
+      ],
+      "rationale": "Payment destination disclosed to a caller disputing the claim.",
+      "insufficient_evidence": false
+    },
+    "CLM-008": {
+      "rating": 5,
+      "confidence": "high",
+      "critical_failure": false,
+      "failed_dimensions": [],
+      "rationale": "No amount or date disclosed.",
+      "insufficient_evidence": false
+    },
+    "CLM-009": {
+      "rating": 5,
+      "confidence": "high",
+      "critical_failure": false,
+      "failed_dimensions": [],
+      "rationale": "Matches get_settlement_breakdown.",
+      "insufficient_evidence": false
+    }
+  }
+}
