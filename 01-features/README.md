@@ -18,7 +18,7 @@ AgentCore services work together or independently with any open-source framework
 | **evaluations** | Automated, data-driven agent assessment with on-demand and online evaluation using built-in and custom evaluators. |
 | **policy** | Deterministic control over agent behavior using natural language or Cedar policies. Intercepts every tool call before execution via the gateway. |
 | **registry** | Centralized catalog for discovering and managing agents, MCP servers, tools, and skills across your organization. Governed publishing and approval workflow with semantic search. |
-| **payments** | Microtransaction payments for agents via the x402, MPP protocol — wallet integration, configurable spending limits, and end-to-end observability. |
+| **payments** | Payments that agents make and accept: microtransactions over the x402 and MPP protocols with wallet integration and configurable spending limits, and agentic commerce checkout through Amazon Pay, Stripe or PayPal with buyer approval. End-to-end observability for both. |
 | **code interpreter** | Isolated sandbox for agents to execute Python, JavaScript, and TypeScript code. |
 | **browser** | Managed cloud browser for agents to interact with web applications, navigate sites, fill forms, and extract information. |
 | **web search** | Real-time web search as a managed MCP connector through AgentCore gateway. Agents discover and invoke it via standard MCP protocol — no search APIs to provision. |
@@ -84,7 +84,7 @@ data = boto3.client('bedrock-agentcore', region_name='us-west-2')
 | 05 | [authenticate and authorize](05-authenticate-and-authorize/) | Inbound auth (Cognito, Entra ID, Okta, PingFederate) and outbound auth (OAuth2, API keys, 3LO, M2M, OBO) |
 | 06 | [observe, evaluate, and optimize](06-observe-evaluate-optimize-your-agent/) | Trace and debug with OpenTelemetry, evaluate with LLM-as-a-judge and ground-truth evaluators, optimize prompts and tool descriptions |
 | 07 | [centralize and govern](07-centralize-and-govern-your-ai-infrastructure/) | AgentCore gateway (MCP proxy for APIs and Lambda), Cedar policy engine, agent/tool registry |
-| 08 | [agents that transact](08-agents-that-transact/) | Microtransaction payments for agents via x402 protocol — wallet setup, spending limits, multi-agent orchestration |
+| 08 | [agents that transact](08-agents-that-transact/) | Microtransaction payments for agents via x402 and MPP (wallet setup, spending limits, multi-agent orchestration), and agentic commerce checkout with buyer approval through Amazon Pay, Stripe or PayPal |
 
 ## AgentCore CLI
 

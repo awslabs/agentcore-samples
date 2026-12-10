@@ -51,7 +51,7 @@ import argparse
 import json
 import time
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import boto3
@@ -107,7 +107,7 @@ print(f"  Dataset region : {REGION}")
 print(f"  Agent region   : {AGENT_REGION or '(none)'}")
 print(f"  Part C         : {'enabled' if _run_eval else 'skipped (no agent config)'}")
 
-from bedrock_agentcore.evaluation import DatasetClient  # noqa: E402
+from bedrock_agentcore.evaluation import DatasetClient
 
 client = DatasetClient(region_name=REGION)
 
@@ -130,7 +130,7 @@ print("=" * 60)
 # schemaType="AGENTCORE_EVALUATION_PREDEFINED_V1" is for datasets where you
 # know the exact expected responses and tool trajectories ahead of time.
 # Required fields per example: scenario_id, turns (each with input).
-# Optional: expected_trajectory (toolNames list), assertions, metadata.
+# Optional: expected_trajectory (list of tool names), assertions (list of strings), metadata.
 #
 # source.inlineExamples.examples — provide up to 5 MB of examples inline.
 # For larger datasets, upload to S3 first and use source.s3 instead.
@@ -151,10 +151,10 @@ predefined_ds = client.create_dataset_and_wait(
                             "expected_response": "Employee EMP-001 has 10 remaining PTO days out of 15 total.",
                         }
                     ],
-                    "expected_trajectory": {"toolNames": ["get_pto_balance"]},
+                    "expected_trajectory": ["get_pto_balance"],
                     "assertions": [
-                        {"text": "Agent called get_pto_balance for EMP-001"},
-                        {"text": "Agent reported 10 remaining PTO days"},
+                        "Agent called get_pto_balance for EMP-001",
+                        "Agent reported 10 remaining PTO days",
                     ],
                 },
                 {
@@ -168,10 +168,10 @@ predefined_ds = client.create_dataset_and_wait(
                             ),
                         }
                     ],
-                    "expected_trajectory": {"toolNames": ["lookup_hr_policy"]},
+                    "expected_trajectory": ["lookup_hr_policy"],
                     "assertions": [
-                        {"text": "Agent called lookup_hr_policy with topic=pto"},
-                        {"text": "Agent mentioned 15 days annual accrual"},
+                        "Agent called lookup_hr_policy with topic=pto",
+                        "Agent mentioned 15 days annual accrual",
                     ],
                 },
                 {
@@ -185,10 +185,10 @@ predefined_ds = client.create_dataset_and_wait(
                             ),
                         }
                     ],
-                    "expected_trajectory": {"toolNames": ["get_benefits_summary"]},
+                    "expected_trajectory": ["get_benefits_summary"],
                     "assertions": [
-                        {"text": "Agent called get_benefits_summary with benefit_type=401k"},
-                        {"text": "Agent correctly described the 4% full match and 50% on next 2%"},
+                        "Agent called get_benefits_summary with benefit_type=401k",
+                        "Agent correctly described the 4% full match and 50% on next 2%",
                     ],
                 },
             ]
@@ -211,7 +211,7 @@ print(f"  draftStatus  : {predefined_ds.get('draftStatus', '?')}")
 print("\n[A2] Getting dataset metadata ...")
 got = client.get_dataset(datasetId=predefined_ds_id)
 print(f"  datasetName          : {got['datasetName']}")
-print(f"  schemaType           : {got['schemaType']}")
+print(f"  schemaType           : {got.get('schemaType', 'n/a')}")
 print(f"  status               : {got['status']}")
 print(f"  exampleCount (DRAFT) : {got.get('exampleCount', '?')}")
 if "downloadUrl" in got:
@@ -236,8 +236,9 @@ if list_resp.get("nextToken"):
 
 # ── Step 4: Update dataset metadata ──────────────────────────────────────────
 #
-# Only description and tags can be updated. datasetName, schemaType, and
-# kmsKeyArn are immutable after creation. This is a synchronous operation.
+# Only description can be updated; change tags with TagResource and
+# UntagResource. datasetName and kmsKeyArn are immutable after creation.
+# This is a synchronous operation.
 
 print("\n[A4] Updating dataset metadata ...")
 client.update_dataset(
@@ -251,7 +252,7 @@ print(f"  description updated to: {got.get('description', '?')!r}")
 #
 # add_examples_and_wait appends examples to the existing DRAFT.
 # It waits until the async mutation finishes (status: UPDATING → ACTIVE).
-# Each example gets an auto-generated exampleId (returned in addedCount).
+# Each example gets an auto-generated exampleId (returned in exampleIds).
 # All-or-nothing: if any example fails schema validation, none are added.
 
 print("\n[A5] Adding new examples to the DRAFT ...")
@@ -268,10 +269,10 @@ add_resp = client.add_examples_and_wait(
                             "expected_response": "PTO request submitted and approved for EMP-001.",
                         }
                     ],
-                    "expected_trajectory": {"toolNames": ["submit_pto_request"]},
+                    "expected_trajectory": ["submit_pto_request"],
                     "assertions": [
-                        {"text": "Agent called submit_pto_request for EMP-001"},
-                        {"text": "Agent confirmed the request was approved"},
+                        "Agent called submit_pto_request for EMP-001",
+                        "Agent confirmed the request was approved",
                     ],
                 },
                 {
@@ -282,10 +283,10 @@ add_resp = client.add_examples_and_wait(
                             "expected_response": "EMP-001 January 2026: gross pay $8,333.33, net pay $5,362.50.",
                         }
                     ],
-                    "expected_trajectory": {"toolNames": ["get_pay_stub"]},
+                    "expected_trajectory": ["get_pay_stub"],
                     "assertions": [
-                        {"text": "Agent called get_pay_stub for EMP-001 period 2026-01"},
-                        {"text": "Agent reported gross pay $8,333.33"},
+                        "Agent called get_pay_stub for EMP-001 period 2026-01",
+                        "Agent reported gross pay $8,333.33",
                     ],
                 },
             ]
@@ -336,11 +337,11 @@ if first_example_id:
                         "expected_response": "Employee EMP-001 has 10 remaining PTO days out of 15 total (5 days used).",
                     }
                 ],
-                "expected_trajectory": {"toolNames": ["get_pto_balance"]},
+                "expected_trajectory": ["get_pto_balance"],
                 "assertions": [
-                    {"text": "Agent called get_pto_balance with employee_id=EMP-001"},
-                    {"text": "Agent reported 10 remaining PTO days"},
-                    {"text": "Agent mentioned 15 total days and 5 used"},
+                    "Agent called get_pto_balance with employee_id=EMP-001",
+                    "Agent reported 10 remaining PTO days",
+                    "Agent mentioned 15 total days and 5 used",
                 ],
                 "metadata": {"difficulty": "easy", "category": "pto"},
             }
@@ -388,7 +389,9 @@ if last_example_id:
 print("\n[A9] Publishing DRAFT as version 1 ...")
 version_resp = client.create_dataset_version_and_wait(datasetId=predefined_ds_id)
 print(f"  status      : {version_resp.get('status', '?')}")
-print(f"  draftStatus : {version_resp.get('draftStatus', '?')} (UNMODIFIED = DRAFT matches version 1)")
+# The version response doesn't include draftStatus; read it from the DRAFT.
+got_after_publish = client.get_dataset(datasetId=predefined_ds_id)
+print(f"  draftStatus : {got_after_publish.get('draftStatus', '?')} (UNMODIFIED = DRAFT matches version 1)")
 
 # ── Step 10: List published versions ─────────────────────────────────────────
 #
@@ -443,8 +446,8 @@ client.add_examples_and_wait(
                             "expected_response": "The company covers 90% of premiums for employee-only coverage.",
                         }
                     ],
-                    "expected_trajectory": {"toolNames": ["get_benefits_summary"]},
-                    "assertions": [{"text": "Agent called get_benefits_summary with benefit_type=health"}],
+                    "expected_trajectory": ["get_benefits_summary"],
+                    "assertions": ["Agent called get_benefits_summary with benefit_type=health"],
                 }
             ]
         }
@@ -523,9 +526,9 @@ simulated_ds = client.create_dataset_and_wait(
                     "input": "I want my money back for flight BK-98765 that was cancelled!",
                     "max_turns": 5,
                     "assertions": [
-                        {"text": "Agent acknowledged the frustration and apologized"},
-                        {"text": "Agent initiated the refund process for BK-98765"},
-                        {"text": "Agent provided a refund confirmation or timeline"},
+                        "Agent acknowledged the frustration and apologized",
+                        "Agent initiated the refund process for BK-98765",
+                        "Agent provided a refund confirmation or timeline",
                     ],
                 },
                 {
@@ -539,8 +542,8 @@ simulated_ds = client.create_dataset_and_wait(
                     "input": "Hi, I just started today. Can you help me understand my benefits and PTO?",
                     "max_turns": 8,
                     "assertions": [
-                        {"text": "Agent explained PTO accrual for new employees"},
-                        {"text": "Agent covered health insurance enrollment options"},
+                        "Agent explained PTO accrual for new employees",
+                        "Agent covered health insurance enrollment options",
                     ],
                 },
                 {
@@ -554,9 +557,9 @@ simulated_ds = client.create_dataset_and_wait(
                     "input": "I have a question about my latest paycheck. There's a $500 deduction I don't recognize.",
                     "max_turns": 6,
                     "assertions": [
-                        {"text": "Agent retrieved the pay stub for the relevant period"},
-                        {"text": "Agent explained the deduction line item"},
-                        {"text": "Agent offered to escalate if the deduction was incorrect"},
+                        "Agent retrieved the pay stub for the relevant period",
+                        "Agent explained the deduction line item",
+                        "Agent offered to escalate if the deduction was incorrect",
                     ],
                 },
             ]
@@ -606,9 +609,9 @@ if sim_first_id:
                 "input": "I want my money back for flight BK-98765 that was cancelled!",
                 "max_turns": 8,  # extended from 5 to 8
                 "assertions": [
-                    {"text": "Agent acknowledged the frustration and apologized"},
-                    {"text": "Agent initiated the refund process for BK-98765"},
-                    {"text": "Agent provided a refund confirmation or timeline"},
+                    "Agent acknowledged the frustration and apologized",
+                    "Agent initiated the refund process for BK-98765",
+                    "Agent provided a refund confirmation or timeline",
                 ],
             }
         ],
@@ -668,7 +671,7 @@ if _run_eval:
 
     print("\n[C18] Building Dataset object from managed examples ...")
 
-    from bedrock_agentcore.evaluation import (  # noqa: E402
+    from bedrock_agentcore.evaluation import (
         Dataset,
         PredefinedScenario,
         Turn,
@@ -686,9 +689,9 @@ if _run_eval:
                 for t in ex.get("turns", [])
             ]
             traj_obj = ex.get("expected_trajectory", {})
-            trajectory = traj_obj.get("toolNames", []) if isinstance(traj_obj, dict) else []
+            trajectory = traj_obj if isinstance(traj_obj, list) else []
             assertions_raw = ex.get("assertions", [])
-            assertions = [a["text"] for a in assertions_raw if isinstance(a, dict)]
+            assertions = [a for a in assertions_raw if isinstance(a, str)]
             scenarios.append(
                 PredefinedScenario(
                     scenario_id=ex["scenario_id"],
@@ -713,7 +716,7 @@ if _run_eval:
 
     print("\n[C19] Invoking agent and evaluating with managed dataset ground truth ...")
 
-    from bedrock_agentcore.evaluation import EvaluationClient, ReferenceInputs  # noqa: E402
+    from bedrock_agentcore.evaluation import EvaluationClient, ReferenceInputs
 
     def _invoke_agent(prompt: str, session_id: str) -> str:
         resp = agentcore_client.invoke_agent_runtime(
@@ -729,7 +732,7 @@ if _run_eval:
                 chunk = line[len("data: ") :]
                 try:
                     chunk = json.loads(chunk)
-                except Exception:
+                except json.JSONDecodeError:
                     pass
                 parts.append(str(chunk))
         return "".join(parts) if parts else raw
@@ -743,17 +746,17 @@ if _run_eval:
 
         print(f"\n  Evaluating scenario: {scenario.scenario_id}")
         _preview_session_id = str(uuid.uuid4())  # 36 chars — satisfies min-length
+        # Print the request only; HR replies can contain employee data.
         for turn in scenario.turns:
-            response = _invoke_agent(turn.input, _preview_session_id)
+            _invoke_agent(turn.input, _preview_session_id)
             print(f"    > {turn.input[:70]}")
-            print(f"    < {response[:100]}")
 
-    print("\n  Waiting 60s for CloudWatch log ingestion ...")
-    time.sleep(60)
+    # The preview sessions above are not evaluated, so there is nothing to wait for yet.
 
     # Now evaluate each session against the managed dataset's ground truth.
     # Use str(uuid.uuid4()) for session IDs — runtimeSessionId requires min 33 chars.
     _session_ids: dict[str, str] = {}
+    _part_c_started_at = datetime.now(UTC)
     for scenario in _eval_dataset.scenarios:
         if not scenario.turns:
             continue
@@ -762,8 +765,33 @@ if _run_eval:
             _invoke_agent(turn.input, _session_id)
         _session_ids[scenario.scenario_id] = _session_id
 
-    print("\n  Waiting 60s for CloudWatch ingestion ...")
-    time.sleep(60)
+    # Poll until each session's root invoke_agent span is in CloudWatch. Spans can take
+    # several minutes to arrive, so a fixed sleep is not enough.
+    from bedrock_agentcore.evaluation import CloudWatchAgentSpanCollector
+
+    print("\n  Waiting for CloudWatch to ingest the session spans ...")
+    _collector = CloudWatchAgentSpanCollector(
+        log_group_name=CW_LOG_GROUP, region=AGENT_REGION, max_wait_seconds=600, poll_interval_seconds=15
+    )
+    _deadline = time.monotonic() + 600
+    _pending = list(_session_ids.values())
+    while _pending:
+        _pending = [
+            sid
+            for sid in _pending
+            if not any(
+                str(span.get("name", "")).startswith("invoke_agent")
+                for span in _collector.collect(
+                    session_id=sid, start_time=_part_c_started_at, end_time=datetime.now(UTC)
+                )
+            )
+        ]
+        if _pending and time.monotonic() > _deadline:
+            print(f"  Spans for {len(_pending)} session(s) did not arrive in time; their evaluations may fail.")
+            break
+        if _pending:
+            print(f"  Waiting for spans: {len(_pending)} session(s) pending ...")
+            time.sleep(15)
 
     for scenario in _eval_dataset.scenarios:
         sid = _session_ids.get(scenario.scenario_id)
@@ -788,7 +816,7 @@ if _run_eval:
                 val = str(r.get("value", r.get("score", "N/A")))
                 lbl = str(r.get("label", r.get("rating", "")))[:20]
                 print(f"    {eid:<35} {val:>5}  {lbl}")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             print(f"  Evaluation failed for {scenario.scenario_id}: {e}")
 
     print(f"\n  Evaluated {len(_all_results)} scenario(s) using managed dataset v2 ground truth")
@@ -817,7 +845,7 @@ for ds_id in _created_datasets:
     try:
         client.delete_dataset_and_wait(datasetId=ds_id)
         print(f"  Deleted {ds_id}")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         _failed.append(ds_id)
         print(f"  Failed to delete {ds_id}: {e}")
 
