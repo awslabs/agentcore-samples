@@ -1,5 +1,6 @@
-# Local workflow dependencies. Agent runtime dependencies are in agent/requirements.txt.
+# Local workflow dependencies. The agent runtime packages are AGENT_PACKAGES in calibrate.py.
 boto3>=1.44.21
 bedrock-agentcore[datasets]>=1.30.0
+requests>=2.31
 openpyxl>=3.1
 pytest>=8.0

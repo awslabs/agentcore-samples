@@ -25,8 +25,8 @@ import random
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
-import urllib.request
 import uuid
 import zipfile
 from collections import defaultdict
@@ -36,6 +36,7 @@ from pathlib import Path
 from statistics import mean, median_low
 
 import boto3
+import requests
 
 SAMPLE_DIR = Path(__file__).resolve().parent
 OUTPUT = SAMPLE_DIR / "output"
@@ -313,13 +314,14 @@ def deploy(args) -> None:
     time.sleep(10)
 
     print("Packaging the agent for ARM64 ...")
-    build = Path(f"/tmp/{name}")  # nosec B108
+    build = Path(tempfile.mkdtemp(prefix=f"{name}_"))
     package = build / "pkg"
     package.mkdir(parents=True)
-    uv = shutil.which("uv") or sys.exit("uv not found on PATH. Install it from https://docs.astral.sh/uv/.")
+    if not shutil.which("uv"):
+        sys.exit("uv not found on PATH. Install it from https://docs.astral.sh/uv/.")
     subprocess.run(
         [
-            uv,
+            "uv",
             "pip",
             "install",
             *AGENT_PACKAGES,
@@ -1011,8 +1013,9 @@ def publish(args) -> None:
     wait_for_dataset(control, dataset_id, args.timeout)
     version = control.create_dataset_version(datasetId=dataset_id, clientToken=str(uuid.uuid4()))["datasetVersion"]
     published = wait_for_dataset(control, dataset_id, args.timeout, datasetVersion=version)
-    with urllib.request.urlopen(published["downloadUrl"], timeout=60) as body:  # nosec B310 - presigned S3 URL from GetDataset
-        rows = [json.loads(line) for line in body.read().decode().splitlines() if line.strip()]
+    download = requests.get(published["downloadUrl"], timeout=60)
+    download.raise_for_status()
+    rows = [json.loads(line) for line in download.text.splitlines() if line.strip()]
     if len(rows) != len(updated) or any(
         not r.get("assertions") or not r["metadata"]["source"].get("session_id") for r in rows
     ):
@@ -1158,6 +1161,21 @@ def cleanup(args) -> None:
         path.unlink(missing_ok=True)
 
 
+COMMANDS = {
+    "deploy": deploy,
+    "sessions": sessions,
+    "generate": generate,
+    "workbook": workbook,
+    "bundle": bundle,
+    "merge": merge,
+    "judge": judge,
+    "compare": compare,
+    "publish": publish,
+    "replay": replay,
+    "cleanup": cleanup,
+}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1180,7 +1198,7 @@ def main() -> None:
     for sub in commands.choices.values():
         sub.add_argument("--timeout", type=int, default=1800, help="Seconds to wait for each AWS job")
     args = parser.parse_args()
-    globals()[args.command](args)
+    COMMANDS[args.command](args)
 
 
 if __name__ == "__main__":
