@@ -595,8 +595,13 @@ class MarketTrendsAgentDeployer:
         execution_role_arn: str,
         bucket: str,
         key: str,
+        record=lambda arn: None,
     ) -> str:
-        """Create or update the AgentCore runtime via bedrock-agentcore-control."""
+        """Create or update the AgentCore runtime via bedrock-agentcore-control.
+
+        `record` is called with the runtime ARN as soon as AWS returns it, before waiting for
+        READY, so an interrupted or failed wait still leaves the runtime findable by cleanup.py.
+        """
         control = boto3.client("bedrock-agentcore-control", region_name=self.region)
         artifact = {
             "codeConfiguration": {
@@ -620,6 +625,7 @@ class MarketTrendsAgentDeployer:
                     runtime_id = rt["agentRuntimeId"]
                     logger.info("🔄 Updating existing runtime: %s", runtime_id)
                     control.update_agent_runtime(agentRuntimeId=runtime_id, **common)
+                    record(rt["agentRuntimeArn"])
                     self._wait_until_ready(control, runtime_id)
                     return rt["agentRuntimeArn"]
 
@@ -638,6 +644,7 @@ class MarketTrendsAgentDeployer:
                     raise
                 logger.info("⏳ Waiting for the execution role to propagate...")
                 time.sleep(10)
+        record(resp["agentRuntimeArn"])
         self._wait_until_ready(control, resp["agentRuntimeId"])
         return resp["agentRuntimeArn"]
 
@@ -675,10 +682,15 @@ class MarketTrendsAgentDeployer:
             bucket, key = self._upload_code(agent_name)
 
             # Step 4: Create / update the runtime via bedrock-agentcore-control
-            runtime_arn = self._ensure_runtime(agent_name, execution_role_arn, bucket, key)
+            recorded = {}
+
+            def record(arn: str) -> None:
+                recorded[arn] = record_runtime(sample_dir, arn)
+
+            runtime_arn = self._ensure_runtime(agent_name, execution_role_arn, bucket, key, record)
 
             arn_file = sample_dir / ".agent_arn"
-            if not record_runtime(sample_dir, runtime_arn):
+            if not recorded[runtime_arn]:
                 logger.warning(
                     "%s still names %s; kept it and recorded %s in .agent_arns for cleanup.py. "
                     "Test this runtime with: uv run python test_agent.py --agent-arn %s",

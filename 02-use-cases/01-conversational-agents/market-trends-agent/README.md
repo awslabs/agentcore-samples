@@ -935,23 +935,42 @@ From the same checkout and AWS account used for `deploy.py`, preview the targets
 uv run python cleanup.py --dry-run
 ```
 
-`deploy.py` records every runtime it deploys from this checkout in `.agent_arns`, including the `market_trends_agent_v2` canary from the optimization workflow. `.agent_arn` keeps naming the first runtime. Cleanup removes every recorded runtime and only the exact S3 code package each runtime uses. It waits while a runtime is still `CREATING` or `UPDATING`, for example after you interrupt `deploy.py`. Choose one command before deleting the runtimes.
+`deploy.py` records every runtime it deploys from this checkout in `.agent_arns`, including the `market_trends_agent_v2` canary from the optimization workflow. `.agent_arn` keeps naming the first runtime. Cleanup removes every recorded runtime and only the exact S3 code package each runtime uses. `deploy.py` records each runtime ARN as soon as AWS creates the runtime, before it waits for `READY`, so a runtime from an interrupted deploy still shows up here. Cleanup waits while a runtime is still `CREATING` or `UPDATING`.
 
 ```bash
-# Preserve the execution role (the default)
 uv run python cleanup.py
-
-# Or also remove the execution role and the sample's inline policy
-uv run python cleanup.py --delete-role
 ```
 
-> **Changed default:** Earlier versions of `cleanup.py` deleted `MarketTrendsAgentRole` by default. The role is now preserved unless you pass `--delete-role`, and `--skip-iam` is a deprecated option that has no effect. `--delete-role` refuses to delete a role that another runtime in the recorded Regions still uses. `deploy.py` gives every `--agent-name` the same default role.
+> **Changed default:** Earlier versions of `cleanup.py` deleted `MarketTrendsAgentRole` by default. `cleanup.py` now never deletes the execution role, and `--skip-iam` is a deprecated option that has no effect. IAM roles are account-wide and `deploy.py` gives every `--agent-name` the same default role, so a runtime in another Region or checkout may still use it. Cleanup prints the role ARN it kept.
 
-If cleanup is interrupted, rerun it before redeploying. `.market-trends-cleanup.json` keeps the exact targets until cleanup finishes, and `deploy.py` refuses to run while that file exists. You can pass `--delete-role` on the rerun only while the runtime still exists, because cleanup needs it to confirm which role the runtime used. If you change your mind about a pending cleanup, inspect the saved targets and then remove the file. The runtimes and records are left as they are. Anything the interrupted run already deleted stays deleted.
+If cleanup is interrupted, rerun it before redeploying. `.market-trends-cleanup.json` keeps the exact targets until cleanup finishes, and `deploy.py` refuses to run while that file exists. If you change your mind about a pending cleanup, inspect the saved targets and then remove the file. The runtimes and records are left as they are. Anything the interrupted run already deleted stays deleted.
 
 ```bash
 cat .market-trends-cleanup.json   # note the runtime, code package, and role ARNs
 rm .market-trends-cleanup.json
+```
+
+#### Delete the execution role
+
+After the last Market Trends deployment in the account is gone, you can delete the role yourself. First check every enabled Region for a runtime that still uses it. Keep the role if any Region's check fails or returns a runtime.
+
+```bash
+ROLE_ARN=$(aws iam get-role --role-name MarketTrendsAgentRole --query Role.Arn --output text)
+for region in $(aws account list-regions --region-opt-status-contains ENABLED ENABLED_BY_DEFAULT \
+    --query 'Regions[].RegionName' --output text); do
+  for id in $(aws bedrock-agentcore-control list-agent-runtimes --region "$region" \
+      --query 'agentRuntimes[].agentRuntimeId' --output text); do
+    aws bedrock-agentcore-control get-agent-runtime --region "$region" --agent-runtime-id "$id" \
+      --query "[agentRuntimeArn, roleArn]" --output text | grep -F "$ROLE_ARN"
+  done
+done
+```
+
+If the loop prints nothing and reported no errors, delete the role:
+
+```bash
+aws iam delete-role-policy --role-name MarketTrendsAgentRole --policy-name MarketTrendsAgentComprehensivePolicy
+aws iam delete-role --role-name MarketTrendsAgentRole
 ```
 
 #### Older container deployments
