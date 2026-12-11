@@ -35,9 +35,10 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from utils.gateway_auth import create_streamable_http_transport
 
 from strands.tools.mcp.mcp_client import MCPClient
+
+from utils.gateway_auth import create_streamable_http_transport
 
 # ── Configuration ─────────────────────────────────────────────────────────────
 
@@ -94,7 +95,7 @@ def main():
         ws_tools = [t for t in tools if "WebSearch" in t.tool_name]
         if not ws_tools:
             print("  ERROR: WebSearch tool not found. Check your Gateway target.")
-            return
+            sys.exit(1)
 
         ws_tool_name = ws_tools[0].tool_name
         result = mcp_client.call_tool_sync("raw-mcp-demo", ws_tool_name, {"query": args.query})
