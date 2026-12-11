@@ -23,41 +23,12 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # The artifact is produced by a pull_request-triggered workflow, which can
-      # run from a fork's modified workflow file. Treat its contents as untrusted:
-      # validate strictly here, and never interpolate them into script source.
-      - name: Get PR information
-        id: pr-info
-        run: |
-          if [ ! -f /tmp/ash-results/pr_number.txt ]; then
-            echo "No PR number found in artifacts"
-            exit 1
-          fi
-
-          PR_NUMBER=$(head -c 32 /tmp/ash-results/pr_number.txt | tr -d '[:space:]')
-          if ! [[ "$PR_NUMBER" =~ ^[0-9]{1,10}$ ]]; then
-            echo "Invalid PR number in artifact; refusing to continue"
-            exit 1
-          fi
-          echo "pr_number=${PR_NUMBER}" >> "$GITHUB_OUTPUT"
-          echo "Found PR number: ${PR_NUMBER}"
-
-          if [ -f /tmp/ash-results/pr_sha.txt ]; then
-            PR_SHA=$(head -c 64 /tmp/ash-results/pr_sha.txt | tr -d '[:space:]')
-            if [[ "$PR_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "pr_sha=${PR_SHA}" >> "$GITHUB_OUTPUT"
-              echo "Found PR SHA: ${PR_SHA}"
-            else
-              echo "Ignoring invalid PR SHA in artifact"
-            fi
-          fi
-
+      # The artifact comes from a pull_request-triggered workflow, which can run
+      # a fork's modified workflow file, so it is untrusted. Only the scan report
+      # (pr_comment.md) is taken from it; the target PR and commit come from the
+      # workflow_run event and the GitHub API.
       - name: Post comment on PR
-        if: steps.pr-info.outputs.pr_number
         uses: actions/github-script@v7
-        env:
-          PR_NUMBER: ${{ steps.pr-info.outputs.pr_number }}
-          PR_SHA: ${{ steps.pr-info.outputs.pr_sha }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -70,27 +41,35 @@ jobs:
             }
 
             const commentBody = fs.readFileSync(commentPath, 'utf8');
-            const rawPrNumber = process.env.PR_NUMBER || '';
-            const prSha = /^[0-9a-f]{40}$/.test(process.env.PR_SHA || '') ? process.env.PR_SHA : '';
 
-            if (!/^[0-9]{1,10}$/.test(rawPrNumber)) {
-              console.log('Invalid PR number');
+            // Resolve the PR from the scan run's head repository, branch and commit.
+            const run = context.payload.workflow_run;
+            const headRepo = run.head_repository;
+            const runHeadSha = run.head_sha;
+            if (!headRepo || !run.head_branch || !runHeadSha) {
+              console.log('Scan run has no head repository, branch or commit; skipping');
               return;
             }
-            const prNumber = parseInt(rawPrNumber, 10);
 
-            // Only comment on the PR that actually triggered the scan run.
-            const runHeadSha = context.payload.workflow_run.head_sha;
-            const { data: pr } = await github.rest.pulls.get({
+            const openPrs = await github.paginate(github.rest.pulls.list, {
               owner: context.repo.owner,
               repo: context.repo.repo,
-              pull_number: prNumber,
+              state: 'open',
+              head: `${headRepo.owner.login}:${run.head_branch}`,
+              per_page: 100,
             });
-            if (pr.head.sha !== runHeadSha) {
-              console.log(`PR #${prNumber} head ${pr.head.sha} does not match scan run head ${runHeadSha}; skipping`);
+            const matches = openPrs.filter(pr =>
+              pr.head.repo && pr.head.repo.id === headRepo.id &&
+              pr.head.ref === run.head_branch &&
+              pr.head.sha === runHeadSha
+            );
+            if (matches.length !== 1) {
+              console.log(`Expected exactly one open PR at ${headRepo.full_name}:${run.head_branch}@${runHeadSha}, found ${matches.length}; skipping`);
               return;
             }
-            
+            const prNumber = matches[0].number;
+            console.log(`Scan run ${run.id} belongs to PR #${prNumber}`);
+
             // Get existing comments
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
@@ -132,7 +111,7 @@ jobs:
             
             // Add commit and timestamp info to the body
             const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 19) + ' UTC';
-            const shortSha = prSha ? prSha.substring(0, 7) : 'unknown';
+            const shortSha = runHeadSha.substring(0, 7);
             const enhancedBody = `**Latest scan for commit:** \`${shortSha}\` **| Updated:** ${timestamp}\n\n${commentBody}\n\n<!-- ASH-SECURITY-SCAN-COMMENT -->`;
             
             if (existingComment) {
