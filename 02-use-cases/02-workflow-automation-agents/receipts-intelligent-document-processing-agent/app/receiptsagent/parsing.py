@@ -51,9 +51,11 @@ def build_run_event(s3_uri: str, user_id: str, result: dict) -> dict:
 def parse_payload(payload: Any) -> dict:
     """Normalize an invoke payload into a dict.
 
-    Handles the `agentcore dev` wrapper, which delivers `{"prompt": "<json>"}`
-    where the inner string is the real JSON payload. Also tolerates a bare JSON
-    string and a natural-language prompt.
+    AgentCore CLI v1 (`agentcore invoke --runtime ... --payload`, `agentcore dev`)
+    forwards the payload to the Runtime as is, so a JSON object arrives as a dict.
+    Callers that send `{"prompt": "<json>"}` (the v0 `agentcore dev "<json>"`
+    wrapper) are still unwrapped. Also tolerates a bare JSON string and a
+    natural-language prompt.
     """
     if isinstance(payload, str):
         try:
@@ -64,7 +66,7 @@ def parse_payload(payload: Any) -> dict:
     if not isinstance(payload, dict):
         return {"prompt": str(payload)}
 
-    # Unwrap the {"prompt": "<json>"} dev wrapper when it hides the real payload.
+    # Unwrap a {"prompt": "<json>"} wrapper when it hides the real payload.
     if "prompt" in payload and "s3_uri" not in payload:
         prompt_value = payload.get("prompt")
         if isinstance(prompt_value, str):

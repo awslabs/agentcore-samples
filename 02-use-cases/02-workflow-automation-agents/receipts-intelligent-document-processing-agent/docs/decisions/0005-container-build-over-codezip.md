@@ -13,7 +13,7 @@ Build the Runtime as a `Container` (`build: "Container"` in `agentcore.json`). (
 
 ## Reasoning
 
-A container handles a larger, multi-dependency pipeline cleanly and gives reproducible builds. The image is built in the cloud (CodeBuild + ECR, synthesized by the CDK) — a local container engine (Docker or Finch) is only needed to assemble the build context, not to run anything. The fast inner loop (`agentcore dev --no-browser`) runs the agent directly with no container at all.
+A container handles a larger, multi-dependency pipeline cleanly and gives reproducible builds. The image is built in the cloud (CodeBuild + ECR, synthesized by the CDK) — no local container engine is needed to deploy. `agentcore dev` is the exception: it builds the same Dockerfile and runs it locally, so it needs Docker, Podman or Finch.
 
 ## Alternatives Considered
 
@@ -21,4 +21,4 @@ A container handles a larger, multi-dependency pipeline cleanly and gives reprod
 
 ## Consequences
 
-A deploy includes a container build (the slowest stage, a few minutes). The build runs in the cloud, so contributors need a container engine present only for `deploy`. `deploy.sh` auto-detects Docker or Finch (`CDK_DOCKER=finch`).
+A deploy includes a container build (the slowest stage, a few minutes). The build runs in the cloud, so `deploy.sh` needs no container engine. (`build: "ContainerLocal"` is the v1 option that builds the image on your machine instead.)
