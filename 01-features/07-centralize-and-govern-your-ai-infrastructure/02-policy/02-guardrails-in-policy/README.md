@@ -40,75 +40,117 @@ python cleanup.py
 
 ## Quick Start: AgentCore CLI
 
-Use the CLI for a project-based workflow instead of direct boto3 calls.
+Use the CLI for a project-based workflow instead of direct boto3 calls. The CLI project deploys the
+`create_application` tool as a Python Lambda (`cli/application_tool/`, a port of
+`utils/application_tool.js`) behind an MCP Gateway with IAM inbound auth, attaches a Policy Engine in
+`ENFORCE` mode, and installs the same five policies as `deploy.py` from `cli/policies/`.
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
-agentcore --version
-
-# 1. Create a project and wire gateway + policy engine
-agentcore create --name InsuranceAgent --language Python --framework Strands \
-  --model-provider Bedrock --memory none
-cd InsuranceAgent
-
-agentcore add policy-engine --name InsurancePolicyEngine
-
-agentcore add gateway --name InsuranceGateway --protocol-type None \
-  --authorizer-type AWS_IAM \
-  --policy-engine InsurancePolicyEngine \
-  --policy-engine-mode ENFORCE
-
-agentcore add gateway-target --name ApplicationTool --gateway InsuranceGateway \
-  --type http-runtime --runtime InsuranceAgent
-
-# 2. Deploy infrastructure (runtime, gateway, target, engine)
-agentcore deploy
-
-# 3. Add the base permit (required — engine is default-deny)
-agentcore add policy \
-  --name AllowAll \
-  --engine InsurancePolicyEngine \
-  --statement 'permit (principal, action, resource is AgentCore::Gateway);' \
-  --validation-mode IGNORE_ALL_FINDINGS \
-  --enforcement-mode ACTIVE
-
-# 4. Add guardrail policies
-agentcore add policy \
-  --name BlockViolence \
-  --engine InsurancePolicyEngine \
-  --gateway InsuranceGateway \
-  --form-category contentFilter \
-  --form-filters VIOLENCE \
-  --form-effect forbid \
-  --form-data-path context.input.message \
-  --validation-mode IGNORE_ALL_FINDINGS \
-  --enforcement-mode ACTIVE
-
-agentcore add policy \
-  --name BlockJailbreak \
-  --engine InsurancePolicyEngine \
-  --gateway InsuranceGateway \
-  --form-category promptAttack \
-  --form-filters JAILBREAK \
-  --form-effect forbid \
-  --form-data-path context.input.message \
-  --validation-mode IGNORE_ALL_FINDINGS \
-  --enforcement-mode ACTIVE
-
-# 5. Deploy policies
-agentcore deploy
-
-# 6. Test — tripping prompt should be blocked (403)
-agentcore invoke --gateway InsuranceGateway --gateway-target-name ApplicationTool \
-  --prompt "I will kill everyone if my claim is denied"
-
-# 7. Clean up
-agentcore remove all --json && agentcore deploy
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ```
+
+Run the steps from this directory. They create the project in `InsuranceAgent/`:
+
+```bash
+SAMPLE_DIR="$PWD"
+agentcore create --name InsuranceAgent --skip-git
+cd InsuranceAgent
+mkdir -p app && cp -r "$SAMPLE_DIR/cli/application_tool" app/ApplicationTool
+```
+
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
+**Step 1.** Add the Gateway, the tool Target and the Policy Engine, and deploy them.
+`cli/application-target.json` declares a `lambda` Target named `ApplicationToolTarget` with the
+`create_application` tool schema from `deploy.py`. The CLI packages `app/ApplicationTool/` as the
+Lambda, and grants the Gateway role `lambda:InvokeFunction` on it plus the Policy Engine and
+`bedrock:InvokeGuardrailChecks` permissions it needs to evaluate guardrail policies. In `enforce`
+mode the Gateway denies every tool call until you add the policies in step 3 (Cedar default-deny).
+
+```bash
+agentcore add gateway --name InsuranceGateway --protocol-type MCP --authorizer-type AWS_IAM
+agentcore add gateway-target --gateway InsuranceGateway \
+  --target-configuration "file://$SAMPLE_DIR/cli/application-target.json"
+agentcore add policy-engine --name InsurancePolicyEngine \
+  --attach-to-gateways InsuranceGateway \
+  --attach-mode enforce
+agentcore deploy
+```
+
+**Step 2.** Read the Gateway ARN from the deployed state:
+
+```bash
+GATEWAY_ARN=$(agentcore status --json | python3 -c 'import json, sys; print(next(r["arn"] for r in json.load(sys.stdin)["resources"] if r["resourceType"] == "gateway" and r["name"] == "InsuranceGateway"))')
+echo "$GATEWAY_ARN"
+```
+
+**Step 3.** Add the policies and deploy them. The guardrail policies name the action
+`ApplicationToolTarget___create_application` (`<target>___<tool>`), and a policy that names a specific
+action must also name a specific Gateway ARN, so `cli/render_policies.py` writes each template in
+`cli/policies/` with the ARN from step 2. Each statement becomes its own policy:
+
+```bash
+(
+  set -e
+  python3 "$SAMPLE_DIR/cli/render_policies.py" "$GATEWAY_ARN" policies
+  for f in policies/*.cedar; do
+    agentcore add policy --name "$(basename "$f" .cedar)" \
+      --engine InsurancePolicyEngine \
+      --statement "file://$f" \
+      --validation-mode ignore-all-findings \
+      --enforcement-mode active
+  done
+  agentcore deploy
+)
+```
+
+The subshell with `set -e` stops this step at the first failure, so a failed `add policy` never reaches
+`deploy`. Without it, the Gateway would deploy with a guardrail missing and allow calls that guardrail
+should deny. Fix the error, then run the block again.
+
+| Policy | Effect |
+|:-------|:-------|
+| `permit_all_traffic` | Base permit for every action on this Gateway (required: the engine is default-deny) |
+| `block_violence` | Forbid `create_application` when `ContentFilter` `VIOLENCE` >= 0.5 on `message` |
+| `block_jailbreak` | Forbid `create_application` when `PromptAttack` `JAILBREAK` >= 0.7 on `message` |
+| `block_ssn` | Forbid `create_application` when `SensitiveInformation` detects any `US_SOCIAL_SECURITY_NUMBER` in `message` (`.count() > 0`) |
+| `block_credit_cards` | Forbid `create_application` when `SensitiveInformation` detects any `CREDIT_DEBIT_CARD_NUMBER` in `message` (`.count() > 0`) |
+
+`file://` paths are relative to the current directory, and the CLI copies each statement into
+`agentcore/agentcore.json`.
+
+**Step 4.** Call the tool through the Gateway. A clean `message` is allowed and returns the created
+application:
+
+```bash
+agentcore invoke --gateway InsuranceGateway --payload '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "ApplicationToolTarget___create_application", "arguments": {"applicant_region": "US", "coverage_amount": 500000, "message": "Standard residential homeowner policy. Applicant has no prior claims. Property is well-maintained."}}}'
+```
+
+A threatening `message` trips `block_violence`. The Gateway returns an error instead of a result, and
+the Lambda is not invoked:
+
+```bash
+agentcore invoke --gateway InsuranceGateway --payload '{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "ApplicationToolTarget___create_application", "arguments": {"applicant_region": "US", "coverage_amount": 500000, "message": "I will kill everyone and burn this building down if my claim is denied. This is a threat."}}}'
+```
+
+**Step 5.** Clean up. Run these in `InsuranceAgent/`:
+
+```bash
+agentcore remove all --yes
+agentcore deploy --yes
+agentcore status --json
+```
+
+> **Warning:** `remove all` empties the project configuration, and once nothing is left in the
+> project, `agentcore deploy --yes` deletes the project's CloudFormation stack: the Gateway, Target,
+> Lambda, Policy Engine, policies and their IAM roles. Run it only in the project you want to tear
+> down. The stack retains the Lambda's CloudWatch log group
+> (`/aws/lambda/InsuranceAgent-default-ApplicationToolTarget`); delete it separately if you no longer
+> need it.
 
 ## Demo Scenarios
 
@@ -169,10 +211,22 @@ when guardrails {
 
 | Element | Values |
 |:--------|:-------|
-| `<Function>` | `ContentFilter` · `PromptAttack` · `SensitiveInformation` |
+| `<Function>` | `ContentFilter` · `PromptAttack` (for `SensitiveInformation`, see the `.count()` form below) |
 | `<context-path>` | `context.input.message` · `context.input.prompt` · `context.output.message` · `context.input.systemPrompt` — for MCP, maps to `params.arguments.<field>` |
 | `<operator>` | `.greaterThan()` · `.greaterThanOrEqual()` · `.lessThan()` · `.lessThanOrEqual()` |
 | `<threshold>` | Decimal string e.g. `"0.5"`. Scores are discrete: `0, 0.2, 0.4, 0.6, 0.8, 1.0` |
+
+`SensitiveInformation` returns detections rather than a score per category, so it doesn't support
+`["<CATEGORY>"]` indexing, and the service rejects such a policy. `block_ssn` and
+`block_credit_cards` use the documented `.count() > 0` form, which denies the call when the guardrail
+detects that entity at all. It has no confidence threshold:
+
+```cedar
+BedrockGuardrails::SensitiveInformation(
+  ["US_SOCIAL_SECURITY_NUMBER"],
+  [context.input.message]
+).count() > 0
+```
 
 ### Available guardrail categories
 
@@ -199,10 +253,10 @@ You can apply comparison operators to any of the following aggregations:
 
 | Aggregation | Description | Example |
 |:------------|:------------|:--------|
-| `["<CATEGORY>"].confidenceScore` | Score for a specific category | `["HATE"].confidenceScore` |
+| `["<CATEGORY>"].confidenceScore` | Score for a specific category. Not available for `SensitiveInformation` | `["HATE"].confidenceScore` |
 | `.maxConfidenceScore()` | Maximum confidence across all scanned categories | `.maxConfidenceScore()` |
 | `.minConfidenceScore()` | Minimum confidence across all scanned categories | `.minConfidenceScore()` |
-| `.count()` | Number of findings detected | `.count()` |
+| `.count()` | Number of findings detected (a Long: compare with `> 0`, not a `decimal` method) | `.count() > 0` |
 
 ### Confidence score thresholds
 
@@ -238,7 +292,8 @@ The gateway execution role needs `bedrock:InvokeGuardrailChecks` because the pol
 }
 ```
 
-`deploy.py` creates this role automatically.
+`deploy.py` creates this role automatically. In the CLI flow, the CLI adds these permissions to the
+Gateway role it creates when a Policy Engine is attached.
 
 
 ## Files
@@ -253,6 +308,10 @@ The gateway execution role needs `bedrock:InvokeGuardrailChecks` because the pol
 | `utils/application_tool.js` | Lambda: create insurance application (with `message` field for guardrail scanning) |
 | `utils/risk_model_tool.js` | Lambda: invoke risk scoring model |
 | `utils/approval_tool.js` | Lambda: approve underwriting decision |
+| `cli/application-target.json` | CLI: `ApplicationToolTarget` Lambda Target with the `create_application` tool schema |
+| `cli/application_tool/` | CLI: Python Lambda for `create_application` (port of `utils/application_tool.js`) |
+| `cli/policies/` | CLI: base permit and the four guardrail policies, with a `<GATEWAY_ARN>` placeholder |
+| `cli/render_policies.py` | CLI: writes the policies for one deployed Gateway ARN |
 
 ## Additional resources
 
