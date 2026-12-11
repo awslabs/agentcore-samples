@@ -52,9 +52,11 @@ walkthrough + the Mermaid source in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
 ```bash
 ./deploy.sh us-west-2     # CDK infra + AgentCore Runtime, one command
-python3 scripts/test_invoke.py --region us-west-2
+app/receiptsagent/.venv/bin/python scripts/test_invoke.py --region us-west-2
 ./destroy.sh us-west-2    # leaves nothing billable
 ```
+
+Run the scripts in `scripts/` from this directory with `app/receiptsagent/.venv/bin/python`, the interpreter `deploy.sh` installs their dependencies (boto3 and the rest of `app/receiptsagent/requirements.txt`) into.
 
 Prerequisites: Node.js 20.12+, Python 3.12 + `uv`, the AWS CLI with credentials for a
 dev account, and the four ladder global inference profiles enabled in the account
@@ -132,9 +134,9 @@ SNS topic (`ReceiptsAgent-RunErrors` — subscribe an email/Chatbot endpoint). "
 happened to receipt X?" is one lookup, not a log dig ([ADR-0015](docs/decisions/0015-processing-runs-ledger.md)):
 
 ```bash
-python3 scripts/receipt_status.py --s3-uri s3://receipts-inbox-<acct>-us-west-2/receipts/u/r.jpg
-python3 scripts/receipt_status.py --status error        # every error (GSI query)
-python3 scripts/receipt_status.py --status needs_review # everything in review, with the validator's concern
+app/receiptsagent/.venv/bin/python scripts/receipt_status.py --s3-uri s3://receipts-inbox-<acct>-us-west-2/receipts/u/r.jpg
+app/receiptsagent/.venv/bin/python scripts/receipt_status.py --status error        # every error (GSI query)
+app/receiptsagent/.venv/bin/python scripts/receipt_status.py --status needs_review # everything in review, with the validator's concern
 ```
 
 **Talk to the agent (conversational query).** Beyond processing receipts, a user can
@@ -142,10 +144,10 @@ ask about their expenses in plain language — a read-only agent answers from li
 via the Gateway read tools:
 
 ```bash
-python3 scripts/chat.py --user alex            # interactive REPL
+app/receiptsagent/.venv/bin/python scripts/chat.py --user alex            # interactive REPL
 # you> how much did I spend at Mr D.I.Y.?
 # agent> MYR 68.01 across 2 expenses: ...
-python3 scripts/ask.py --user alex "what are my most recent expenses?"   # one-shot
+app/receiptsagent/.venv/bin/python scripts/ask.py --user alex "what are my most recent expenses?"   # one-shot
 ```
 
 **Security ([ADR-0016](docs/decisions/0016-conversational-identity-no-idor.md)):** the

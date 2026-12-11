@@ -23,7 +23,7 @@ The `agentcore/cdk/lib/` directory holds the sample's own stack code (`cdk-stack
 Confirm:
 
 ```bash
-python3 scripts/test_invoke.py --region us-west-2 \
+app/receiptsagent/.venv/bin/python scripts/test_invoke.py --region us-west-2 \
     --s3-uri s3://receipts-inbox-<account>-us-west-2/receipts/sample-receipt.png
 ```
 

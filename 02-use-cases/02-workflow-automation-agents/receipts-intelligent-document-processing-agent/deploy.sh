@@ -41,12 +41,17 @@ cat > agentcore/aws-targets.json <<EOF
 EOF
 echo "  Target: dev ($REGION)"
 
-# Step 1: Python deps for the local scripts (the Runtime image installs its own)
+# Step 1: Python deps for the local scripts (the Runtime image installs its own).
+# Every local script runs with this venv's interpreter, not the system python3.
+PYTHON="app/receiptsagent/.venv/bin/python"
 echo "🐍 Installing agent dependencies..."
 cd app/receiptsagent
 [ -d .venv ] || uv venv
 uv pip install -r requirements.txt --quiet
 cd ../..
+# Fail before provisioning anything if the seed step could not run.
+"$PYTHON" -c 'import boto3' \
+  || { echo "ERROR: boto3 is not importable from $PYTHON" >&2; exit 1; }
 
 # Step 2: schema check + CDK synth, no AWS calls. The CLI installs the CDK app's dependencies.
 echo "✅ Building the project..."
@@ -59,10 +64,10 @@ agentcore deploy --target dev
 
 # Step 4: seed sample data
 echo "🌱 Seeding DynamoDB..."
-python3 scripts/seed_dynamodb.py --region "$REGION"
+"$PYTHON" scripts/seed_dynamodb.py --region "$REGION"
 
 echo ""
 echo "✅ Done. Test with:"
-echo "   python3 scripts/test_invoke.py --region $REGION"
+echo "   $PYTHON scripts/test_invoke.py --region $REGION"
 echo "📋 Resources:  agentcore status --target dev"
 echo "🧪 Local dev:  agentcore dev   (see docs/deployment.md, 'Local inner loop')"

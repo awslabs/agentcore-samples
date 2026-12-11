@@ -9,8 +9,8 @@ Prerequisites: the stack is deployed (`./deploy.sh us-west-2`), and the four lad
 **1. Confirm the agent responds.** Upload the sample receipt and invoke directly:
 
 ```bash
-python3 scripts/upload_sample_receipt.py --region us-west-2      # prints the s3:// URI
-python3 scripts/test_invoke.py --region us-west-2 \
+app/receiptsagent/.venv/bin/python scripts/upload_sample_receipt.py --region us-west-2      # prints the s3:// URI
+app/receiptsagent/.venv/bin/python scripts/test_invoke.py --region us-west-2 \
     --s3-uri s3://receipts-inbox-<account>-us-west-2/receipts/sample-receipt.png \
     --user-id user-001
 ```
