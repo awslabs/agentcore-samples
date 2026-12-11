@@ -23,44 +23,71 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      # The artifact is produced by a pull_request-triggered workflow, which can
+      # run from a fork's modified workflow file. Treat its contents as untrusted:
+      # validate strictly here, and never interpolate them into script source.
       - name: Get PR information
         id: pr-info
         run: |
-          if [ -f /tmp/ash-results/pr_number.txt ]; then
-            PR_NUMBER=$(cat /tmp/ash-results/pr_number.txt)
-            echo "pr_number=${PR_NUMBER}" >> $GITHUB_OUTPUT
-            echo "Found PR number: ${PR_NUMBER}"
-          else
+          if [ ! -f /tmp/ash-results/pr_number.txt ]; then
             echo "No PR number found in artifacts"
             exit 1
           fi
-          
+
+          PR_NUMBER=$(head -c 32 /tmp/ash-results/pr_number.txt | tr -d '[:space:]')
+          if ! [[ "$PR_NUMBER" =~ ^[0-9]{1,10}$ ]]; then
+            echo "Invalid PR number in artifact; refusing to continue"
+            exit 1
+          fi
+          echo "pr_number=${PR_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "Found PR number: ${PR_NUMBER}"
+
           if [ -f /tmp/ash-results/pr_sha.txt ]; then
-            PR_SHA=$(cat /tmp/ash-results/pr_sha.txt)
-            echo "pr_sha=${PR_SHA}" >> $GITHUB_OUTPUT
-            echo "Found PR SHA: ${PR_SHA}"
+            PR_SHA=$(head -c 64 /tmp/ash-results/pr_sha.txt | tr -d '[:space:]')
+            if [[ "$PR_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "pr_sha=${PR_SHA}" >> "$GITHUB_OUTPUT"
+              echo "Found PR SHA: ${PR_SHA}"
+            else
+              echo "Ignoring invalid PR SHA in artifact"
+            fi
           fi
 
       - name: Post comment on PR
         if: steps.pr-info.outputs.pr_number
         uses: actions/github-script@v7
+        env:
+          PR_NUMBER: ${{ steps.pr-info.outputs.pr_number }}
+          PR_SHA: ${{ steps.pr-info.outputs.pr_sha }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const fs = require('fs');
             const commentPath = '/tmp/ash-results/pr_comment.md';
-            
+
             if (!fs.existsSync(commentPath)) {
               console.log('No comment file found in artifacts');
               return;
             }
-            
+
             const commentBody = fs.readFileSync(commentPath, 'utf8');
-            const prNumber = parseInt('${{ steps.pr-info.outputs.pr_number }}');
-            const prSha = '${{ steps.pr-info.outputs.pr_sha }}';
-            
-            if (!prNumber) {
+            const rawPrNumber = process.env.PR_NUMBER || '';
+            const prSha = /^[0-9a-f]{40}$/.test(process.env.PR_SHA || '') ? process.env.PR_SHA : '';
+
+            if (!/^[0-9]{1,10}$/.test(rawPrNumber)) {
               console.log('Invalid PR number');
+              return;
+            }
+            const prNumber = parseInt(rawPrNumber, 10);
+
+            // Only comment on the PR that actually triggered the scan run.
+            const runHeadSha = context.payload.workflow_run.head_sha;
+            const { data: pr } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: prNumber,
+            });
+            if (pr.head.sha !== runHeadSha) {
+              console.log(`PR #${prNumber} head ${pr.head.sha} does not match scan run head ${runHeadSha}; skipping`);
               return;
             }
             
