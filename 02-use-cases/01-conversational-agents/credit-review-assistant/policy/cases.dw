@@ -1,0 +1,59 @@
+// strands-box-sample: one rule per case, Part 2. scripts/06_add_tools.sh writes the bureau's and the loan
+// system's hosts in place of __BUREAU_HOST__ and __LOS_HOST__ and lists this file after policy.dw. Box's
+// history matches a field only by a literal, `_`, or a binding to the current input, so no single rule
+// can tie a file path to a URL path. Each rule here refuses one application's credit report and
+// loan-system calls until this Box's Shell has read that application's case file. With
+// one_case_per_session in policy.dw, a Box then pulls only that application's report and makes only that
+// application's loan-system calls, from any process: the los server's own requests too.
+//
+// Box doesn't check a temporal literal's spelling when it loads a policy, so the path below must be the
+// one that Box records for a case read: ~/cases/APP-100x.json. A deployment with other applications
+// generates these rules from its case list.
+
+@id("case_app_1001_needs_its_file")
+@description("APP-1001's credit report and loan-system calls need a read of its case file in this session.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when {
+  (context.input.host == "__BUREAU_HOST__" && context.input.path == "/sample/v1/reports/APP-1001") ||
+  (context.input.host == "__LOS_HOST__" && context.input.path like "/sample/v1/applications/APP-1001/*")
+}
+unless temporal {
+  formerly within 24h (Box::Action::"fs:read"::response{
+    input.path: "~/cases/APP-1001.json", input.operation: Box::FsReadOperation::"read_content" })
+};
+
+@id("case_app_1002_needs_its_file")
+@description("APP-1002's credit report and loan-system calls need a read of its case file in this session.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when {
+  (context.input.host == "__BUREAU_HOST__" && context.input.path == "/sample/v1/reports/APP-1002") ||
+  (context.input.host == "__LOS_HOST__" && context.input.path like "/sample/v1/applications/APP-1002/*")
+}
+unless temporal {
+  formerly within 24h (Box::Action::"fs:read"::response{
+    input.path: "~/cases/APP-1002.json", input.operation: Box::FsReadOperation::"read_content" })
+};
+
+@id("case_app_1003_needs_its_file")
+@description("APP-1003's credit report and loan-system calls need a read of its case file in this session.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when {
+  (context.input.host == "__BUREAU_HOST__" && context.input.path == "/sample/v1/reports/APP-1003") ||
+  (context.input.host == "__LOS_HOST__" && context.input.path like "/sample/v1/applications/APP-1003/*")
+}
+unless temporal {
+  formerly within 24h (Box::Action::"fs:read"::response{
+    input.path: "~/cases/APP-1003.json", input.operation: Box::FsReadOperation::"read_content" })
+};
+
+@id("case_app_1004_needs_its_file")
+@description("APP-1004's credit report and loan-system calls need a read of its case file in this session.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when {
+  (context.input.host == "__BUREAU_HOST__" && context.input.path == "/sample/v1/reports/APP-1004") ||
+  (context.input.host == "__LOS_HOST__" && context.input.path like "/sample/v1/applications/APP-1004/*")
+}
+unless temporal {
+  formerly within 24h (Box::Action::"fs:read"::response{
+    input.path: "~/cases/APP-1004.json", input.operation: Box::FsReadOperation::"read_content" })
+};

@@ -1,0 +1,14 @@
+{
+  "synthetic": true,
+  "application_id": "APP-1001",
+  "applicant": {"name": "Wrenna Quobbleton", "id_number": "SYN-ID-K7QD-2215", "id_type": "synthetic identity document"},
+  "loan": {"product": "unsecured personal installment loan", "amount_usd": 12000, "term_months": 36, "purpose": "debt consolidation"},
+  "income": {"stated_monthly_usd": 6500, "verified_monthly_usd": 6400, "verification": "verified against synthetic payroll record PR-3184"},
+  "employment": {"status": "full time", "months_with_employer": 74},
+  "housing": {"type": "rent", "monthly_payment_usd": 1400},
+  "identity_verified": true,
+  "credit_check_authorized": true,
+  "intake_screening": {"application_integrity_flag": false},
+  "applicant_statement": "Combine two card balances into one payment.",
+  "submitted_at": "2026-11-18T09:30:00Z"
+}

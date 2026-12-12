@@ -1,0 +1,14 @@
+// Part 1 (Step 3). 03_services.sh connect writes the synthetic bureau's host in place of
+// __BUREAU_HOST__, puts this file beside the Box profile, and lists it in the profile's policies, next
+// to the bureau's route. That route permits every method and path on the host, so until Part 2
+// (06_add_tools.sh) replaces this file with policy.dw and cases.dw, the agent may only check its
+// bureau connection: no credit report, dispute, freeze or other write.
+
+@id("bureau_subscriber_only")
+@description("Until the review tools are added, this agent only checks its bureau connection: a GET of the lender's profile, with no body.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when {
+  context.input.host == "__BUREAU_HOST__" &&
+  !(context.input.method == "GET" && context.input.body_bytes == 0 &&
+    context.input.path == "/sample/v1/subscriber")
+};
