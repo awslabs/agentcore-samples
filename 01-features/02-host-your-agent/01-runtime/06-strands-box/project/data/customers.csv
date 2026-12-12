@@ -1,0 +1,9 @@
+id,name,email,plan
+1,Ana Example,ana@example.invalid,basic
+2,Bo Sample,bo@example.invalid,pro
+3,"Example Corp, LLC",billing@example.invalid,pro
+4,Cy Placeholder,cy@example.invalid,basic
+5,Dee Testcase,dee@example.invalid,team
+6,"Example Trading, Inc.",ap@example.invalid,pro
+7,Eli Fiction,eli@example.invalid,basic
+8,Fay Sampleton,fay@example.invalid,team
