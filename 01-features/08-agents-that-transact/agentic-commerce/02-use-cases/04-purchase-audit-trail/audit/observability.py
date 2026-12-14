@@ -186,12 +186,15 @@ def turn_on(s: Settings, logs, cloudwatch, record: Record) -> None:
         record.set("log_group", s.payments_log_group)
     group_arn = _log_group_arn(logs, s.payments_log_group)
     for d in deliveries(s):
-        if d.key in record.data:
+        rec = dict(record.data.get(d.key) or {})
+        if rec.get("delivery"):
             print(f"  {d.source}: already on")
             continue
         resource_arn = s.payment_manager_arn if d.resource == "payment_manager" else s.gateway_arn
         r = _put(logs.put_delivery_source, name=d.source, resourceArn=resource_arn, logType=d.log_type, tags=tags)
         _say("PutDeliverySource", r, d.source)
+        rec["source"] = d.source
+        record.set(d.key, dict(rec))  # recorded at once, so `off` removes it even if a later step fails
         if d.xray:
             dest = _put(logs.put_delivery_destination, name=d.destination, deliveryDestinationType="XRAY", tags=tags)
         else:
@@ -202,17 +205,19 @@ def turn_on(s: Settings, logs, cloudwatch, record: Record) -> None:
                 tags=tags,
             )
         _say("PutDeliveryDestination", dest, d.destination)
+        rec["destination"] = d.destination
+        record.set(d.key, dict(rec))
         existing = [x for x in _all_deliveries(logs) if x.get("deliverySourceName") == d.source]
         if existing:
-            delivery_id = existing[0]["id"]
+            rec["delivery"] = existing[0]["id"]
             print(f"  {d.source}: delivery already exists, reusing it")
         else:
             r = logs.create_delivery(
                 deliverySourceName=d.source, deliveryDestinationArn=dest["deliveryDestination"]["arn"], tags=tags
             )
             _say("CreateDelivery", r, d.source)
-            delivery_id = r["delivery"]["id"]
-        record.set(d.key, {"source": d.source, "destination": d.destination, "delivery": delivery_id})
+            rec["delivery"] = r["delivery"]["id"]
+        record.set(d.key, dict(rec))
     r = cloudwatch.put_dashboard(DashboardName=s.dashboard_name, DashboardBody=dashboard_body(s))
     _say("PutDashboard", r, s.dashboard_name)
     record.set("dashboard", s.dashboard_name)
@@ -236,17 +241,20 @@ def turn_off(s: Settings, logs, cloudwatch, record: Record) -> list[str]:
         if not rec:
             continue
         ok = True
-        for op, kwargs in (
-            ("delete_delivery", {"id": rec["delivery"]}),
-            ("delete_delivery_source", {"name": rec["source"]}),
-            ("delete_delivery_destination", {"name": rec["destination"]}),
-        ):
+        steps = []
+        if rec.get("delivery"):
+            steps.append(("delete_delivery", {"id": rec["delivery"]}))
+        if rec.get("source"):
+            steps.append(("delete_delivery_source", {"name": rec["source"]}))
+        if rec.get("destination"):
+            steps.append(("delete_delivery_destination", {"name": rec["destination"]}))
+        for op, kwargs in steps:
             try:
                 r = getattr(logs, op)(**kwargs)
-                _say(op, r, rec["source"])
+                _say(op, r, d.source)
             except ClientError as e:
                 if _code(e) not in NOT_FOUND:
-                    left.append(f"{rec['source']} {op}: {_code(e) or 'error'}")
+                    left.append(f"{d.source} {op}: {_code(e) or 'error'}")
                     ok = False
                     break
         if ok:

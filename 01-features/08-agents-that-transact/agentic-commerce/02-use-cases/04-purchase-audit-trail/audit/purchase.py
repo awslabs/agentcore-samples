@@ -173,7 +173,9 @@ def intent_now(s: Settings, intent_id: str, user_id: str) -> dict:
 
 
 def audit(s: Settings, intent_id: str, days: int, logs=None, now_ms: int | None = None, get_intent=intent_now) -> dict:
-    logs = logs or boto3.Session(region_name=s.region).client("logs")
+    logs = logs or boto3.Session(region_name=s.region).client(
+        "logs", config=BotoConfig(retries={"mode": "standard", "max_attempts": 5})
+    )
     now_ms = now_ms or int(dt.datetime.now(dt.UTC).timestamp() * 1000)
     start_ms = now_ms - days * 24 * 3600 * 1000
     events = tool_lines(logs, s, intent_id, start_ms, now_ms)
