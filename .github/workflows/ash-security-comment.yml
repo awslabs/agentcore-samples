@@ -87,7 +87,23 @@ jobs:
             );
             
             console.log(`Found ${ashComments.length} ASH security scan comments`);
-            
+
+            // Re-check right before writing: the PR may have closed or moved to a
+            // newer commit since the scan ran or since the lookup above.
+            const { data: currentPr } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: prNumber,
+            });
+            if (currentPr.state !== 'open') {
+              console.log(`PR #${prNumber} is ${currentPr.state}; skipping`);
+              return;
+            }
+            if (currentPr.head.sha !== runHeadSha) {
+              console.log(`PR #${prNumber} moved to ${currentPr.head.sha}; skipping results for ${runHeadSha}`);
+              return;
+            }
+
             // Use the most recent ASH comment (highest ID = most recent)
             const existingComment = ashComments.length > 0 ? 
               ashComments.sort((a, b) => b.id - a.id)[0] : null;
