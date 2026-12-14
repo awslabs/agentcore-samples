@@ -1,0 +1,10 @@
+node_modules/
+dist-client/
+dist/
+.env
+*.pem
+.DS_Store
+.venv/
+state/
+__pycache__/
+*.pyc

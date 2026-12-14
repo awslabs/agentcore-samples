@@ -60,14 +60,16 @@ agentic-commerce/
 └── 02-use-cases/
     ├── 01-human-present-at-payment/              mock e-commerce, event booking, ticket booking, future capture
     ├── 02-pre-approved-purchases/                deferred payment
-    └── 03-controlled-commerce/                   AgentCore Gateway and Policy in front of the cart tools
+    ├── 03-controlled-commerce/                   AgentCore Gateway and Policy in front of the cart tools
+    └── 04-purchase-audit-trail/                  one controlled commerce purchase, approved, paid and audited in CloudWatch
 ```
 
 The human present at payment and pre-approved purchase demos are built on the starter template and
 keep the provider behind its payment wrapper. The three mock storefronts run on any of the three
 providers with only their `.env` changed. Future capture and deferred payment run with a Stripe
 connector. Controlled commerce shows AgentCore Gateway and Policy allowing or denying each of an
-agent's cart tool calls, and stops once the tool has created the payment intent.
+agent's cart tool calls, and stops once the tool has created the payment intent. The purchase audit trail
+continues one of those purchases through buyer approval and payment, and follows it in CloudWatch.
 
 ## Where to start
 

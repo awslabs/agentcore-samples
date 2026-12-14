@@ -15,6 +15,7 @@ don't name a PSP or wallet in the narrative. Provider-specific setup belongs in
 | [`01-human-present-at-payment/`](01-human-present-at-payment/) | Human present at payment: mock storefronts where the buyer approves each purchase |
 | [`02-pre-approved-purchases/`](02-pre-approved-purchases/) | Pre-approved purchases: the buyer approves up front and saves a payment method, then the merchant charges it when a condition is met |
 | [`03-controlled-commerce/`](03-controlled-commerce/) | Gateway, policy, and payments at the edge, to dial up the checkout experience |
+| [`04-purchase-audit-trail/`](04-purchase-audit-trail/) | Audit one agent purchase from the tool call to `CAPTURED`: Policy decisions, buyer approval and payment, in CloudWatch |
 
 ## Purchase modes
 

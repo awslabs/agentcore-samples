@@ -1,0 +1,35 @@
+# Purchase audit trail: example environment for the approval page's backend
+#
+# Copy to `.env` (git-ignored) and fill in the empty values. Everything here stays in the Node backend
+# except a provider's browser-safe key.
+
+# ---- Core ----
+PORT=8787
+SESSION_TTL_MINUTES=30
+RETURN_STATE_TTL_MINUTES=15
+
+# The page's exact origin. The backend accepts state-changing requests only from this origin, and the
+# buyer approval widget is bound to it.
+MERCHANT_A_ORIGIN=https://localhost:5173
+# A certificate for localhost, for example from mkcert (see the README). Read by the Vite client.
+DEV_HTTPS_CERT=localhost.pem
+DEV_HTTPS_KEY=localhost-key.pem
+
+# The store name the page shows: controlled commerce's payments.merchant_name.
+MERCHANT_NAME=AnyCompany Outfitters
+
+# ---- AgentCore ----
+# The same payment manager as controlled commerce's payments.payment_manager_arn.
+AGENTCORE_PAYMENT_MANAGER_ARN=
+
+# ---- Payment connector ----
+# The connector controlled commerce's payments.payment_connector_id names, under its provider's key,
+# plus any browser-safe key the provider needs. The starter template's env-sample.txt explains each one.
+# STRIPE_PAYMENT_CONNECTOR_ID=
+# STRIPE_PUBLISHABLE_KEY=
+# PAYPAL_PAYMENT_CONNECTOR_ID=
+# PAYPAL_CLIENT_ID=
+
+# ---- Controlled commerce ----
+# Optional. Where the controlled commerce sample is. Defaults to ../03-controlled-commerce.
+# CONTROLLED_COMMERCE_DIR=

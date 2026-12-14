@@ -1,0 +1,4 @@
+# The audit tools (audit/), installed by observability.sh and audit.sh into .venv.
+boto3==1.44.15
+botocore[crt]==1.44.15
+PyYAML==6.0.3
