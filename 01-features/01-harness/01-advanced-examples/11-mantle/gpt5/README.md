@@ -20,15 +20,15 @@ difference here is the model and one important constraint that comes with it.
 ## What you learn
 
 - Run a hosted **GPT-5.4** model on a harness with a single CLI command
-- Why GPT-5.4 requires `--api-format responses` specifically (it does not support Converse or Chat Completions)
+- Why GPT-5.4 requires `apiFormat` `responses` specifically (it does not support Converse or Chat Completions)
 - Confirm the harness is observable in CloudWatch (the GenAI span tree, with token usage)
 - Read the telemetry in the Agent Inspector and the GenAI Observability console
 
 ## GPT-5.4 is a Responses-API model
 
-A Bedrock harness chooses how it calls its model with `--api-format`:
+A Bedrock harness chooses how it calls its model with the model's `apiFormat`:
 
-| `--api-format` | Endpoint | API |
+| `apiFormat` | Endpoint | API |
 |---|---|---|
 | `converse_stream` (default) | `bedrock-runtime` | Bedrock Converse |
 | `responses` | `bedrock-mantle` | OpenAI Responses |
@@ -37,14 +37,14 @@ A Bedrock harness chooses how it calls its model with `--api-format`:
 Per the Amazon Bedrock
 [model/API compatibility table](https://docs.aws.amazon.com/bedrock/latest/userguide/models-api-compatibility.html),
 **GPT-5.4 supports the Responses API only** — not Converse, not Chat Completions. So this example
-**must** use `--api-format responses`. With any other format the model is rejected at invoke time.
+**must** use `apiFormat: responses`. With any other format the model is rejected at invoke time.
 
-That is the one rule to remember: **GPT-5.4 on a harness = `--api-format responses`.**
+That is the one rule to remember: **GPT-5.4 on a harness = `apiFormat: responses`.**
 
 ## Architecture
 
 ```
-agentcore CLI  → create --no-agent → add harness --api-format responses → deploy
+agentcore CLI  → create → add harness (apiFormat responses) → deploy
                                                    │
                                                    ▼
 [Harness] READY ──invoke──▶ [Firecracker microVM]
@@ -59,7 +59,7 @@ The harness is auto-instrumented exactly like any other — no ADOT setup, no `O
 
 ## Prerequisites
 
-- **AgentCore CLI:** `npm install -g @aws/agentcore@0.30.0`
+- **AgentCore CLI 1.3.0 or later (1.x):** `npm install -g @aws/agentcore@^1.3.0`
 - **AWS CLI v2** with credentials for a harness preview region
   (`us-east-1`, `us-west-2`, `ap-southeast-2`, `eu-central-1`).
 - Amazon Bedrock access to `openai.gpt-5.4` in that region (enable it under Bedrock model access).
@@ -80,13 +80,15 @@ The harness is auto-instrumented exactly like any other — no ADOT setup, no `O
 `demo.sh` runs these steps, printing each command:
 
 1. Pre-flight checks (CLI, credentials, Transaction Search).
-2. Scaffold an empty project and add a harness with `openai.gpt-5.4` + `--api-format responses`.
+2. Scaffold an empty project and add a harness with `openai.gpt-5.4` + `apiFormat` `responses`.
 3. Deploy — CDK creates the IAM execution role and the harness is created.
 4. Invoke GPT-5.4 across one session.
 5. Query `aws/spans` to confirm OpenTelemetry spans were emitted.
-6. Launch the **Agent Inspector** (`agentcore dev --skip-deploy`) to watch the telemetry live.
+6. Launch the **Agent Inspector** (`agentcore dev --skip-deploy --mode browser`) to watch the telemetry live.
 
-The scaffold + deploy steps, showing `--api-format responses` and the `harness.json` it writes:
+The scaffold + deploy steps, showing `apiFormat` `responses` and the harness config it writes (the
+recording was made with an earlier CLI version, so its command flags and file name differ from the
+current `demo.sh`):
 
 ![demo.sh deploying the GPT-5.4 Mantle harness](images/01-deploy.gif)
 
@@ -96,23 +98,20 @@ The scaffold + deploy steps, showing `--api-format responses` and the `harness.j
 
 ## The single config difference
 
-After `add harness`, the model block in `harness.json` reads:
+After `add harness`, the model block in `app/<harness-name>/harness.yaml` reads:
 
-```json
-"model": {
-  "provider": "bedrock",
-  "modelId": "openai.gpt-5.4",
-  "apiFormat": "responses"
-}
+```yaml
+model:
+  bedrockModelConfig:
+    modelId: openai.gpt-5.4
+    apiFormat: responses
 ```
 
 The equivalent CLI call:
 
 ```bash
-agentcore add harness --name my-gpt5-agent \
-  --model-provider bedrock \
-  --model-id openai.gpt-5.4 \
-  --api-format responses \
+agentcore add harness --name my_gpt5_agent \
+  --model '{"provider":"bedrock","modelId":"openai.gpt-5.4","apiFormat":"responses"}' \
   --system-prompt "You are a helpful assistant."
 ```
 
@@ -137,7 +136,7 @@ https://us-east-1.console.aws.amazon.com/cloudwatch/home?region=us-east-1#gen-ai
 
 ## Best practices
 
-- **Use `--api-format responses` for GPT-5.4.** It is the only API the model supports; `converse_stream`
+- **Use `apiFormat: responses` for GPT-5.4.** It is the only API the model supports; `converse_stream`
   and `chat_completions` will be rejected.
 - **No API key needed** for a `bedrock`-provider Mantle harness — it uses the execution role's Bedrock
   permissions.

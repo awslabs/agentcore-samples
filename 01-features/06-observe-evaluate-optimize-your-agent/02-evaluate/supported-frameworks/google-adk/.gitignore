@@ -3,3 +3,6 @@ agent_config.json
 .env
 __pycache__/
 *.pyc
+
+# AgentCore CLI project created by deploy.py (its own .gitignore re-includes deployed-state.json)
+/HRGoogleAdk/

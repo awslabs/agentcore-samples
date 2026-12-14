@@ -1,0 +1,61 @@
+# E-commerce agent checkout — example environment
+#
+# Copy to `.env` (git-ignored) and fill in the empty values. Only the variables listed here are
+# read. Everything here stays in the Node backend, except the browser-safe Stripe publishable key,
+# PayPal client ID, and Amazon Pay region.
+
+# ---- Core ----
+PORT=8787
+SESSION_TTL_MINUTES=30
+# If you change this, change RESUME_RETURN_MS in src/client/checkout/backend.ts too.
+RETURN_STATE_TTL_MINUTES=15
+
+# Your checkout page's exact origin. It is also the `parentOrigin` the Buyer Approval widget is
+# bound to, and AgentCore embeds the widget only in an HTTPS page.
+MERCHANT_A_ORIGIN=https://localhost:5173
+# Optional: a second site, to see that a checkout started on one site is refused on the other.
+# MERCHANT_B_ORIGIN=https://localhost:5174
+
+# A certificate for localhost, for example from mkcert (see the README). Read by the Vite client.
+DEV_HTTPS_CERT=localhost.pem
+DEV_HTTPS_KEY=localhost-key.pem
+
+# ---- AgentCore ----
+# The only AgentCore setting: arn:aws:bedrock-agentcore:<region>:<account>:payment-manager/<id>.
+# Its Region selects everything else; there are no AgentCore URLs to configure. AWS credentials
+# come from the standard AWS credential chain (for example AWS_PROFILE).
+AGENTCORE_PAYMENT_MANAGER_ARN=
+
+# ---- Payment routing ----
+# One connector id (use case 1): checkout starts from the cart, with no payment-method prompt.
+# Several (use case 2): the buyer picks a method first, and the backend uses that method's
+# connector. A method is offered only when its connector id is set. AgentCore Payments
+# supports Stripe, PayPal, and Amazon Pay.
+#   CARD       -> Stripe
+#   PAYPAL     -> PayPal
+#   AMAZON_PAY -> Amazon Pay
+
+# ---- Stripe (remove this section to drop the Stripe adapter) ----
+# AgentCore creates the Stripe PaymentIntent with the restricted key in your AgentCore credential
+# provider; no Stripe secret or restricted key belongs here. The page receives the PaymentIntent's
+# client secret from AgentCore and your publishable key (pk_test_…, from Stripe Dashboard →
+# Developers → API keys) from the backend. Both are browser-safe; the backend refuses anything
+# but a sandbox pk_test_ key. For card-only checkout, enable only cards in Stripe → Settings → Payment methods.
+STRIPE_PAYMENT_CONNECTOR_ID=
+STRIPE_PUBLISHABLE_KEY=
+
+# ---- PayPal (remove this section to drop the PayPal adapter) ----
+# AgentCore creates the PayPal order with the REST app credentials in your AgentCore credential
+# provider; no PayPal secret belongs here. The page receives the PayPal order id from AgentCore and
+# your REST app's public client id (developer.paypal.com → Apps & Credentials, Sandbox) from the
+# backend. The page starts PayPal in sandbox mode, so use a SANDBOX credential provider with a
+# sandbox REST app. The backend refuses a value that isn't a client id.
+# PAYPAL_PAYMENT_CONNECTOR_ID=
+# PAYPAL_CLIENT_ID=
+
+# ---- Amazon Pay (remove this section to drop the Amazon Pay adapter) ----
+# No Amazon Pay key or token belongs here: AgentCore signs the button. AMAZON_PAY_REGION is the
+# credential provider's amazonPayRegion, NA or EU.
+# AMAZON_PAY_PAYMENT_CONNECTOR_ID=
+# AMAZON_PAY_REGION=NA
+

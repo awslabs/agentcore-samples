@@ -2,7 +2,11 @@
 Patch agentcore/agentcore.json to add Entra JWT inbound auth and env vars
 for the Use Case 2 agent.
 
-Run AFTER `agentcore create --defaults` has scaffolded the project.
+Run AFTER `agentcore create` and `agentcore add runtime` (AgentCore CLI v1).
+`add runtime` takes its authorizer from `--print-authorizer`, so both use
+exactly the values below; this script then writes the env vars and the
+request header allowlist into agentcore.json and re-asserts the same
+authorizer.
 
 Paths:
   - This script lives at <real-world>/deploy/03_patch_agentcore_json.py
@@ -20,10 +24,12 @@ What it does:
 
 Typical invocation:
     python ../deploy/03_patch_agentcore_json.py   # from inside $AGENT_RUNTIME_NAME/
+    python ../deploy/03_patch_agentcore_json.py --print-authorizer
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
@@ -40,7 +46,32 @@ def must_env(name: str) -> str:
     return value
 
 
+def build_authorizer(tenant_id: str, agent_client_id: str) -> dict:
+    """Inbound auth for the Runtime: CUSTOM_JWT against Entra.
+
+    The CLI's JSON schema spells the key `customJwtAuthorizer`; the boto3 API
+    (used for the Gateway in 02_create_gateway.py) spells it `customJWTAuthorizer`.
+    """
+    return {
+        "customJwtAuthorizer": {
+            "discoveryUrl": f"https://login.microsoftonline.com/{tenant_id}/v2.0/.well-known/openid-configuration",
+            "allowedAudience": [
+                agent_client_id,
+                f"api://{agent_client_id}",
+            ],
+        }
+    }
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument(
+        "--print-authorizer",
+        action="store_true",
+        help="print the authorizerConfiguration JSON for `agentcore add runtime` and exit",
+    )
+    args = parser.parse_args()
+
     deploy_dir = Path(__file__).resolve().parent
     real_world_root = deploy_dir.parent
     load_dotenv(real_world_root / ".env")
@@ -48,6 +79,11 @@ def main() -> None:
     region = os.environ.get("AWS_REGION", "us-west-2")
     tenant_id = must_env("TENANT_ID")
     agent_client_id = must_env("AGENT_CLIENT_ID")
+    authorizer = build_authorizer(tenant_id, agent_client_id)
+    if args.print_authorizer:
+        print(json.dumps(authorizer))
+        return
+
     agent_runtime_name = must_env("AGENT_RUNTIME_NAME")
     workload_name = must_env("AGENT_WORKLOAD_NAME")
     agent_obo_provider_name = must_env("AGENT_OBO_PROVIDER_NAME")
@@ -60,10 +96,9 @@ def main() -> None:
     if not agentcore_json.exists():
         print(
             f"ERROR: {agentcore_json} does not exist.\n"
-            f"Run the scaffold step first:\n"
-            f'  agentcore create --name "$AGENT_RUNTIME_NAME" '
-            f"--framework Strands --model-provider Bedrock "
-            f"--memory none --build CodeZip --defaults",
+            "Run the scaffold steps first (README steps 6-8):\n"
+            '  agentcore create --name "$AGENT_RUNTIME_NAME" --skip-git\n'
+            '  agentcore add runtime --name "$AGENT_RUNTIME_NAME" --language python ...',
             file=sys.stderr,
         )
         sys.exit(1)
@@ -74,7 +109,8 @@ def main() -> None:
     if runtime is None:
         print(
             f"ERROR: Runtime '{agent_runtime_name}' not found in agentcore.json. "
-            f"Available: {[r.get('name') for r in runtimes]}",
+            f"Available: {[r.get('name') for r in runtimes]}\n"
+            'Add it first (README step 8): agentcore add runtime --name "$AGENT_RUNTIME_NAME" ...',
             file=sys.stderr,
         )
         sys.exit(1)
@@ -84,18 +120,11 @@ def main() -> None:
     allowlist.add("Authorization")
     runtime["requestHeaderAllowlist"] = sorted(allowlist)
 
-    # 2) Inbound auth — CUSTOM_JWT against Entra
-    discovery_url = f"https://login.microsoftonline.com/{tenant_id}/v2.0/.well-known/openid-configuration"
+    # 2) Inbound auth — CUSTOM_JWT against Entra (the same value `add runtime`
+    #    received through --print-authorizer).
+    discovery_url = authorizer["customJwtAuthorizer"]["discoveryUrl"]
     runtime["authorizerType"] = "CUSTOM_JWT"
-    runtime["authorizerConfiguration"] = {
-        "customJwtAuthorizer": {
-            "discoveryUrl": discovery_url,
-            "allowedAudience": [
-                agent_client_id,
-                f"api://{agent_client_id}",
-            ],
-        }
-    }
+    runtime["authorizerConfiguration"] = authorizer
 
     # 3) Environment variables — array of {name, value} (the schema requires
     #    this shape; an `environmentVariables` object map is silently dropped).
@@ -127,9 +156,8 @@ def main() -> None:
     print()
     print("Next steps (from inside the project folder):")
     print(f"  cd {project_dir.relative_to(real_world_root)}")
-    print("  agentcore validate")
-    print("  agentcore deploy -y -v")
-    print("  agentcore status   # note the runtime ARN / invoke URL")
+    print("  agentcore deploy")
+    print("  agentcore status --json   # the runtime ARN (README step 12 builds the invoke URL)")
     print("  python ../deploy/04_grant_agent_iam_permissions.py")
 
 

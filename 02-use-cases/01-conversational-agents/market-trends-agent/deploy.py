@@ -92,6 +92,28 @@ LIBATOMIC_DEB_SHA256 = "25a32fd0fe8b083fea31d2819d50e7254a0b9e529477c0740bbb44cb
 LIBATOMIC_MEMBER = "./usr/lib/aarch64-linux-gnu/libatomic.so.1.2.0"
 
 
+def record_runtime(sample_dir: Path, runtime_arn: str) -> bool:
+    """Record a deployed runtime for cleanup.py.
+
+    Every runtime deployed from this checkout is appended to .agent_arns, which cleanup.py
+    walks. .agent_arn keeps naming the first runtime: it is never replaced with a different
+    ARN, so a second deployment (such as the v2 canary) cannot hide the first one from
+    cleanup, test_agent.py or optimize_agent.py. Returns whether .agent_arn names runtime_arn.
+    """
+    records = sample_dir / ".agent_arns"
+    primary = sample_dir / ".agent_arn"
+    known = records.read_text().split() if records.exists() else []
+    current = primary.read_text().strip() if primary.exists() else ""
+    for arn in (current, runtime_arn):
+        if arn and arn not in known:
+            known.append(arn)
+    records.write_text("\n".join(known) + "\n")
+    if current and current != runtime_arn:
+        return False
+    primary.write_text(runtime_arn)
+    return True
+
+
 class MarketTrendsAgentDeployer:
     """Complete deployer for Market Trends Agent"""
 
@@ -573,8 +595,13 @@ class MarketTrendsAgentDeployer:
         execution_role_arn: str,
         bucket: str,
         key: str,
+        record=lambda arn: None,
     ) -> str:
-        """Create or update the AgentCore runtime via bedrock-agentcore-control."""
+        """Create or update the AgentCore runtime via bedrock-agentcore-control.
+
+        `record` is called with the runtime ARN as soon as AWS returns it, before waiting for
+        READY, so an interrupted or failed wait still leaves the runtime findable by cleanup.py.
+        """
         control = boto3.client("bedrock-agentcore-control", region_name=self.region)
         artifact = {
             "codeConfiguration": {
@@ -598,6 +625,7 @@ class MarketTrendsAgentDeployer:
                     runtime_id = rt["agentRuntimeId"]
                     logger.info("🔄 Updating existing runtime: %s", runtime_id)
                     control.update_agent_runtime(agentRuntimeId=runtime_id, **common)
+                    record(rt["agentRuntimeArn"])
                     self._wait_until_ready(control, runtime_id)
                     return rt["agentRuntimeArn"]
 
@@ -616,6 +644,7 @@ class MarketTrendsAgentDeployer:
                     raise
                 logger.info("⏳ Waiting for the execution role to propagate...")
                 time.sleep(10)
+        record(resp["agentRuntimeArn"])
         self._wait_until_ready(control, resp["agentRuntimeId"])
         return resp["agentRuntimeArn"]
 
@@ -635,6 +664,9 @@ class MarketTrendsAgentDeployer:
           4. Create or update the AgentCore runtime (bedrock-agentcore-control).
         """
         try:
+            sample_dir = Path(__file__).resolve().parent
+            if (sample_dir / ".market-trends-cleanup.json").exists():
+                raise RuntimeError("Run cleanup.py to finish the pending teardown before deploying again.")
             logger.info("Starting Market Trends Agent Deployment")
             logger.info("  Agent Name : %s", agent_name)
             logger.info("  Region     : %s", self.region)
@@ -650,10 +682,23 @@ class MarketTrendsAgentDeployer:
             bucket, key = self._upload_code(agent_name)
 
             # Step 4: Create / update the runtime via bedrock-agentcore-control
-            runtime_arn = self._ensure_runtime(agent_name, execution_role_arn, bucket, key)
+            recorded = {}
 
-            arn_file = Path(__file__).resolve().parent / ".agent_arn"
-            arn_file.write_text(runtime_arn)
+            def record(arn: str) -> None:
+                recorded[arn] = record_runtime(sample_dir, arn)
+
+            runtime_arn = self._ensure_runtime(agent_name, execution_role_arn, bucket, key, record)
+
+            arn_file = sample_dir / ".agent_arn"
+            if not recorded[runtime_arn]:
+                logger.warning(
+                    "%s still names %s; kept it and recorded %s in .agent_arns for cleanup.py. "
+                    "Test this runtime with: uv run python test_agent.py --agent-arn %s",
+                    arn_file,
+                    arn_file.read_text().strip(),
+                    runtime_arn,
+                    runtime_arn,
+                )
 
             agent_id = runtime_arn.split("/")[-1]
             log_group = f"/aws/bedrock-agentcore/runtimes/{agent_id}-DEFAULT"
@@ -662,7 +707,7 @@ class MarketTrendsAgentDeployer:
             logger.info("  Memory ARN  : %s", memory_arn)
             logger.info("  Region      : %s", self.region)
             logger.info("  Exec Role   : %s", execution_role_arn)
-            logger.info("  ARN saved to: %s", arn_file)
+            logger.info("  ARN saved to: %s", sample_dir / ".agent_arns")
             logger.info("  CW Logs     : %s", log_group)
             logger.info("  Service     : %s.DEFAULT", agent_name)
             logger.info("Next steps:")

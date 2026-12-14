@@ -119,14 +119,17 @@ The self-managed memory strategy requires infrastructure (SNS, SQS, Lambda) that
 separately. For standard built-in strategies, add memory to a runtime project with:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
-agentcore add memory --name culinarymemory --strategies SEMANTIC,USER_PREFERENCE --expiry 30
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+# Run from the project directory (events kept 30 days)
+agentcore add memory --name culinarymemory --strategies SEMANTIC,USER_PREFERENCE --event-expiry-duration 30
 agentcore deploy
 ```
+
+The Runtime receives the memory's ID as `MEMORY_<NAME>_ID` (here `MEMORY_CULINARYMEMORY_ID`). Your agent code must read that variable to use the memory: deploying alone does not connect it.
 
 Self-managed strategies are configured programmatically via the boto3 SDK as shown in this tutorial.
 

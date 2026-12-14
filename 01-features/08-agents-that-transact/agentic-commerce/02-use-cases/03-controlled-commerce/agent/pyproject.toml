@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling ~= 1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "controlled-commerce-agent"
+version = "0.1.0"
+description = "Shopping assistant for the controlled-commerce sample (AgentCore Runtime, Gateway and Policy)"
+requires-python = ">=3.12"
+dependencies = [
+    "bedrock-agentcore[strands-agents]==1.26.0",
+    "strands-agents>=1.62,<2",
+    "mcp-proxy-for-aws==1.8.0",
+    "aws-opentelemetry-distro~=0.21.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]

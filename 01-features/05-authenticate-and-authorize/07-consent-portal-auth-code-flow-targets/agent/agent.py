@@ -1,12 +1,8 @@
 """Strands agent on AgentCore Runtime, reaching GitHub through a Gateway.
 
-Copy this over the scaffolded project's entrypoint, then deploy:
-
-    agentcore create --name "$AGENT_RUNTIME_NAME" --framework Strands \\
-      --model-provider Bedrock --memory none --build CodeZip --defaults
-    cp agent/agent.py "$AGENT_RUNTIME_NAME"/app/"$AGENT_RUNTIME_NAME"/main.py
-    python deploy/05_patch_agentcore_json.py --entra   # or --okta
-    cd "$AGENT_RUNTIME_NAME" && agentcore validate && agentcore deploy -y -v
+Deployed with AgentCore CLI v1 as `app/<AGENT_RUNTIME_NAME>/main.py`; see README
+step 8 for the full `agentcore create` / `agentcore add runtime` / `agentcore deploy`
+sequence.
 
 What the handler does:
 

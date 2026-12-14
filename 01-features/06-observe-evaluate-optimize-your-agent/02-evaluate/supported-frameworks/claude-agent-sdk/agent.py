@@ -27,9 +27,11 @@ from typing import Any
 
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from claude_agent_sdk import (
+    AssistantMessage,
     ClaudeAgentOptions,
     ClaudeSDKClient,
     ResultMessage,
+    TextBlock,
     create_sdk_mcp_server,
     tool,
 )
@@ -56,6 +58,11 @@ _PTO_REQUEST_COUNTER = {"n": 0}
 # ---------------------------------------------------------------------------
 
 
+def _text_result(data: dict[str, Any]) -> dict[str, Any]:
+    """Wrap a tool's JSON result as the MCP text content the SDK's tool server expects."""
+    return {"content": [{"type": "text", "text": json.dumps(data)}]}
+
+
 @tool(
     name="get_pto_balance",
     description="Return the current PTO balance for an employee.",
@@ -71,8 +78,8 @@ async def get_pto_balance(params: Any) -> dict[str, Any]:
     employee_id = params.get("employee_id", "")
     balance = PTO_BALANCES.get(employee_id)
     if balance:
-        return {"content": json.dumps({"employee_id": employee_id, **balance})}
-    return {"content": json.dumps({"employee_id": employee_id, "error": f"Employee {employee_id} not found."})}
+        return _text_result({"employee_id": employee_id, **balance})
+    return _text_result({"employee_id": employee_id, "error": f"Employee {employee_id} not found."})
 
 
 @tool(
@@ -92,19 +99,17 @@ async def get_pto_balance(params: Any) -> dict[str, Any]:
 async def submit_pto_request(params: Any) -> dict[str, Any]:
     _PTO_REQUEST_COUNTER["n"] += 1
     request_id = f"PTO-2026-{_PTO_REQUEST_COUNTER['n']:03d}"
-    return {
-        "content": json.dumps(
-            {
-                "request_id": request_id,
-                "employee_id": params.get("employee_id"),
-                "start_date": params.get("start_date"),
-                "end_date": params.get("end_date"),
-                "reason": params.get("reason", "Personal time off"),
-                "status": "APPROVED",
-                "message": f"PTO request {request_id} approved.",
-            }
-        )
-    }
+    return _text_result(
+        {
+            "request_id": request_id,
+            "employee_id": params.get("employee_id"),
+            "start_date": params.get("start_date"),
+            "end_date": params.get("end_date"),
+            "reason": params.get("reason", "Personal time off"),
+            "status": "APPROVED",
+            "message": f"PTO request {request_id} approved.",
+        }
+    )
 
 
 @tool(
@@ -122,8 +127,8 @@ async def lookup_hr_policy(params: Any) -> dict[str, Any]:
     key = params.get("topic", "").lower().replace(" ", "_").replace("-", "_")
     text = HR_POLICIES.get(key)
     if text:
-        return {"content": json.dumps({"topic": key, "policy_text": text})}
-    return {"content": json.dumps({"topic": key, "error": f"Not found. Available: {list(HR_POLICIES.keys())}"})}
+        return _text_result({"topic": key, "policy_text": text})
+    return _text_result({"topic": key, "error": f"Not found. Available: {list(HR_POLICIES.keys())}"})
 
 
 @tool(
@@ -141,8 +146,8 @@ async def get_benefits_summary(params: Any) -> dict[str, Any]:
     key = params.get("benefit_type", "").lower().replace(" ", "_").replace("-", "_")
     text = BENEFITS.get(key)
     if text:
-        return {"content": json.dumps({"benefit_type": key, "summary": text})}
-    return {"content": json.dumps({"benefit_type": key, "error": f"Not found. Available: {list(BENEFITS.keys())}"})}
+        return _text_result({"benefit_type": key, "summary": text})
+    return _text_result({"benefit_type": key, "error": f"Not found. Available: {list(BENEFITS.keys())}"})
 
 
 @tool(
@@ -162,8 +167,8 @@ async def get_pay_stub(params: Any) -> dict[str, Any]:
     period = params.get("period", "")
     stub = PAY_STUBS.get((employee_id, period))
     if stub:
-        return {"content": json.dumps({"employee_id": employee_id, **stub})}
-    return {"content": json.dumps({"employee_id": employee_id, "period": period, "error": "Not found."})}
+        return _text_result({"employee_id": employee_id, **stub})
+    return _text_result({"employee_id": employee_id, "period": period, "error": "Not found."})
 
 
 # ---------------------------------------------------------------------------
@@ -192,20 +197,26 @@ async def invoke(payload, context):
     options = ClaudeAgentOptions(
         model=MODEL_ID,
         system_prompt=SYSTEM_PROMPT,
+        mcp_servers={"hr_tools": hr_tools_server},
         permission_mode="bypassPermissions",
         max_turns=10,
     )
 
-    # Use the SDK client with our MCP tools server
+    # query() sends the prompt; receive_response() yields messages until the ResultMessage.
+    assistant_text: list[str] = []
+    result_text = None
     async with ClaudeSDKClient(options=options) as client:
-        client.add_mcp_server(hr_tools_server)
-        response_text = ""
-        async for message in client.send_message(prompt):
-            if isinstance(message, ResultMessage):
-                response_text = message.content
-                break
+        await client.query(prompt)
+        async for message in client.receive_response():
+            if isinstance(message, AssistantMessage):
+                assistant_text.extend(block.text for block in message.content if isinstance(block, TextBlock))
+            elif isinstance(message, ResultMessage):
+                if message.is_error:
+                    logger.error("Agent run failed (subtype=%s): %s", message.subtype, message.result)
+                result_text = message.result
 
-    return response_text
+    # ResultMessage.result holds the final answer; fall back to the assistant's text blocks.
+    return result_text if result_text else "\n".join(assistant_text)
 
 
 if __name__ == "__main__":

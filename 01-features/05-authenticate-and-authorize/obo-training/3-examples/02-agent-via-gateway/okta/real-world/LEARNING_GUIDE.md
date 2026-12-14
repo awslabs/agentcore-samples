@@ -15,7 +15,7 @@ python deploy/show_obo_trace.py --since 30m
 python deploy/show_obo_trace.py --raw      # show every matching line (skip dedupe)
 ```
 
-The script `cd`s into the runtime folder for you, calls `agentcore logs`, deduplicates AgentCore's JSON+text log pair emissions, and formats a per-invocation view like:
+The script `cd`s into the runtime folder for you, calls `agentcore logs runtime`, deduplicates AgentCore's JSON+text log pair emissions, and formats a per-invocation view like:
 
 ```
 ─── Invocation 1 ─────────────────────────────────────────────────
@@ -28,12 +28,12 @@ The script `cd`s into the runtime folder for you, calls `agentcore logs`, dedupl
 
 Client IDs are annotated with FrontendApp/AgentApp/GatewayApp labels sourced from your `.env`.
 
-Note: `agentcore logs --query "..."` treats `#` and spaces as term separators and returns broad matches — the helper's exact-prefix filter (`OBOTRACE:`) is cleaner.
+Note: `agentcore logs runtime --query "..."` takes a CloudWatch Logs filter pattern, which treats `#` and spaces as term separators and returns broad matches — the helper's exact-prefix filter (`OBOTRACE:`) is cleaner.
 
 Helpful side windows:
 - The frontend's terminal output (it logs every request).
 - A terminal in `real-world/` for `python deploy/show_obo_trace.py`.
-- Optionally a terminal in `$AGENT_RUNTIME_NAME/` for direct `agentcore logs`/`agentcore traces`.
+- Optionally a terminal in `$AGENT_RUNTIME_NAME/` for direct `agentcore logs runtime`/`agentcore traces runtime`.
 
 ---
 

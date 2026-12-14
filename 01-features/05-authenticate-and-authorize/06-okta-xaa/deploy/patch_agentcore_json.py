@@ -1,10 +1,16 @@
 """Patch agentcore/agentcore.json for Okta XAA (ID-JAG) inbound auth + env vars.
 
-Run AFTER `agentcore create` has scaffolded the project, from INSIDE the
-generated project directory (so ./agentcore/agentcore.json exists), e.g.:
+Run AFTER `agentcore create` and `agentcore add runtime` (AgentCore CLI v1), from
+INSIDE the generated project directory (so ./agentcore/agentcore.json exists), e.g.:
 
     cd <project>
     python3 ../deploy/patch_agentcore_json.py
+
+`--print-authorizer` prints only the authorizerConfiguration JSON and exits, so
+`agentcore add runtime --authorizer-configuration` uses exactly the values this
+script writes:
+
+    python3 ../deploy/patch_agentcore_json.py --print-authorizer
 
 It reads configuration from the environment (source your .env first:
 `set -a && source ../scripts/.env && set +a`) and patches the first runtime:
@@ -24,6 +30,7 @@ ID token from the ORG server, so the audience is the login app client id.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
@@ -62,6 +69,11 @@ _PASSTHROUGH = [
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument(
+        "--print-authorizer", action="store_true", help="print the authorizerConfiguration JSON and exit"
+    )
+    args = parser.parse_args()
     project_dir = Path(os.environ.get("AGENTCORE_PROJECT_DIR", ".")).resolve()
     if load_dotenv:
         # Convenience: pick up a .env in CWD if present.
@@ -69,11 +81,20 @@ def main() -> None:
 
     okta_issuer = must_env("OKTA_ISSUER").rstrip("/")
     login_client_id = must_env("OKTA_LOGIN_CLIENT_ID")
+    authorizer = {
+        "customJwtAuthorizer": {
+            "discoveryUrl": f"{okta_issuer}/.well-known/openid-configuration",
+            "allowedAudience": [login_client_id],
+        }
+    }
+    if args.print_authorizer:
+        print(json.dumps(authorizer))
+        return
 
     agentcore_json = project_dir / "agentcore" / "agentcore.json"
     if not agentcore_json.exists():
         print(
-            f"ERROR: {agentcore_json} not found. Run `agentcore create` first and "
+            f"ERROR: {agentcore_json} not found. Run `agentcore create` and `agentcore add runtime` first and "
             f"run this from inside the project dir.",
             file=sys.stderr,
         )
@@ -94,12 +115,7 @@ def main() -> None:
     runtime["requestHeaderAllowlist"] = sorted(allowlist)
 
     runtime["authorizerType"] = "CUSTOM_JWT"
-    runtime["authorizerConfiguration"] = {
-        "customJwtAuthorizer": {
-            "discoveryUrl": f"{okta_issuer}/.well-known/openid-configuration",
-            "allowedAudience": [login_client_id],
-        }
-    }
+    runtime["authorizerConfiguration"] = authorizer
 
     existing = {e["name"]: e["value"] for e in runtime.get("envVars", []) if "name" in e and "value" in e}
     for key in _PASSTHROUGH:

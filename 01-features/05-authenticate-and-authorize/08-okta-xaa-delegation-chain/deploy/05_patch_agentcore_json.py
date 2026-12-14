@@ -1,7 +1,9 @@
 """Patch the AgentCore CLI scaffold: Okta inbound auth plus the agent's environment.
 
-Run from the sample root AFTER `agentcore create`. The CLI does not expose inbound JWT
-auth or env vars, so both are written into agentcore.json directly.
+Run from the sample root AFTER `agentcore create` and `agentcore add runtime`
+(AgentCore CLI v1). `add runtime` takes the authorizer from `--print-authorizer`, so
+both use exactly the values below; this script then writes the env vars and request
+header allowlist into agentcore.json and re-asserts the same authorizer.
 
 What it sets:
 
@@ -15,6 +17,7 @@ What it sets:
 
     python deploy/05_patch_agentcore_json.py
     python deploy/05_patch_agentcore_json.py --project-dir xaatodoagent
+    python deploy/05_patch_agentcore_json.py --print-authorizer
 """
 
 from __future__ import annotations
@@ -43,38 +46,13 @@ def main() -> None:
     ap.add_argument(
         "--project-dir",
         default=env("AGENT_RUNTIME_NAME", "xaatodoagent"),
-        help="The scaffold directory created by `agentcore create` (default: %(default)s).",
+        help="The project directory created by `agentcore create` (default: %(default)s).",
     )
+    ap.add_argument("--print-authorizer", action="store_true", help="print the authorizerConfiguration JSON and exit")
     args = ap.parse_args()
     load_env()
 
-    project = SAMPLE_ROOT / args.project_dir
-    # The CLI keeps its config under agentcore/, not the project root.
-    config_path = project / "agentcore" / "agentcore.json"
-    if not config_path.exists():
-        print(
-            f"ERROR: {config_path} not found.\n"
-            "Create the scaffold first:\n"
-            f"  agentcore create --project-name {args.project_dir} --name {args.project_dir} \\\n"
-            "    --framework Strands --model-provider Bedrock --memory none \\\n"
-            "    --build CodeZip --language Python --defaults",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
-    config = json.loads(config_path.read_text())
-    # Schema v1 uses a `runtimes` ARRAY; there is no `agents` map.
-    runtimes = config.get("runtimes") or []
-    if not runtimes:
-        sys.exit(f"no runtimes found in {config_path}")
-    runtime = runtimes[0]
-    name = runtime.get("name", args.project_dir)
-
-    # The schema requires authorizerType to be set explicitly; supplying
-    # authorizerConfiguration alone fails `agentcore validate` with
-    # "authorizerConfiguration is only allowed when authorizerType is CUSTOM_JWT".
-    runtime["authorizerType"] = "CUSTOM_JWT"
-    runtime["authorizerConfiguration"] = {
+    authorizer = {
         # NOTE the casing: the CLI's JSON schema spells this `customJwtAuthorizer`,
         # while the boto3 API uses `customJWTAuthorizer`. Using the API spelling here
         # fails validation with "authorizerConfiguration with customJwtAuthorizer is
@@ -91,6 +69,35 @@ def main() -> None:
             "allowedScopes": [env("SCOPE_AGENT_ACCESS", "agent.access")],
         }
     }
+    if args.print_authorizer:
+        print(json.dumps(authorizer))
+        return
+
+    project = SAMPLE_ROOT / args.project_dir
+    # The CLI keeps its config under agentcore/, not the project root.
+    config_path = project / "agentcore" / "agentcore.json"
+    if not config_path.exists():
+        print(
+            f"ERROR: {config_path} not found.\n"
+            "Create the project and runtime first (README, Deploy the agent and the BFF):\n"
+            f"  agentcore create --name {args.project_dir} --skip-git",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    config = json.loads(config_path.read_text())
+    # Schema v1 uses a `runtimes` ARRAY; there is no `agents` map.
+    runtimes = config.get("runtimes") or []
+    if not runtimes:
+        sys.exit(f"no runtimes found in {config_path}")
+    runtime = runtimes[0]
+    name = runtime.get("name", args.project_dir)
+
+    # The schema requires authorizerType to be set explicitly; supplying
+    # authorizerConfiguration alone fails `agentcore build` with
+    # "authorizerConfiguration is only allowed when authorizerType is CUSTOM_JWT".
+    runtime["authorizerType"] = "CUSTOM_JWT"
+    runtime["authorizerConfiguration"] = authorizer
     # Without this the caller's bearer never reaches the handler, and the OBO exchange
     # has no subject token to work from.
     runtime["requestHeaderAllowlist"] = ["Authorization"]
@@ -135,11 +142,7 @@ def main() -> None:
         print(f"  ✓ wrote {targets.relative_to(SAMPLE_ROOT)}")
 
     save_env(AGENT_RUNTIME_NAME=args.project_dir)
-    print(
-        f"\n  Next:\n    cp agent/agent.py {args.project_dir}/app/{args.project_dir}/main.py\n"
-        f"    ( cd {args.project_dir} && agentcore validate && agentcore deploy -y )\n"
-        "    python deploy/06_grant_iam.py"
-    )
+    print(f"\n  Next:\n    ( cd {args.project_dir} && agentcore deploy )\n    python deploy/06_grant_iam.py")
 
 
 if __name__ == "__main__":

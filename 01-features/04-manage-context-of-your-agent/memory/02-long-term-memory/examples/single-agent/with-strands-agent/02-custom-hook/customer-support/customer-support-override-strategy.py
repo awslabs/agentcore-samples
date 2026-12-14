@@ -852,38 +852,40 @@ except Exception as e:
 # ## Using the AgentCore CLI
 #
 # The same memory resources and agent projects demonstrated above can also be
-# created and managed with the **AgentCore CLI** (pinned version `0.11.0`).
+# created and managed with the **AgentCore CLI** (version 1.3.0 or later, 1.x).
 # This is the recommended developer workflow for iterating quickly.
 #
 # ### Install the CLI
 #
 # ```bash
-# npm install -g @aws/agentcore@0.30.0
-# agentcore --version   # should print 0.11.0
+# npm install -g @aws/agentcore@^1.3.0
+# agentcore --version   # should print 1.3.0 or later
 # ```
 #
 # ### Create a project with memory
 #
 # ```bash
-# # Scaffold a new agent project with short-term + long-term memory
-# agentcore create \
-#   --name MyMemoryAgent \
-#   --framework Strands \
-#   --model-provider Bedrock \
-#   --memory longAndShortTerm \
-#   --defaults
+# # Scaffold a Strands agent project. The template declares a Runtime named
+# # "agent" and a memory named agentMemory (short-term events plus long-term
+# # strategies).
+# agentcore create --name MyMemoryAgent --template agent-python-strands
 #
 # cd MyMemoryAgent
 # ```
+#
+# `agentcore create` writes a .gitignore that re-includes
+# agentcore/.cli/deployed-state.json (account ID and ARNs). Delete the
+# `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
 #
 # ### Add memory to an existing project
 #
 # ```bash
 # # Add a memory resource with semantic and user-preference strategies
+# # (raw events kept 30 days). The Runtime receives its ID as MEMORY_SHAREDMEMORY_ID.
 # agentcore add memory \
 #   --name SharedMemory \
 #   --strategies SEMANTIC,USER_PREFERENCE \
-#   --expiry 30
+#   --event-expiry-duration 30
 # ```
 #
 # ### Deploy to AgentCore Runtime
@@ -896,20 +898,24 @@ except Exception as e:
 # ### Invoke the deployed agent
 #
 # ```bash
-# agentcore invoke "Hello, do you remember my name?" --stream
+# # --payload is the raw request body; the template reads "prompt" from it
+# agentcore invoke --runtime agent --payload '{"prompt":"Hello, do you remember my name?"}'
 # ```
 #
 # ### View logs and traces
 #
 # ```bash
-# agentcore logs
-# agentcore traces list --limit 10
+# agentcore logs runtime --name agent
+# agentcore traces runtime list --name agent --limit 10
 # ```
 #
 # ### Clean up
 #
 # ```bash
-# # Remove all deployed resources (runtime + memory)
+# # Empty the project, then deploy the empty project. This deletes the
+# # project's stack and every resource in it (Runtime + memory), so run it
+# # only in a project you no longer need.
 # agentcore remove all
+# agentcore deploy --yes
 # ```
 #

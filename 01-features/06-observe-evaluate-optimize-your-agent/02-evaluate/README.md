@@ -134,71 +134,82 @@ The `ground-truth-based-evaluation/`, `llm-as-a-judge-evaluation/`, and `custom-
 
 ## AgentCore CLI
 
-The AgentCore CLI supports evaluation workflows. Install it:
+The AgentCore CLI supports evaluation workflows. These samples target **AgentCore CLI v1, version 1.3.0 or a later 1.x release**. Install it:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+```
+
+The evaluation commands take the deployed Runtime ID, the last part of its ARN. For the HR Assistant deployed by `utils/deploy.py`, read it from `utils/agent_config.json`:
+
+```bash
+export RUNTIME_ID=$(python3 -c "import json; print(json.load(open('utils/agent_config.json'))['agent_arn'].rsplit('/', 1)[-1])")
 ```
 
 ### On-demand evaluation — single session
 
 ```bash
-agentcore run eval \
-  --runtime HRAssistant \
-  --evaluator Builtin.GoalSuccessRate \
-  --session-id <session-id>
+agentcore eval ondemand evaluate \
+  --agent "$RUNTIME_ID" \
+  --evaluators Builtin.GoalSuccessRate \
+  --session-ids <session-id>
 ```
 
 ### Batch evaluation — aggregate scores across sessions
 
 ```bash
-agentcore run batch-evaluation \
-  --runtime HRAssistant \
-  --evaluator Builtin.GoalSuccessRate Builtin.Helpfulness Builtin.Correctness \
-              Builtin.ToolSelectionAccuracy
+agentcore eval batch-evaluation evaluate \
+  --name hr_batch_eval \
+  --agent "$RUNTIME_ID" \
+  --evaluators Builtin.GoalSuccessRate Builtin.Helpfulness Builtin.Correctness \
+               Builtin.ToolSelectionAccuracy
+agentcore eval batch-evaluation get --id <batch-evaluation-id>
 ```
 
 ### Create a custom LLM-as-a-judge evaluator
 
+`agentcore add` commands run inside an AgentCore CLI project, such as the one in [custom-code-based-evaluation](custom-code-based-evaluation/README.md#setup-with-agentcore-cli). `agentcore deploy` creates the resources.
+
 ```bash
 # TRACE-level evaluator (one score per turn)
-agentcore add evaluator \
+agentcore add evaluator llm-as-a-judge \
   --name HRResponseAccuracy \
   --level TRACE \
-  --type llm-as-a-judge \
-  --instructions "Evaluate whether the HR assistant's response is factually accurate about company policies."
+  --model us.amazon.nova-lite-v1:0 \
+  --rating-scale pass-fail \
+  --instructions "Evaluate whether the HR assistant's response is factually accurate about company policies. Conversation: {context}"
 
 # SESSION-level evaluator (one score per conversation)
-agentcore add evaluator \
+agentcore add evaluator llm-as-a-judge \
   --name HRResolutionRate \
   --level SESSION \
-  --type llm-as-a-judge \
-  --instructions "Score whether the HR assistant fully resolved the employee's request by end of conversation."
+  --model us.amazon.nova-lite-v1:0 \
+  --rating-scale 1-5-quality \
+  --instructions "Judge from {context} whether the HR assistant fully resolved the employee's request by end of conversation."
 ```
 
 ### Create a code-based evaluator (Lambda-backed)
 
 ```bash
-agentcore add evaluator \
+agentcore add evaluator code-based \
   --name HRResponseLength \
   --level TRACE \
-  --type code-based \
   --lambda-arn arn:aws:lambda:<region>:<account>:function:hr-response-length
 ```
 
 ### Enable online evaluation (automatic sampling in production)
 
 ```bash
+# --agent is the project's Runtime name (agent, in the custom-code-based-evaluation project)
 agentcore add online-eval \
   --name HRProductionEval \
-  --runtime HRAssistant \
-  --evaluator Builtin.GoalSuccessRate Builtin.Helpfulness \
-  --sampling-rate 100 \
-  --enable-on-create
+  --agent agent \
+  --evaluators Builtin.GoalSuccessRate Builtin.Helpfulness \
+  --sampling-rate 100
 ```
 
 Then deploy to provision all configured resources:

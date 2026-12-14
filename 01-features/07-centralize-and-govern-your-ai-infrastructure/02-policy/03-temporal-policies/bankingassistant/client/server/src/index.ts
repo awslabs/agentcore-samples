@@ -40,7 +40,7 @@ function main(): void {
       .send("Banking Assistant API. Open the UI at http://localhost:5173"),
   );
 
-  app.listen(cfg.port, () => {
+  app.listen(cfg.port, "127.0.0.1", () => {
     log.info(`Server listening on http://localhost:${cfg.port}`);
   });
 }

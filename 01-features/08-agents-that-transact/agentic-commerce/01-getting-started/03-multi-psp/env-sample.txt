@@ -1,0 +1,64 @@
+# Agent checkout with multiple PSPs and wallets: example environment
+#
+# setup_resources.py copies this file to `.env` (git-ignored) and fills in the AgentCore IDs and
+# each provider's browser-safe value. Only the variables listed here are read. Everything here
+# stays in the Node backend except those browser-safe values (the Stripe publishable key, the
+# PayPal client ID and the Amazon Pay region).
+
+# ---- Core ----
+PORT=8787
+# The checkout session must outlast AgentCore's windows: 5 minutes to open the approval, 15 to
+# decide, then 15 to pay. 45 covers them.
+SESSION_TTL_MINUTES=45
+RETURN_STATE_TTL_MINUTES=15
+
+# The chat page's exact origin. The backend accepts state-changing requests only from this
+# origin, and the buyer approval widget is bound to it. AgentCore embeds the widget only in an
+# HTTPS page. Stripe, PayPal and Amazon Pay Sandbox accept 127.0.0.1 and localhost alike; the demo
+# uses 127.0.0.1. Vite listens on this host only.
+MERCHANT_A_ORIGIN=https://127.0.0.1:5173
+
+# A certificate for 127.0.0.1, for example from mkcert (see the README). Read by the Vite client.
+DEV_HTTPS_CERT=127.0.0.1.pem
+DEV_HTTPS_KEY=127.0.0.1-key.pem
+
+# ---- Shopping agent (Strands Agents on Amazon Bedrock) ----
+# The agent uses the same AWS credential chain as AgentCore, for example AWS_PROFILE.
+AWS_REGION=us-west-2
+# The named AWS CLI profile for the backend's credentials; leave unset to use the default chain.
+# AWS_PROFILE=
+# The model the shopping agent uses. Unset, it is us.anthropic.claude-haiku-5-5, the US
+# cross-Region inference profile, which works only in US Regions. In any other Region, set it to
+# your geography's profile or the global one, or every chat message fails, for example:
+# AGENT_MODEL_ID=global.anthropic.claude-haiku-5-5
+
+# ---- AgentCore ----
+# arn:aws:bedrock-agentcore:<region>:<account>:payment-manager/<id>. One payment manager with one
+# connector per PSP or wallet. Its Region selects the AgentCore endpoint; there are no AgentCore
+# URLs to configure.
+AGENTCORE_PAYMENT_MANAGER_ARN=
+
+# ---- Payment routing ----
+# The buyer is offered a method only when its connector ID is set, in this order:
+#   Card       -> Stripe connector
+#   PayPal     -> PayPal connector
+#   Amazon Pay -> Amazon Pay connector
+# With one, the chat checks out with it and doesn't ask "How would you like to pay?". With two or
+# more, the buyer chooses.
+
+# Stripe. The publishable key (pk_test_...) is browser-safe; the restricted key lives in the
+# AgentCore credential provider, never here.
+STRIPE_PAYMENT_CONNECTOR_ID=
+STRIPE_PUBLISHABLE_KEY=
+
+# PayPal. The REST app's public client ID (Sandbox) is browser-safe; the secret lives in the
+# AgentCore credential provider, never here.
+PAYPAL_PAYMENT_CONNECTOR_ID=
+PAYPAL_CLIENT_ID=
+
+# Amazon Pay. No Amazon Pay key or token belongs here. This demo charges in USD, so use a US (NA)
+# Amazon Pay Sandbox merchant account. The region is NA, the same value as amazonPayRegion on
+# the credential provider, and selects the NA checkout.js. The setup script sets it with the
+# connector ID.
+AMAZON_PAY_PAYMENT_CONNECTOR_ID=
+AMAZON_PAY_REGION=

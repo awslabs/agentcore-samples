@@ -5,3 +5,6 @@ guardrail_config.json
 __pycache__/
 *.pyc
 .venv/
+
+# AgentCore CLI project created by the README (deployed state holds account IDs and ARNs)
+InsuranceAgent/

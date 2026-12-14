@@ -15,7 +15,7 @@ python deploy/show_obo_trace.py --since 30m   # widen the window
 python deploy/show_obo_trace.py --raw     # show every matching line (skip dedupe)
 ```
 
-The script cd's into the runtime folder for you, calls `agentcore logs`, deduplicates AgentCore's JSON+text log pair emissions, and formats a per-invocation view like:
+The script cd's into the runtime folder for you, calls `agentcore logs runtime`, deduplicates AgentCore's JSON+text log pair emissions, and formats a per-invocation view like:
 
 ```
 ─── Invocation 1 ─────────────────────────────────────────────────
@@ -26,20 +26,20 @@ The script cd's into the runtime folder for you, calls `agentcore logs`, dedupli
   [5] Gateway MCP tools discovered: […] (count=1)
 ```
 
-If you'd rather use `agentcore logs` directly, run it from inside `$AGENT_RUNTIME_NAME/` (e.g. `oboUc2EntraAgent/`) and grep for the marker prefix:
+If you'd rather use `agentcore logs runtime` directly, run it from inside `$AGENT_RUNTIME_NAME/` (e.g. `oboUc2EntraAgent/`) and grep for the marker prefix:
 
 ```bash
 cd $AGENT_RUNTIME_NAME
-agentcore logs --since 5m | grep "OBOTRACE:"
+agentcore logs runtime --name "$AGENT_RUNTIME_NAME" --since 5m | grep "OBOTRACE:"
 ```
 
-Note: `agentcore logs --query "…"` treats `#` and spaces as term separators and returns broad matches — `grep` on `OBOTRACE:` gives a cleaner, exact filter.
+Note: `agentcore logs runtime --query "…"` takes a CloudWatch Logs filter pattern, which treats `#` and spaces as term separators and returns broad matches — `grep` on `OBOTRACE:` gives a cleaner, exact filter.
 
 Helpful side windows to keep open:
 
 - The frontend's terminal output (it logs every request).
 - A terminal in `real-world/` for `python deploy/show_obo_trace.py`.
-- Optionally a terminal in `$AGENT_RUNTIME_NAME/` for direct `agentcore logs`/`agentcore traces` commands.
+- Optionally a terminal in `$AGENT_RUNTIME_NAME/` for direct `agentcore logs runtime`/`agentcore traces runtime` commands.
 
 ---
 
@@ -105,7 +105,7 @@ If the length is under 500 or doesn't start with `eyJ`, the paste didn't take th
 python deploy/show_obo_trace.py
 ```
 
-The helper runs `agentcore logs` under the hood, filters to the `OBOTRACE:` lines the agent emits at each hop, deduplicates the JSON/text pairs AgentCore produces for every log record, and groups the output by invocation.
+The helper runs `agentcore logs runtime` under the hood, filters to the `OBOTRACE:` lines the agent emits at each hop, deduplicates the JSON/text pairs AgentCore produces for every log record, and groups the output by invocation.
 
 **Expected result.** One block per invocation, five lines each. The first line is what Chapter 2 is about:
 
@@ -251,7 +251,7 @@ aws cloudtrail lookup-events \
 
 **Expected:** two `GetSecretValue` events near your invocation timestamp, on *different* IAM principals:
 
-- One by the **agent's execution role** (`AgentCore-oboUc2EntraAgen-…ExecutionRole-…`) — that was OBO #1 reading the agent-actor secret. You saw this in Chapter 3.
+- One by the **agent's execution role** (`AgentCore-oboUc2EntraAgent-…ExecutionRole…`) — that was OBO #1 reading the agent-actor secret. You saw this in Chapter 3.
 - One by the **Gateway service role** (`AmazonBedrockAgentCoreGatewayRole-obo-uc2-entra-gateway`) — that's OBO #2 reading the gateway-actor secret. Same primitive, different actor.
 
 The two-different-roles pattern is the artifact: it proves OBO #1 and OBO #2 are cryptographically independent even though both flow through AgentCore Identity.

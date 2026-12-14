@@ -226,11 +226,11 @@ def runtime_stack_name() -> str:
 def delete_runtime_stack() -> None:
     """Delete the runtime by deleting its CloudFormation stack.
 
-    Not `agentcore destroy` -- that subcommand does not exist. The CLI (0.25.0) has no
-    teardown verb at all: `remove` only edits the local project config, and nothing under
-    `deploy` undoes a deployment. The runtime, its execution role and that role's inline
-    policy are all owned by the stack `agentcore deploy` created, so deleting the stack is
-    the actual mechanism, and it works whether or not the project directory still exists.
+    Not `agentcore destroy` -- that subcommand does not exist. With CLI v1 the CLI path is
+    `agentcore remove runtime` followed by `agentcore deploy --yes`, which deletes the
+    now-empty stack, but that needs the project directory. The runtime, its execution role
+    and that role's inline policy are all owned by the stack `agentcore deploy` created, so
+    deleting the stack directly works whether or not the project directory still exists.
 
     An earlier version of this script shelled out to `agentcore destroy -y` with
     check=False, which meant the CLI printed its help, returned non-zero, and teardown

@@ -167,7 +167,7 @@ except Exception as e:
 #   - `MODEL_ID`: Claude Haiku 4.5 model ID
 #   - `AWS_REGION`: AWS region for deployment
 #
-# > 💡 **Tip**: The AgentCore starter toolkit handles all the complex deployment steps for us, including IAM roles, ECR repositories, and container builds.
+# > 💡 **Tip**: The next cells deploy with boto3 directly: they create the IAM execution role, upload the code to S3 and create the Runtime.
 #
 # ### Configure the Deployment
 #

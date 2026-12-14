@@ -1,5 +1,5 @@
-bedrock-agentcore>=1.0.0
-bedrock-agentcore-starter-toolkit
-boto3>=1.34.0
-mcp>=1.9.0
-requests>=2.31.0
+# Vendored into the Runtime code package by deploy_runtime.py (arm64 wheels, Python 3.13).
+# Keep it to what server.py and athena_tools_secure.py import: every package here is shipped.
+# mcp is pinned below 2: mcp 2 moved FastMCP to mcp.server.mcpserver, which server.py does not import.
+boto3>=1.43.95,<2
+mcp==1.30.0

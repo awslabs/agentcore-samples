@@ -7,14 +7,13 @@ This folder contains framework and protocol integrations that demonstrate how to
 ## 🤖 Agentic Frameworks
 
 * **[ADK](./agentic-frameworks/adk/)**: Agent Development Kit integration with Google Search
-* **[AutoGen](./agentic-frameworks/autogen/)**: Multi-agent conversation frameworks
 * **[CrewAI](./agentic-frameworks/crewai/)**: Collaborative AI agent orchestration — includes [observability examples](./agentic-frameworks/crewai/observability/)
 * **[LangChain](./agentic-frameworks/langchain/)**: Chain-based agent workflows and tool integration
-* **[LangGraph](./agentic-frameworks/langgraph/)**: Multi-agent workflows with web search capabilities — includes [observability examples](./agentic-frameworks/langgraph/observability/)
+* **[LangGraph](./agentic-frameworks/langgraph/)**: Runtime tool routing, conversation checkpoints, and cross-session memory — includes [observability examples](./agentic-frameworks/langgraph/observability/)
 * **[LlamaIndex](./agentic-frameworks/llamaindex/)**: Document processing and retrieval-augmented generation — includes [observability examples](./agentic-frameworks/llamaindex/observability/)
-* **[OpenAI Agents](./agentic-frameworks/openai-agents/)**: OpenAI Assistant API integration with handoff patterns
+* **[OpenAI Agents](./agentic-frameworks/openai-agents/)**: OpenAI Agents SDK specialist handoffs on Runtime, with AgentCore Identity for outbound credentials
 * **[PydanticAI](./agentic-frameworks/pydanticai-agents/)**: Type-safe agent development with Bedrock models
-* **[Strands Agents](./agentic-frameworks/strands-agents/)**: Native integration examples with streaming, file system, and OpenAI identity — includes [observability examples](./agentic-frameworks/strands-agents/observability/)
+* **[Strands Agents](./agentic-frameworks/strands-agents/)**: Stream text from a request-local Strands agent using OpenAI and AgentCore Identity; see a separate per-user filesystem example — includes [observability examples](./agentic-frameworks/strands-agents/observability/)
 
 ## ☁️ AWS Services
 

@@ -1,16 +1,17 @@
 # The agent
 
 [`agent.py`](agent.py) is a Strands agent that runs on AgentCore Runtime. It is
-the one file you copy into the CLI-scaffolded project at deploy time:
+copied, with [`pyproject.toml`](pyproject.toml), into the AgentCore CLI v1 project at
+deploy time (README step 8):
 
 ```bash
 cp agent/agent.py "$AGENT_RUNTIME_NAME"/app/"$AGENT_RUNTIME_NAME"/main.py
+cp agent/pyproject.toml "$AGENT_RUNTIME_NAME"/app/"$AGENT_RUNTIME_NAME"/
 ```
 
-Do **not** copy [`requirements.txt`](requirements.txt) alongside it. The scaffold
-tracks the runtime's dependencies in `app/<name>/pyproject.toml` with a
-`uv.lock`, and already declares everything `agent.py` imports. That file is here
-to document the dependency set for anyone deploying the agent another way.
+Do **not** copy [`requirements.txt`](requirements.txt). The CLI reads the
+runtime's dependencies from `app/<name>/pyproject.toml`; `requirements.txt` only
+documents the same dependency set for anyone deploying the agent another way.
 
 ## What it does, and deliberately does not
 
@@ -52,7 +53,7 @@ Every detection logs a line starting `CONSENT_REQUIRED`, which is what makes
 this observable:
 
 ```bash
-agentcore logs --since 10m --query "CONSENT_REQUIRED"
+agentcore logs runtime --name "$AGENT_RUNTIME_NAME" --since 10m --query "CONSENT_REQUIRED"
 ```
 
 ## Environment

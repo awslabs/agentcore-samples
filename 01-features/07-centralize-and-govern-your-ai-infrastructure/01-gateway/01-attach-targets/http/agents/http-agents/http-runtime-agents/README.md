@@ -21,10 +21,19 @@ This tutorial uses an AWS Documentation assistant (a Strands HTTP agent) that an
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) installed
-- Node.js >= 22.7.5
-- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore): `npm install -g @aws/agentcore@0.30.0`
+- Node.js 20.12+
+- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally:
+
+  ```bash
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+  ```
+
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured with credentials (`aws configure`)
-- [IAM permissions](https://github.com/aws/agentcore-cli/blob/main/docs/PERMISSIONS.md)
+- AWS credentials allowed to deploy the project's CloudFormation stack (AgentCore, IAM, and CloudFormation permissions)
 - Bedrock model access for `global.anthropic.claude-haiku-4-5-20251001-v1:0`
 - A Microsoft Entra ID (Azure AD) tenant with permission to register applications and grant admin consent
 
@@ -84,22 +93,20 @@ export ENTRA_DISCOVERY_URL="https://login.microsoftonline.com/$MICROSOFT_TENANT_
 
 The HTTP agent code is at [`gatewaylabproject/app/aws_docs_agent/`](../../../../../gatewaylabproject/app/aws_docs_agent/). It implements the AgentCore Runtime HTTP contract: it reads a `prompt` from the invocation payload and returns a `result`.
 
-Register the runtime with Entra ID inbound auth, validating the runtime app audience. The agent is Strands based, so `--framework Strands --model-provider Bedrock` are required.
+Register the runtime with Entra ID inbound auth, validating the runtime app audience. The agent's code, including its Strands and Bedrock setup, is already in the folder, so `agentcore add runtime` only registers it.
+
+CLI v1 names a runtime after its code folder under `app/`, so this runtime is `aws_docs_agent`. `agentcore add runtime` keeps the existing code and only adds `README.md`/`AGENTS.md` notes where they are missing. The entrypoint stays `main.py`.
 
 ```bash
-agentcore add agent \
-  --name aws_docs_http \
-  --type byo \
-  --build CodeZip \
-  --language Python \
-  --framework Strands \
-  --model-provider Bedrock \
+export RUNTIME_AUTHORIZER=$(printf '{"customJwtAuthorizer":{"discoveryUrl":"%s","allowedAudience":["api://%s"]}}' \
+  "$ENTRA_DISCOVERY_URL" "$MICROSOFT_RUNTIME_CLIENT_ID")
+
+agentcore add runtime \
+  --name aws_docs_agent \
+  --language python \
   --protocol HTTP \
-  --code-location app/aws_docs_agent \
-  --entrypoint main.py \
   --authorizer-type CUSTOM_JWT \
-  --discovery-url $ENTRA_DISCOVERY_URL \
-  --allowed-audience "api://$MICROSOFT_RUNTIME_CLIENT_ID"
+  --authorizer-configuration "$RUNTIME_AUTHORIZER"
 ```
 
 ### Step 3: Deploy the HTTP agent (AgentCore CLI)
@@ -113,13 +120,15 @@ Capture the runtime ARN and URL:
 ```bash
 export RUNTIME_ARN=$(agentcore status --json | python3 -c "
 import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())
-print(next(r['identifier'] for r in data['resources'] if r['name'] == 'aws_docs_http'))
+data = json.load(sys.stdin)
+print(next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'aws_docs_agent'))
 ")
 export RUNTIME_URL=$(agentcore status --json | python3 -c "
-import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())
-print(next(r['invocationUrl'] for r in data['resources'] if r['name'] == 'aws_docs_http'))
+import sys, json, urllib.parse
+data = json.load(sys.stdin)
+arn = next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'aws_docs_agent')
+# Commercial AWS Regions only (amazonaws.com); China Regions use amazonaws.com.cn.
+print('https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/' + urllib.parse.quote(arn, safe='') + '/invocations')
 ")
 
 echo "Runtime ARN: $RUNTIME_ARN"
@@ -141,9 +150,9 @@ Sign in when the browser opens, then read the captured token and invoke the runt
 ```bash
 export RUNTIME_TOKEN="<Put Bearer Token>"
 
-agentcore invoke --runtime aws_docs_http \
+agentcore invoke --runtime aws_docs_agent \
   --bearer-token "$RUNTIME_TOKEN" \
-  --json '{"prompt":"In one sentence, what is Amazon S3?"}'
+  --payload '{"prompt":"In one sentence, what is Amazon S3?"}'
 ```
 
 The agent answers from the AWS documentation and returns a `result`.
@@ -243,10 +252,12 @@ The script calls `create_gateway_target`. The `agentcoreRuntime` block points th
 - The schema `source` is either `inlinePayload` (the schema content as a string, used here) or `s3` (an S3 URI such as `s3://DOC-EXAMPLE-BUCKET/agent-schema.yaml`).
 - `grantType: TOKEN_EXCHANGE` plus `customParameters.requested_token_use: on_behalf_of` performs the OBO exchange. The provider ARN must point at a provider created with `onBehalfOfTokenExchangeConfig` (Step 6).
 
-Verify the target reaches `READY`:
+Verify the target reaches `READY` (the target is created with boto3, so it is not part of the CLI project or `agentcore status`):
 
 ```bash
-agentcore status
+aws bedrock-agentcore-control list-gateway-targets \
+  --gateway-identifier $GATEWAY_ID \
+  --query 'items[].[name,status]' --output table
 ```
 
 ## Demo
@@ -259,7 +270,7 @@ uv run scripts/obo-token-exchange/token_callback_server.py \
 
 export BEARER_TOKEN="<Put Bearer Token>"
 
-echo "Bearer token: $BEARER_TOKEN"
+[ -n "$BEARER_TOKEN" ] && echo "Bearer token set" || echo "ERROR: BEARER_TOKEN is empty"
 ```
 
 Call the agent through the gateway with your **Entra ID user token** from Step 4. The gateway validates it, OBO exchanges it for a runtime scoped token, and forwards the request. HTTP targets use path based routing of the form `{GATEWAY_URL}/{targetName}/invocations`.
@@ -294,9 +305,12 @@ uv run python scripts/http-runtime-target/cleanup.py
 Remove the HTTP agent runtime:
 
 ```bash
-agentcore remove agent --name aws_docs_http -y
-agentcore deploy
+agentcore remove runtime --name aws_docs_agent
+agentcore deploy --yes
 ```
+
+> [!NOTE]
+> All tutorials share one CDK stack for `gatewaylabproject`. When cleanup removes the last resource from `agentcore/agentcore.json`, `agentcore deploy --yes` deletes that whole stack; `--yes` confirms the deletion.
 
 Delete the two Entra ID app registrations (`HTTP-Gateway-MiddleTier` and `HTTP-Runtime-Resource`) from the [Entra portal](https://entra.microsoft.com) if no longer needed.
 

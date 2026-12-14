@@ -190,9 +190,9 @@ online results to `/aws/bedrock-agentcore/evaluations/results/<config-id>`.
 ## AgentCore CLI usage
 
 ```bash
-# Invoke a deployed runtime
-agentcore invoke \
-  --agent-runtime-id <AGENT_ID> \
+# Invoke a deployed runtime (AgentCore CLI 1.3.0 or a later 1.x release; agent_id is in agent_config.json)
+agentcore runtime invoke \
+  --id <AGENT_ID> \
   --payload '{"prompt": "What is the PTO balance for employee EMP-001?"}' \
   --region us-east-1
 ```

@@ -1,0 +1,10 @@
+{
+  "name": "controlled-commerce-sample",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pins the AgentCore CLI used by setup.sh, run.sh and cleanup.sh (run with npx).",
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@aws/agentcore": "1.0.3"
+  }
+}

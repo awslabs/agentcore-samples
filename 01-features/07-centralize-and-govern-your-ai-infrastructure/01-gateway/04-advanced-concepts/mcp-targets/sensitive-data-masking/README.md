@@ -70,8 +70,17 @@ Because interceptors are attached at the **gateway layer**, they protect data fr
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) installed
-- Node.js >= 22.7.5
-- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore): `npm install -g @aws/agentcore@0.30.0`
+- Node.js 20.12+
+- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally:
+
+  ```bash
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+  ```
+
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured with credentials (`aws configure`)
 - [IAM permissions](https://github.com/aws/agentcore-cli/blob/main/docs/PERMISSIONS.md) for Lambda, IAM, Cognito, Bedrock AgentCore, and Bedrock Guardrails
 
@@ -82,14 +91,14 @@ Because interceptors are attached at the **gateway layer**, they protect data fr
 ## Deployment Steps
 
 > [!IMPORTANT]
-> All commands in this tutorial run from the [`gatewaylabproject/`](../../gatewaylabproject/) directory. Navigate there before proceeding.
+> All commands in this tutorial run from the [`gatewaylabproject/`](../../../gatewaylabproject/) directory. Navigate there before proceeding.
 
 ### Step 1 (optional): Deploy Amazon Cognito
 
 > [!NOTE]
-> Amazon Cognito is **not required** for AgentCore gateway. This tutorial uses it to keep the focus on gateway patterns. For your enterprise workloads, you can configure any OAuth 2.0 compliant identity provider (e.g., Entra ID, Auth0, Okta). See the [Optional Setup guide](../../00-optional-setup/) for full details.
+> Amazon Cognito is **not required** for AgentCore gateway. This tutorial uses it to keep the focus on gateway patterns. For your enterprise workloads, you can configure any OAuth 2.0 compliant identity provider (e.g., Entra ID, Auth0, Okta). See the [Optional Setup guide](../../../00-optional-setup/) for full details.
 
-If you haven't deployed the Cognito stack yet, follow the instructions in [00-optional-setup](../../00-optional-setup/).
+If you haven't deployed the Cognito stack yet, follow the instructions in [00-optional-setup](../../../00-optional-setup/).
 
 Once deployed, capture the outputs into environment variables:
 
@@ -118,7 +127,7 @@ export GATEWAY_CLIENT_SECRET=$(aws cognito-idp describe-user-pool-client \
 
 Deploy the interceptor Lambda, tool Lambda, Bedrock Guardrail (31+ PII types), and IAM roles.
 
-From the [`gatewaylabproject/`](../../gatewaylabproject/) directory:
+From the [`gatewaylabproject/`](../../../gatewaylabproject/) directory:
 
 ```bash
 export LAMBDA_STACK_NAME="agentcore-data-masking-lambdas"
@@ -161,7 +170,7 @@ echo "Tool ARN:        $TOOL_ARN"
 > [!NOTE]
 > The AgentCore CLI does not yet support `interceptorConfigurations`. This step uses a boto3 script.
 
-From the [`gatewaylabproject/`](../../gatewaylabproject/) directory:
+From the [`gatewaylabproject/`](../../../gatewaylabproject/) directory:
 
 ```bash
 uv run python scripts/deploy_gateway.py \
@@ -195,11 +204,11 @@ uv run python scripts/data-masking/deploy.py
 ## Demo
 
 > [!TIP]
-> Instead of running these scripts, you can use the [AgentCore gateway MCP Inspector](../../05-community/gateway-mcp-inspector/) to explore the data-masking tools interactively.
+> Instead of running these scripts, you can use the [AgentCore gateway MCP Inspector](../../../05-community/gateway-mcp-inspector/) to explore the data-masking tools interactively.
 
 ![demo](./images/demo.gif)
 
-From the [`gatewaylabproject/`](../../gatewaylabproject/) directory:
+From the [`gatewaylabproject/`](../../../gatewaylabproject/) directory:
 
 ```bash
 uv sync
@@ -292,7 +301,7 @@ Bedrock Guardrails replaces detected PII with anonymized placeholders:
 > [!IMPORTANT]
 > Clean up this tutorial before starting another. Leftover resources can cause conflicts with other tutorials.
 
-From the [`gatewaylabproject/`](../../gatewaylabproject/) directory, remove resources in reverse order:
+From the [`gatewaylabproject/`](../../../gatewaylabproject/) directory, remove resources in reverse order:
 
 ```bash
 uv run python scripts/data-masking/cleanup.py

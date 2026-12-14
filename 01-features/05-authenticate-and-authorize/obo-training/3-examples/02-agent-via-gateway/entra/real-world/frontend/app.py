@@ -190,8 +190,9 @@ async def ask(request: Request) -> Any:
         raise HTTPException(
             503,
             "AGENT_RUNTIME_INVOKE_URL is not set. Deploy the agent with the "
-            "AgentCore CLI (`agentcore deploy -y -v` inside the scaffolded "
-            "project folder), grab the invoke URL from `agentcore status`, "
+            "AgentCore CLI (`agentcore deploy` inside the scaffolded "
+            "project folder), build the invoke URL from the runtime ARN in "
+            "`agentcore status --json` (README step 12), "
             "add it to .env, and restart the frontend.",
         )
 

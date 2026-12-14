@@ -2,7 +2,7 @@
 
 Deletes gateway targets and credential provider. Gateway + IAM role
 deletion is handled by cleanup_gateway.py. CloudFormation stacks
-and AgentCore agent are deleted manually.
+and the AgentCore Runtime are deleted manually.
 
 Requires GATEWAY_ID in environment or .env.
 
@@ -54,7 +54,7 @@ def main():
             control.delete_gateway_target(
                 gatewayIdentifier=gateway_id, targetId=item["targetId"]
             )
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - cleanup tolerates already-deleted
         print(f"  Error listing/deleting targets: {e}")
 
     # --- Delete credential provider ---
@@ -65,7 +65,7 @@ def main():
     print(
         "  uv run python scripts/cleanup_gateway.py --name fgac-gateway --env-file scripts/fine-grain-access-control/.env"
     )
-    print("  agentcore remove agent --name fgac_mcp_server -y")
+    print("  agentcore remove runtime --name fgac_mcp_server")
     print("  agentcore deploy --yes")
     print("  aws cloudformation delete-stack --stack-name $FGAC_LAMBDA_STACK_NAME")
     print("  aws cloudformation delete-stack --stack-name $FGAC_COGNITO_STACK_NAME")

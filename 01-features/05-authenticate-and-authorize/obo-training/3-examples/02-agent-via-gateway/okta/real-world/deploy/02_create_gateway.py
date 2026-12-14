@@ -45,7 +45,6 @@ import boto3
 from botocore.exceptions import ClientError
 from dotenv import load_dotenv
 
-
 # The Gateway target outbound auth's grantType=TOKEN_EXCHANGE enum was added
 # in boto3/botocore 1.43.2. Earlier versions reject the request client-side
 # with a confusing ParamValidationError. Fail fast with a clearer message.
@@ -495,8 +494,8 @@ def main() -> None:
 
     print()
     print(
-        "Next step: python deploy/03_patch_agentcore_json.py "
-        "(after `agentcore create --defaults` has scaffolded the project)"
+        "Next: README steps 6-8 (`agentcore create`, `agentcore add runtime`, "
+        "then python ../deploy/03_patch_agentcore_json.py)"
     )
 
 

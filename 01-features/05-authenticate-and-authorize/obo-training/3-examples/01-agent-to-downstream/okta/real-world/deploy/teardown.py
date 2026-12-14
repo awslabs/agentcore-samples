@@ -2,8 +2,8 @@
 Tear down AgentCore Identity resources created by the Okta real-world example.
 
 For the Runtime itself, use the AgentCore CLI:
-    agentcore remove agent <AGENT_RUNTIME_NAME>
-    agentcore deploy
+    agentcore remove runtime --name <AGENT_RUNTIME_NAME>
+    agentcore deploy --yes
 
 This script only removes the AgentCore Identity resources (workload identity
 and credential provider) that were created by deploy/01_create_providers.py.
@@ -60,8 +60,8 @@ def main() -> None:
     print("✓ AgentCore Identity resources torn down.")
     print(f"\nTo remove the deployed Runtime '{agent_runtime_name}':")
     print(f"  cd {example_root}/{agent_runtime_name}")
-    print(f"  agentcore remove agent --name {agent_runtime_name} -y")
-    print("  agentcore deploy -y -v   # tears down the CloudFormation stack")
+    print(f"  agentcore remove runtime --name {agent_runtime_name}")
+    print("  agentcore deploy --yes   # the project now declares nothing, so this deletes its CloudFormation stack")
     print()
     print("Okta app registrations are left in place — delete them from the Okta")
     print("admin console if you no longer need them.")

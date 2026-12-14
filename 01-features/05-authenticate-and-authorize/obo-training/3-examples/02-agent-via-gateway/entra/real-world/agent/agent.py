@@ -22,17 +22,19 @@ What this agent does NOT do:
   - Mint, store, or forward Graph-scoped tokens. That's the Gateway's job.
 
 Deploy:
-    After running `agentcore create --defaults` and
-    `python ../deploy/03_patch_agentcore_json.py`, copy this file as:
-        cp agent/agent.py app/$AGENT_RUNTIME_NAME/main.py
-    then run `agentcore deploy -y -v`.
+    README steps 6-10 (AgentCore CLI v1): `agentcore create --skip-git`, copy
+    this file and agent/pyproject.toml into the project:
+        cp agent/agent.py      $AGENT_RUNTIME_NAME/app/$AGENT_RUNTIME_NAME/main.py
+        cp agent/pyproject.toml $AGENT_RUNTIME_NAME/app/$AGENT_RUNTIME_NAME/
+    then `agentcore add runtime`, `python ../deploy/03_patch_agentcore_json.py`
+    and `agentcore deploy`.
 """
 
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Iterator
 
 import boto3
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
@@ -40,7 +42,6 @@ from botocore.exceptions import ClientError
 from mcp.client.streamable_http import streamablehttp_client
 from strands import Agent
 from strands.tools.mcp.mcp_client import MCPClient
-
 
 AGENT_WORKLOAD_NAME = os.environ.get("AGENT_WORKLOAD_NAME", "obo-uc2-entra-agent")
 AGENT_OBO_PROVIDER_NAME = os.environ.get("AGENT_OBO_PROVIDER_NAME", "obo-uc2-entra-agent-actor")
@@ -67,7 +68,7 @@ def _safe_claims(jwt: str) -> dict:
         payload = jwt.split(".")[1]
         payload += "=" * (-len(payload) % 4)
         raw = _json.loads(base64.urlsafe_b64decode(payload))
-    except Exception:
+    except (IndexError, ValueError):  # not a 3-part JWT, bad base64, or not JSON
         return {}
     return {k: raw.get(k) for k in ("iss", "aud", "azp", "appid", "oid", "sub", "scp", "ver", "exp")}
 
@@ -101,7 +102,7 @@ def _obo_user_to_gateway(user_token: str) -> str:
     )["accessToken"]
 
     # Structured "hop complete" log line. Uses only ASCII (no #, no em-dash)
-    # so `agentcore logs --query 'OBO 1 complete'` treats it as a plain term.
+    # so `agentcore logs runtime --query 'OBO 1 complete'` treats it as a plain term.
     # Used by LEARNING_GUIDE Chapter 3.
     claims = _safe_claims(t_gateway)
     log.info(
@@ -221,7 +222,7 @@ async def invoke(payload, context):
             async for event in stream:
                 if "data" in event and isinstance(event["data"], str):
                     yield event["data"]
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 -- intentional: any MCP/Gateway/model failure is reported to the caller
         # Surface MCP/Gateway errors to the caller so the BFF can log them.
         # Strands' MCPClient runs inside anyio TaskGroups which wrap the
         # real cause; peel the wrapper so the response includes what

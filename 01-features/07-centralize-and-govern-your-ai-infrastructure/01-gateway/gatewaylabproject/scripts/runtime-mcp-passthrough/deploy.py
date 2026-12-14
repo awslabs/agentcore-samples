@@ -1,8 +1,8 @@
 """Attach an MCP HTTP passthrough target fronting an MCP server on AgentCore Runtime.
 
 Creates an http.passthrough target (protocolType MCP) whose endpoint is the
-runtime's invocation URL (capture it with `agentcore status --json` -> the
-agent's invocationUrl). Outbound auth uses JWT_PASSTHROUGH: the gateway forwards
+runtime's invocation URL (built from the runtime ARN that `agentcore status --json`
+reports; see the lab README). Outbound auth uses JWT_PASSTHROUGH: the gateway forwards
 the caller's inbound Authorization header (an Entra ID bearer) to the runtime,
 whose CUSTOM_JWT inbound auth validates it.
 
@@ -71,7 +71,7 @@ def main():
     parser.add_argument(
         "--endpoint",
         required=True,
-        help="The runtime invocation URL (from agentcore status --json invocationUrl)",
+        help="The runtime invocation URL (built from the agentcore status --json runtime ARN)",
     )
     args = parser.parse_args()
 

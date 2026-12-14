@@ -8,6 +8,8 @@ __pycache__/
 
 # AgentCore CLI scaffolded project (regenerated on each `agentcore create`)
 oboUc2OktaAgent/
+# Match any future runtime folder created with the same naming convention.
+oboUc2*/
 
 # macOS
 .DS_Store

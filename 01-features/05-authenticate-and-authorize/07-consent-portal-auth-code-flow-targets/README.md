@@ -102,9 +102,20 @@ discovery document, so `CreateConsentPortal` rejects it as a primary IdP.
 | :--- | :--- |
 | Python 3.10+ | The scripts and the BFF |
 | **boto3/botocore ≥ 1.43.88** | First release whose `bedrock-agentcore-control` model carries the consent-portal operations. On anything older every call fails with `'BedrockAgentCoreControlPlaneFrontingLayer' object has no attribute 'create_consent_portal'`, which reads like a missing feature rather than a stale SDK. The scripts check and tell you. |
-| Node.js 20+ and `@aws/agentcore` (`npm install -g @aws/agentcore@0.30.0`) | Deploys the runtime |
-| AWS CDK 2.x (`npm install -g aws-cdk@2`) + a bootstrapped account | The AgentCore CLI deploys through CDK |
+| Node.js 20.12+ and AgentCore CLI 1.3.0 or later 1.x (install below) | Deploys the runtime |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) on the `PATH` | The CLI runs `uv` to build the CodeZip runtime; without it `agentcore deploy` fails with `uv is required` |
+| An AWS account the CLI can deploy CDK stacks to | `agentcore deploy` deploys through CDK and creates the bootstrap stack if it is missing |
 | AWS CLI v2, one credential source | Ambiguous credentials are a common source of confusing failures |
+
+Install the AgentCore CLI globally:
+
+```bash
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+```
 
 **Accounts and access**
 
@@ -344,35 +355,61 @@ are right — which is most of the difficulty in this sample.
 
 ### 8. Deploy the agent
 
+`AGENT_RUNTIME_NAME` is both the project name and the runtime name here. The CLI deploys the runtime as
+`<project>_default_<runtime>`, capped at 48 characters, so keep the name to 19 characters or fewer
+(letters and digits, starting with a letter); `agentcore add runtime` rejects anything longer. The default,
+`consentGithubAgent`, is 18.
+
 ```bash
-agentcore create --name "$AGENT_RUNTIME_NAME" --project-name "$AGENT_RUNTIME_NAME" \
-  --framework Strands --model-provider Bedrock --memory none \
-  --build CodeZip --language Python --defaults
+agentcore create --name "$AGENT_RUNTIME_NAME" --skip-git
 
-# The agent replaces the scaffold's entrypoint.
+# The runtime's code lives in app/<name>/ of the project.
+mkdir -p "$AGENT_RUNTIME_NAME"/app/"$AGENT_RUNTIME_NAME"
 cp agent/agent.py "$AGENT_RUNTIME_NAME"/app/"$AGENT_RUNTIME_NAME"/main.py
+cp agent/pyproject.toml "$AGENT_RUNTIME_NAME"/app/"$AGENT_RUNTIME_NAME"/
 
-python deploy/05_patch_agentcore_json.py --entra
+# Same discoveryUrl and allowedAudience as the gateway (step 01).
+export RUNTIME_AUTHORIZER=$(python deploy/05_patch_agentcore_json.py --entra --print-authorizer)
+( cd "$AGENT_RUNTIME_NAME" && agentcore add runtime \
+    --name "$AGENT_RUNTIME_NAME" \
+    --language python \
+    --authorizer-type CUSTOM_JWT \
+    --authorizer-configuration "$RUNTIME_AUTHORIZER" \
+    --request-header-allowlist Authorization )
+
+python deploy/05_patch_agentcore_json.py --entra   # env vars + the same authorizer
 
 cd "$AGENT_RUNTIME_NAME"
-agentcore validate && agentcore deploy -y -v
-agentcore status          # copy the invoke URL
+agentcore deploy
 cd ..
 ```
 
 > [!NOTE]
-> Only `main.py` is copied. The scaffold manages dependencies in
-> `app/<name>/pyproject.toml` (with a `uv.lock`), not a `requirements.txt`, and
-> it already declares everything the agent imports — `bedrock-agentcore`,
-> `strands-agents` and `mcp`. [`agent/requirements.txt`](agent/requirements.txt)
-> is kept as documentation of that dependency set; you do not copy it in.
-> Verified against AgentCore CLI 0.25.0.
+> [`agent/pyproject.toml`](agent/pyproject.toml) declares the runtime's
+> dependencies — `bedrock-agentcore`, `strands-agents`, `mcp`, and
+> `aws-opentelemetry-distro`. [`agent/requirements.txt`](agent/requirements.txt)
+> is kept as documentation of the same set; you do not copy it in.
+> `--skip-git` keeps the CLI from starting a nested Git repository inside your
+> clone. The project's own `.gitignore`, written by `agentcore create`,
+> re-includes `agentcore/.cli/deployed-state.json` (your account ID and
+> resource ARNs); delete that line if you ever commit the project.
 
 Put the invoke URL in `.env` as `AGENT_RUNTIME_INVOKE_URL` **with
 `?qualifier=DEFAULT` appended** — without the qualifier every invoke returns
-`404 UnknownOperationException`. The URL that `agentcore status` prints has the
-runtime ARN percent-encoded in its path; copy it verbatim and append the
-qualifier.
+`404 UnknownOperationException`. CLI v1 reports the runtime ARN in
+`agentcore status --json`; build the URL from it (the ARN is percent-encoded
+in the path):
+
+```bash
+( cd "$AGENT_RUNTIME_NAME" && agentcore status --json ) | python3 -c "
+import sys, json, urllib.parse
+data = json.load(sys.stdin)
+arn = next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime')
+# Commercial AWS Regions only (amazonaws.com).
+print('AGENT_RUNTIME_INVOKE_URL=https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/'
+      + urllib.parse.quote(arn, safe='') + '/invocations?qualifier=DEFAULT')
+"
+```
 
 Optionally: `python deploy/06_enable_observability.py --entra` sets log
 retention and prints the debugging queries.
@@ -479,7 +516,7 @@ Instead of an error you get the portal URL and an explanation: the gateway
 returned `-32042` and the agent translated it. Confirm in the logs:
 
 ```bash
-cd "$AGENT_RUNTIME_NAME" && agentcore logs --since 10m --query "CONSENT_REQUIRED"
+cd "$AGENT_RUNTIME_NAME" && agentcore logs runtime --name "$AGENT_RUNTIME_NAME" --since 10m --query "CONSENT_REQUIRED"
 ```
 
 Have that user Connect on the portal, ask again, and it works.
@@ -638,12 +675,14 @@ Reverse order. The runtime first, because it is a CDK stack:
 
 ```bash
 cd "$AGENT_RUNTIME_NAME"
-agentcore remove agent --name "$AGENT_RUNTIME_NAME" -y && agentcore deploy -y -v
+agentcore remove runtime --name "$AGENT_RUNTIME_NAME" && agentcore deploy --yes
 cd ..
 
 python deploy/teardown.py --entra --clean-env
 python deploy/00_delete_entra_apps.py --yes     # optional
 ```
+
+With the runtime removed the project declares nothing, so `agentcore deploy --yes` deletes its CloudFormation stack; `--yes` confirms that.
 
 `teardown.py` deletes the targets, the GitHub provider, the portal (**waiting
 for that delete to finish** — removing its IdP provider or execution role from

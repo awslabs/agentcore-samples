@@ -378,9 +378,9 @@ This means the deployed container is running with an `agentcore.json` that doesn
 
 ```bash
 python ../deploy/02_patch_agentcore_json.py
-grep -A 10 environmentVariables agentcore/agentcore.json
+grep -A 30 '"envVars"' agentcore/agentcore.json
 # you should see OKTA_DOMAIN and OKTA_AUTH_SERVER_ID listed
-agentcore deploy -y -v
+agentcore deploy
 ```
 
 No IAM re-grant is needed after this (env var changes don't affect the execution role).

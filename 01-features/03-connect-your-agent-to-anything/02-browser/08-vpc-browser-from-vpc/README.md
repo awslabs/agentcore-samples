@@ -40,13 +40,18 @@ python deploy.py --region us-east-1
 python deploy.py --cleanup --region us-east-1
 ```
 
-Alternatively, with the AWS CLI:
+`deploy.py` uploads the template to a temporary S3 bucket first: at about 54 KB it is over the
+51,200-byte limit CloudFormation accepts inline. The bucket is deleted when the deployment finishes,
+so your credentials also need `s3:CreateBucket`, `s3:PutObject`, `s3:DeleteObject` and `s3:DeleteBucket`.
+
+Alternatively, with the AWS CLI, pass an S3 bucket you own in the same Region so the CLI can upload the template:
 
 ```bash
 aws cloudformation deploy \
   --template-file cfn-vpc-browser.yaml \
   --stack-name agentcore-vpc-browser-from-vpc \
   --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
+  --s3-bucket <your-bucket-name> \
   --region us-east-1
 ```
 
