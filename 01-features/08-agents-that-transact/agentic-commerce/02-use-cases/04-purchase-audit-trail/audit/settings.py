@@ -43,13 +43,28 @@ class Settings:
         return f"{self.project}-purchase-audit"
 
 
-def controlled_commerce_dir(environ=None) -> Path:
+def _dotenv_value(key: str, path: Path) -> str | None:
+    """One KEY=value line from the sample's .env (the file the Node backend reads), or None."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        name, sep, value = line.strip().partition("=")
+        if sep and name == key and value.strip():
+            return value.strip()
+    return None
+
+
+def controlled_commerce_dir(environ=None, dotenv: Path = SAMPLE_ROOT / ".env") -> Path:
+    """CONTROLLED_COMMERCE_DIR from the environment, then from .env, else ../03-controlled-commerce."""
     environ = os.environ if environ is None else environ
-    return Path(environ.get("CONTROLLED_COMMERCE_DIR") or DEFAULT_CC_DIR).resolve()
+    value = environ.get("CONTROLLED_COMMERCE_DIR") or _dotenv_value("CONTROLLED_COMMERCE_DIR", dotenv)
+    return Path(value or DEFAULT_CC_DIR).resolve()
 
 
-def load(environ=None) -> Settings:
-    root = controlled_commerce_dir(environ)
+def load(environ=None, dotenv: Path = SAMPLE_ROOT / ".env") -> Settings:
+    root = controlled_commerce_dir(environ, dotenv)
     config_path, state_path = root / "config.yaml", root / "state" / "resources.json"
     if not config_path.is_file() or not state_path.is_file():
         raise SettingsError(
@@ -57,9 +72,16 @@ def load(environ=None) -> Settings:
         )
     try:
         cfg = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
-        resources = json.loads(state_path.read_text(encoding="utf-8")).get("resources") or {}
+        state = json.loads(state_path.read_text(encoding="utf-8")) or {}
     except (OSError, ValueError, yaml.YAMLError):
         raise SettingsError("controlled commerce's config.yaml or state/resources.json could not be read") from None
+    if not isinstance(cfg, dict) or not isinstance(state, dict) or not isinstance(state.get("resources") or {}, dict):
+        raise SettingsError(
+            "controlled commerce's config.yaml or state/resources.json is malformed: rerun its ./setup.sh"
+        )
+    resources = state.get("resources") or {}
+    if not isinstance(cfg.get("payments") or {}, dict) or not isinstance(cfg.get("tags") or {}, dict):
+        raise SettingsError("controlled commerce's config.yaml is malformed: rerun its ./setup.sh")
     gateway = (resources.get("gateway") or {}).get("arn")
     log_group = (resources.get("lambda_log_group") or {}).get("name")
     manager = ((cfg.get("payments") or {}).get("payment_manager_arn") or "").strip()
