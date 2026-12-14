@@ -25,7 +25,10 @@ from audit.settings import Settings, SettingsError
 
 INTENT_ID_RE = re.compile(r"^payment-intent-[A-Za-z0-9_-]{1,64}$")
 SPANS_LOG_GROUP = "aws/spans"
-MAX_PAGES = 20
+# FilterLogEvents pages through the time range, so a sparse log group can return many empty pages before a
+# match. Every page is read; this cap only stops a runaway read, and reaching it is an error, so a timeline is
+# never silently incomplete.
+MAX_PAGES = 1000
 TRACE_WINDOW_MS = 15 * 60 * 1000
 _KV = re.compile(r"(\w+)=([^\s\"',}]+)")
 
@@ -68,8 +71,8 @@ def _filter(logs, group: str, pattern: str, start_ms: int, end_ms: int) -> list[
         events += r.get("events") or []
         token = r.get("nextToken")
         if not token:
-            break
-    return sorted(events, key=lambda e: e.get("timestamp", 0))
+            return sorted(events, key=lambda e: e.get("timestamp", 0))
+    raise SettingsError(f"{group}: still more results after {MAX_PAGES} pages; use a smaller --days")
 
 
 def tool_lines(logs, s: Settings, intent_id: str, start_ms: int, end_ms: int) -> list[Event]:
