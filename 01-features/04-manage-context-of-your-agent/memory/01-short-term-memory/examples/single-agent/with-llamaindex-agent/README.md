@@ -34,7 +34,7 @@ The long-term counterparts live in [`../../../../02-long-term-memory/examples/si
 
 - Python 3.10+
 - AWS credentials with AgentCore memory permissions
-- Bedrock model access (default: `us.anthropic.claude-3-7-sonnet-20250219-v1:0`)
+- Bedrock model access (default: `us.anthropic.claude-haiku-4-5-20251001-v1:0`)
 - `pip install -r requirements.txt`
 
 ## See also

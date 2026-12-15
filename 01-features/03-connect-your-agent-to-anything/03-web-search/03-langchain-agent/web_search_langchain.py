@@ -11,7 +11,7 @@ Demonstrates a LangChain agent that uses the Web Search Tool via AgentCore gatew
 Prerequisites:
     pip install -r ../requirements.txt
     Export environment variables from 01-setup-gateway/setup_gateway.py
-    Access to Claude Sonnet 4 in us-east-1
+    Access to Claude Sonnet 4.6 in us-east-1
 
 Environment variables required:
     AGENTCORE_GATEWAY_URL  — Gateway MCP endpoint
@@ -20,10 +20,10 @@ Environment variables required:
     COGNITO_CLIENT_SECRET  — Cognito app client secret
     COGNITO_SCOPE          — OAuth scope string
     BEDROCK_MODEL_ID       — (optional) Bedrock inference profile ID or ARN;
-                             defaults to us.anthropic.claude-sonnet-4-5-20250514-v1:0
+                             defaults to global.anthropic.claude-sonnet-4-6
 
 IAM permissions required:
-    bedrock:InvokeModel (for Claude Sonnet 4)
+    bedrock:InvokeModel (for Claude Sonnet 4.6)
 
 Usage:
     python web_search_langchain.py

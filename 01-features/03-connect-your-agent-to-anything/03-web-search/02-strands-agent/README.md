@@ -11,7 +11,7 @@ This example shows the complete agent integration: a Strands agent automatically
 - Python 3.10+
 - AWS account with Amazon Bedrock enabled in **us-east-1**
 - AWS credentials with IAM, Cognito, and AgentCore gateway permissions
-- Claude Sonnet 4 model access enabled in Bedrock
+- Claude Sonnet 4.6 model access enabled in Bedrock
 
 ```bash
 pip install -r ../requirements.txt
@@ -28,7 +28,7 @@ python setup_gateway.py --gateway-name strands-web-search-gw
 source .env.web-search
 
 # 3. (Optional) Override the default model
-export BEDROCK_MODEL_ID="us.anthropic.claude-sonnet-4-20250514-v1:0"
+export BEDROCK_MODEL_ID="global.anthropic.claude-sonnet-4-6"
 
 # 4. Run the agent
 python web_search_strands.py
