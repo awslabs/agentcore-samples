@@ -61,7 +61,7 @@ numbered walkthrough, an inspect step, troubleshooting, and clean-up — so once
 
 ## Tutorials
 
-Run Tutorial 00 first; then 01–07 and 09 in any order. Each folder's README opens with a
+Run Tutorial 00 first; then 01–07, 09 and 10 in any order. Each folder's README opens with a
 **Reads / Does** strip so you can see its inputs and outputs at a glance.
 
 | # | Folder | What you build | Provisioning |
@@ -75,6 +75,7 @@ Run Tutorial 00 first; then 01–07 and 09 in any order. Each folder's README op
 | 06 | [`06-research-agent-with-payment-memory/`](06-research-agent-with-payment-memory/) | Add AgentCore Memory to skip redundant paid calls | SDK |
 | 07 | [`07-multi-agent-payment-orchestrator/`](07-multi-agent-payment-orchestrator/) | Multiple agents, separate wallets, per-agent budgets | CLI + SDK |
 | 09 | [`09-pay-per-use-with-upto/`](09-pay-per-use-with-upto/) | Pay a metered seller with the x402 `upto` scheme (real USDC on Base mainnet) | SDK |
+| 10 | [`10-check-the-payee-before-signing/`](10-check-the-payee-before-signing/) | Check each 402's payee and amount with `pre_sign_policy` before anything is signed | SDK |
 
 MPP Tutorial is coming soon !
 
