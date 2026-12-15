@@ -42,6 +42,8 @@ from utils.iam import create_harness_role, delete_harness_role
 # ── Configuration ─────────────────────────────────────────────────────────────
 MODEL_ID = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
 NODE_CONTAINER = "public.ecr.aws/docker/library/node:slim"
+SKILL_INSTALL_DIR = "/home"
+SKILL_PATH = f"{SKILL_INSTALL_DIR}/.agents/skills/xlsx"
 
 # ── Setup ─────────────────────────────────────────────────────────────────────
 control = get_agentcore_control_client()
@@ -179,6 +181,7 @@ try:
     install_out, install_err, install_exit = run_command(
         session_id,
         "apt-get update && apt-get install git -y && "
+        f"mkdir -p {SKILL_INSTALL_DIR} && cd {SKILL_INSTALL_DIR} && "
         "npx skills add https://github.com/anthropics/skills --skill xlsx --yes",
     )
 
@@ -198,18 +201,17 @@ try:
         )
 
     # Verify the skill actually landed where the invocations below point.
-    # The old code ran this exact check, printed the answer, and then *discarded*
-    # it: there was no `if`, so a VM printing 'skill not found' went straight on
-    # to invoke the model with skills=[{'path': '.agents/skills/xlsx'}] anyway,
-    # turning a clear setup error into a confusing model response later.
+    # ExecuteCommand does not necessarily start in /home, whereas invoke_harness
+    # resolves relative skill paths from /home — installing in /home and passing
+    # the absolute SKILL_PATH guarantees both point to the same directory.
     verify_out, _, _ = run_command(
         session_id,
-        "ls -la .agents/skills/xlsx/ 2>/dev/null && echo 'skill directory OK' || echo 'skill not found'",
+        f"ls -la {SKILL_PATH}/ 2>/dev/null && echo 'skill directory OK' || echo 'skill not found'",
     )
     print(verify_out, end="")
     if "skill directory OK" not in verify_out:
         raise RuntimeError(
-            "xlsx skill was not installed at .agents/skills/xlsx — see the install output above. "
+            f"xlsx skill was not installed at {SKILL_PATH} — see the install output above. "
             "Every later part of this demo depends on it."
         )
     print("✅ xlsx skill installed")
@@ -220,7 +222,7 @@ try:
     response = client.invoke_harness(
         harnessArn=harness_arn,
         runtimeSessionId=session_id,
-        skills=[{"path": ".agents/skills/xlsx"}],
+        skills=[{"path": SKILL_PATH}],
         messages=[
             {
                 "role": "user",
@@ -263,7 +265,7 @@ try:
     response = client.invoke_harness(
         harnessArn=harness_arn,
         runtimeSessionId=session_id,
-        skills=[{"path": ".agents/skills/xlsx"}],
+        skills=[{"path": SKILL_PATH}],
         messages=[
             {
                 "role": "user",
