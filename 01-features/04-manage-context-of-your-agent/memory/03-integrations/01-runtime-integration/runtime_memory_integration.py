@@ -58,6 +58,7 @@ import os
 import boto3
 import uuid
 import logging
+from urllib.parse import quote
 from bedrock_agentcore.memory import MemoryClient, MemorySessionManager
 
 # Configuration
@@ -331,6 +332,7 @@ runtime_response = control.create_agent_runtime(
     },
 )
 runtime_id = runtime_response["agentRuntimeId"]
+runtime_arn = runtime_response["agentRuntimeArn"]
 logger.info(f"  ✅ Runtime created: {runtime_id}")
 
 # Wait for READY
@@ -353,16 +355,28 @@ else:
 ep_resp = control.create_agent_runtime_endpoint(agentRuntimeId=runtime_id, name="default")
 logger.info(f"  Endpoint created: {ep_resp['agentRuntimeEndpointArn']}")
 logger.info("  Waiting for endpoint to be ready...")
-endpoint_url = None
-while True:
+endpoint_ready = False
+endpoint_wait_start = time.time()
+while time.time() - endpoint_wait_start < 300:
     eps = control.list_agent_runtime_endpoints(agentRuntimeId=runtime_id)
     for ep in eps.get("runtimeEndpoints", []):
-        if ep["name"] == "default" and ep["status"] == "READY":
-            endpoint_url = ep.get("liveEndpointUri")
-            break
-    if endpoint_url:
+        if ep["name"] == "default":
+            ep_status = ep.get("status", "")
+            if ep_status == "READY":
+                endpoint_ready = True
+                break
+            if "FAILED" in ep_status:
+                raise RuntimeError(f"Endpoint creation failed: {ep_status}")
+    if endpoint_ready:
         break
-    time.sleep(15)
+    time.sleep(10)
+if not endpoint_ready:
+    raise RuntimeError("Endpoint did not become READY within 300 seconds")
+
+endpoint_url = (
+    f"https://bedrock-agentcore.{REGION}.amazonaws.com/runtimes/"
+    f"{quote(runtime_arn, safe='')}/invocations?qualifier=default"
+)
 logger.info(f"✅ Endpoint ready: {endpoint_url}")
 
 
@@ -393,19 +407,23 @@ import requests  # noqa: E402
 
 aws_request = AWSRequest(
     method="POST",
-    url=f"{endpoint_url}?sessionId={test_session_id}",
+    url=endpoint_url,
     data=json.dumps(
         {
             "prompt": "Hello! My name is John. What can you do?",
             "actor_id": "test_user_123",
         }
     ),
-    headers={"Content-Type": "application/json"},
+    headers={
+        "Content-Type": "application/json",
+        "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": test_session_id,
+    },
 )
 SigV4Auth(boto3.Session().get_credentials(), "bedrock-agentcore", REGION).add_auth(aws_request)
 invoke_response = requests.post(  # nosec B113
-    aws_request.url, data=aws_request.body, headers=dict(aws_request.headers)
+    aws_request.url, data=aws_request.body, headers=dict(aws_request.headers), timeout=30
 )
+invoke_response.raise_for_status()
 print(invoke_response.json())
 
 
@@ -431,16 +449,21 @@ response_text = invoke_response.json()
 # Send a follow-up message using the same session ID
 follow_up_request = AWSRequest(
     method="POST",
-    url=f"{endpoint_url}?sessionId={test_session_id}",
+    url=endpoint_url,
     data=json.dumps({"prompt": "What is my name?", "actor_id": "test_user_123"}),
-    headers={"Content-Type": "application/json"},
+    headers={
+        "Content-Type": "application/json",
+        "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": test_session_id,
+    },
 )
 SigV4Auth(boto3.Session().get_credentials(), "bedrock-agentcore", REGION).add_auth(follow_up_request)
 follow_up_response = requests.post(  # nosec B113
     follow_up_request.url,
     data=follow_up_request.body,
     headers=dict(follow_up_request.headers),
+    timeout=30,
 )
+follow_up_response.raise_for_status()
 follow_up_text = follow_up_response.json()
 print(follow_up_text)
 
