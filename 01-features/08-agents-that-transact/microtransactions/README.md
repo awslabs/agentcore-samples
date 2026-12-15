@@ -40,6 +40,7 @@ Tutorials in `00-getting-started/` build on each other — start with Tutorial 0
 - **Browser + payment pattern** → `00-getting-started/05-agent-with-browser-tool-pay-for-content/`
 - **Memory-aware agent (skip redundant paid calls)** → `00-getting-started/06-research-agent-with-payment-memory/`
 - **Multi-agent with per-agent budgets** → `00-getting-started/07-multi-agent-payment-orchestrator/`
+- **Check the payee and amount before signing (`pre_sign_policy`)** → `00-getting-started/10-check-the-payee-before-signing/`
 - **Add payments to an existing agent (coding assistant)** → `01-payments-skills-and-cli/add-to-existing-agent/`
 - **Scaffold a new agent that can transact (coding assistant)** → `01-payments-skills-and-cli/build-new-agent-that-can-transact/`
 - **OpenClaw agent with payments (no coding assistant)** → `01-payments-skills-and-cli/converse-with-openclaw-agent/`
