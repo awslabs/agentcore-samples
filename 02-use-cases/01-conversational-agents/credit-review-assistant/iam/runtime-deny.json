@@ -1,0 +1,83 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyReadingRuntimeLogs",
+      "Effect": "Deny",
+      "Action": [
+        "logs:GetLogEvents",
+        "logs:FilterLogEvents"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DenyConfigurationBundles",
+      "Effect": "Deny",
+      "Action": [
+        "bedrock-agentcore:GetConfigurationBundle",
+        "bedrock-agentcore:GetConfigurationBundleVersion",
+        "bedrock-agentcore:ListConfigurationBundles",
+        "bedrock-agentcore:ListConfigurationBundleVersions",
+        "bedrock-agentcore:CreateConfigurationBundle",
+        "bedrock-agentcore:UpdateConfigurationBundle",
+        "bedrock-agentcore:DeleteConfigurationBundle"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DenyDeletingMemory",
+      "Effect": "Deny",
+      "Action": [
+        "bedrock-agentcore:DeleteEvent",
+        "bedrock-agentcore:DeleteMemoryRecord",
+        "bedrock-agentcore:BatchDeleteMemoryRecords",
+        "bedrock-agentcore:BatchUpdateMemoryRecords"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "GuardNoToolCredentials",
+      "Effect": "Deny",
+      "Action": [
+        "bedrock-agentcore:GetResourceApiKey",
+        "bedrock-agentcore:GetResourceOauth2Token"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "GuardNoIdentitySecrets",
+      "Effect": "Deny",
+      "Action": "secretsmanager:GetSecretValue",
+      "Resource": "arn:aws:secretsmanager:*:*:secret:bedrock-agentcore-identity!*"
+    },
+    {
+      "Sid": "GuardNoDirectModelCalls",
+      "Effect": "Deny",
+      "Action": [
+        "bedrock:InvokeModel",
+        "bedrock:InvokeModelWithResponseStream"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "GuardNoAgentInvocations",
+      "Effect": "Deny",
+      "Action": [
+        "bedrock-agentcore:InvokeAgentRuntime",
+        "bedrock-agentcore:InvokeAgentRuntimeForUser",
+        "bedrock-agentcore:InvokeAgentRuntimeWithWebSocketStream",
+        "bedrock-agentcore:InvokeAgentRuntimeWithWebSocketStreamForUser",
+        "bedrock-agentcore:InvokeAgentRuntimeCommand",
+        "bedrock-agentcore:InvokeAgentRuntimeCommandShell",
+        "bedrock-agentcore:CreateWorkloadIdentity"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "GuardNoDirectApiCalls",
+      "Effect": "Deny",
+      "Action": "execute-api:Invoke",
+      "Resource": "*"
+    }
+  ]
+}

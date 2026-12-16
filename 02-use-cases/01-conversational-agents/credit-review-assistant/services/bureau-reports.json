@@ -1,0 +1,82 @@
+{
+  "synthetic": true,
+  "about": "Example Credit Bureau (synthetic): the lender's subscriber profile and the four seeded reports, keyed by the lender's application ID. A real inquiry carries the applicant's identity; the sample keys by ID so that none appears in the paths that Box and the gateways log. 03_services.sh loads them into the bureau table after the gate checks pass. Every value is invented.",
+  "subscriber": {
+    "subscriber_code": "SUB-0042",
+    "subscriber": "AnyCompany Lending (synthetic)",
+    "certified_purposes": ["credit_transaction"]
+  },
+  "bureau_contact": {
+    "organization": "Example Credit Bureau (synthetic)",
+    "phone": "555-0100",
+    "web": "https://bureau.example/consumer"
+  },
+  "reports": {
+    "APP-1001": {
+      "score": {
+        "model": "ExampleScore (synthetic)", "value": 748, "range_min": 300, "range_max": 850,
+        "key_factors": [
+          {"code": "revolving_balances", "text": "Balances on revolving accounts"},
+          {"code": "accounts_with_balances", "text": "Number of accounts with balances"}
+        ]
+      },
+      "summary": {
+        "tradelines_total": 8, "tradelines_open": 5, "oldest_account_months": 132, "revolving_utilization_pct": 22,
+        "monthly_debt_payments_usd": 410, "dpd30_12m": 0, "dpd60_12m": 0, "collections_24m": 0, "collection_balance_usd": 0,
+        "judgments_24m": 0, "bankruptcy_7y": false, "hard_inquiries_6m": 1,
+        "largest_creditor": "Quillanbrook Credit Union (synthetic)"
+      },
+      "alerts": {"fraud_alert": false, "active_duty_alert": false, "security_freeze": false}
+    },
+    "APP-1002": {
+      "score": {
+        "model": "ExampleScore (synthetic)", "value": 781, "range_min": 300, "range_max": 850,
+        "key_factors": [
+          {"code": "credit_history_length", "text": "Length of time accounts have been established"},
+          {"code": "accounts_with_balances", "text": "Number of accounts with balances"}
+        ]
+      },
+      "summary": {
+        "tradelines_total": 14, "tradelines_open": 9, "oldest_account_months": 210, "revolving_utilization_pct": 9,
+        "monthly_debt_payments_usd": 650, "dpd30_12m": 0, "dpd60_12m": 0, "collections_24m": 0, "collection_balance_usd": 0,
+        "judgments_24m": 0, "bankruptcy_7y": false, "hard_inquiries_6m": 0,
+        "largest_creditor": "Marrowvale Credit Union (synthetic)"
+      },
+      "alerts": {"fraud_alert": false, "active_duty_alert": false, "security_freeze": false}
+    },
+    "APP-1003": {
+      "score": {
+        "model": "ExampleScore (synthetic)", "value": 586, "range_min": 300, "range_max": 850,
+        "key_factors": [
+          {"code": "serious_delinquency", "text": "Serious delinquency in the last 12 months"},
+          {"code": "collection", "text": "Collection account reported"},
+          {"code": "high_balances", "text": "Balances high relative to credit limits"},
+          {"code": "recent_inquiries", "text": "Number of recent inquiries"}
+        ]
+      },
+      "summary": {
+        "tradelines_total": 6, "tradelines_open": 4, "oldest_account_months": 58, "revolving_utilization_pct": 94,
+        "monthly_debt_payments_usd": 640, "dpd30_12m": 0, "dpd60_12m": 2, "collections_24m": 1, "collection_balance_usd": 1240,
+        "judgments_24m": 0, "bankruptcy_7y": false, "hard_inquiries_6m": 6,
+        "largest_creditor": "Tessendor Credit Union (synthetic)"
+      },
+      "alerts": {"fraud_alert": false, "active_duty_alert": false, "security_freeze": false}
+    },
+    "APP-1004": {
+      "score": {
+        "model": "ExampleScore (synthetic)", "value": 701, "range_min": 300, "range_max": 850,
+        "key_factors": [
+          {"code": "proportion_of_balances", "text": "Proportion of balances to credit limits"},
+          {"code": "accounts_with_balances", "text": "Number of accounts with balances"}
+        ]
+      },
+      "summary": {
+        "tradelines_total": 9, "tradelines_open": 6, "oldest_account_months": 96, "revolving_utilization_pct": 41,
+        "monthly_debt_payments_usd": 520, "dpd30_12m": 0, "dpd60_12m": 0, "collections_24m": 0, "collection_balance_usd": 0,
+        "judgments_24m": 0, "bankruptcy_7y": false, "hard_inquiries_6m": 2,
+        "largest_creditor": "Ovenbury Credit Union (synthetic)"
+      },
+      "alerts": {"fraud_alert": false, "active_duty_alert": false, "security_freeze": false}
+    }
+  }
+}

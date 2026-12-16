@@ -1,0 +1,21 @@
+// On AgentCore Runtime, Box sends the agent's calls to the AgentCore data-plane host
+// (bedrock-agentcore.<region>.amazonaws.com) straight to AWS, signed with the runtime's execution
+// role, so the agent can reach Memory. The route permits every path on that host, so without these
+// rules the agent could make any data-plane call that the role allows. The agent needs Memory only.
+// Locally, under agentcore dev, Memory is off and the host has no route, so these rules change nothing.
+
+@id("sample_agentcore_memory_only")
+@description("On the AgentCore data-plane host, the agent may call the Memory APIs only.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when {
+  context.input.host like "bedrock-agentcore.*.amazonaws.com" &&
+  !(context.input.path like "/memories/*")
+};
+
+@id("sample_agentcore_no_ambiguous_path")
+@description("Paths that servers can read in more than one way are refused on the AgentCore data-plane host.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when {
+  context.input.host like "bedrock-agentcore.*.amazonaws.com" &&
+  (context.input.path like "*//*" || context.input.path like "*%2F*")
+};
