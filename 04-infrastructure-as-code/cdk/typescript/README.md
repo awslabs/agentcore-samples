@@ -14,7 +14,7 @@ Deploy Amazon Bedrock AgentCore resources using AWS CDK with TypeScript.
 npm install -g aws-cdk
 ```
 
-## General Deployment Pattern
+## Deploy a standalone CDK app
 
 ```bash
 cd <sample-directory>
@@ -24,6 +24,8 @@ cdk deploy --all
 ```
 
 ## Samples
+
+- [Extend the CLI-generated stack](./extend-cli-stack/) shows how to add a DynamoDB table to a runtime project and deploy both with the AgentCore CLI.
 
 - **[knowledge-base-rag-agent/](./knowledge-base-rag-agent/)** - Full-stack RAG agent with Knowledge Base, OpenSearch Serverless, web interface, and Cognito authentication
 
