@@ -1,7 +1,6 @@
 """FastAPI application definition"""
 
 from datetime import datetime
-import time
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request
@@ -43,9 +42,14 @@ def create_app() -> FastAPI:
     # Add AgentCore-compliant endpoints directly to app
     @app.get("/ping")
     async def ping():
-        """Container health check endpoint"""
+        """Container health check endpoint.
 
-        return {"status": "Healthy", "time_of_last_update": int(time.time())}
+        time_of_last_update is omitted on purpose. AgentCore treats a timestamp that
+        advances on every ping as continuous activity, so the idle timeout never fires
+        and sessions run to their maximum lifetime.
+        """
+
+        return {"status": "Healthy"}
 
     @app.post("/invocations")
     async def invocations(request: dict, http_request: Request):
