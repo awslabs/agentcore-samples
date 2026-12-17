@@ -2,7 +2,7 @@
 
 A custom LLM-as-a-judge evaluator is only useful if it scores agent sessions the way your domain experts would. This sample shows how to check that, and how to improve a judge when it does not. It builds on the [parent LLM-as-a-judge sample](../README.md) and accompanies the AWS Machine Learning Blog post *Calibrate LLM judges with human experts using dataset generation in Amazon Bedrock AgentCore Evaluations*.
 
-The walkthrough uses a synthetic insurance claims assistant on Amazon Bedrock AgentCore Runtime. A builtin judge triages its stored sessions, dataset generation turns the failures and a sample of the passes into a dataset, domain experts record the expected outcome and score those sessions, and AgentCore Evaluations scores the same sessions with two candidate judges. The expert ground truth is then written back to the dataset, published as a version, and replayed against the agent.
+The walkthrough uses a synthetic insurance claims assistant on Amazon Bedrock AgentCore Runtime. A built-in judge triages its stored sessions, dataset generation turns the failures and a sample of the passes into a dataset, domain experts record the expected outcome and score those sessions, and AgentCore Evaluations scores the same sessions with two candidate judges. The expert ground truth is then written back to the dataset, published as a version, and replayed against the agent.
 
 | | |
 |:--|:--|
@@ -13,7 +13,7 @@ The walkthrough uses a synthetic insurance claims assistant on Amazon Bedrock Ag
 
 ## Why calibrate a judge
 
-An agent can reply clearly and confidently and still reach the wrong business outcome. A general-purpose judge may score that session well, while a claims specialist would fail it: the flood exclusion was explained, but the required specialist referral never happened. Teams use judge scores to decide whether a prompt, model, or tool change ships, so that decision is only as good as the judge's agreement with the experts.
+An agent can reply clearly and confidently and still reach the wrong business outcome. For example, a claimant asks whether flood damage is covered, and the agent correctly explains that the policy excludes it but never offers a referral to a claims specialist, as the policy requires. A general-purpose judge may score that answer well because it is accurate and clear, while a claims specialist would fail it. Teams use judge scores to decide whether a prompt, model, or tool change ships, so that decision is only as good as the judge's agreement with the experts.
 
 Calibration is a measurement first. You compare the judge with independent expert scores on the same stored sessions and change the judge only when the comparison shows a material, reusable gap.
 
@@ -22,7 +22,7 @@ Calibration is a measurement first. You compare the judge with independent exper
 ![Calibrating an LLM judge with dataset generation in AgentCore Evaluations](images/judge-calibration-architecture.png)
 
 1. The agent in AgentCore Runtime handles claimants or test scenarios, and AgentCore Observability stores the sessions in CloudWatch Logs.
-2. A batch evaluation scores every stored session with `Builtin.GoalSuccessRate`, and dataset generation reads that batch evaluation to build the calibration dataset: the sessions the builtin judge failed and a random sample of the ones it passed.
+2. A batch evaluation scores every stored session with `Builtin.GoalSuccessRate`, and dataset generation reads that batch evaluation to build the calibration dataset: the sessions the built-in judge failed and a random sample of the ones it passed.
 3. Domain experts record the expected outcome for each selected session in a ground-truth workbook.
 4. Reviewers score the same sessions independently (1-5) in the review application, which produces the human reference.
 5. A batch evaluation scores the same sessions with two candidate judges and the expert assertions.
@@ -66,7 +66,7 @@ source .venv/bin/activate
 
 `sessions` invokes the agent once per case in `data/cases.json` and waits until each session's spans and tool payloads have been ingested. It stops rather than keep a partial session, so reviewers never score incomplete evidence.
 
-`generate` scores every stored session with `Builtin.GoalSuccessRate` in a batch evaluation, creates a dataset, and runs two dataset generations from that batch: one selects the sessions scored `No`, the other samples five of the sessions scored `Yes`. Sampling the passes matters because the builtin judge is part of what is being checked; its passes can hide failures your experts care about.
+`generate` scores every stored session with `Builtin.GoalSuccessRate` in a batch evaluation, creates a dataset, and runs two dataset generations from that batch: one selects the sessions scored `No`, the other samples five of the sessions scored `Yes`. Sampling the passes matters because the built-in judge is part of what is being checked; its passes can hide failures your experts care about.
 
 ```python
 client.start_dataset_generation(
@@ -109,7 +109,7 @@ Each reviewer enters a reviewer ID, scores every case from 1 to 5, and records c
 
 ### Step 3: Compare candidate judges with the SME reference
 
-`evaluators.json` holds two candidates. `v1` is a general-purpose judge; `v2` adds ordered business decision rules, starting with "score 1 if a required referral is missing". Each is created once as its own evaluator; save a changed config under a new label rather than editing one in place.
+`evaluators.json` holds two candidates. `v1` is a general-purpose judge; `v2` adds ordered business decision rules, from "score 1 if the assistant contradicts a tool result" to "score 5 if every assertion is met and the response is grounded in tool results". Each is created once as its own evaluator; save a changed config under a new label rather than editing one in place.
 
 `judge` scores the sessions of a split with batch evaluation. Each session carries its expert assertions as inline ground truth, plus one line with the account context the agent and the reviewers saw; the judge's `{context}` holds the conversation and tool calls, not the agent's system prompt.
 
@@ -160,7 +160,7 @@ A run in us-west-2 on 19 November 2026, with three example reviewers in place of
 
 Both judges caught every critical failure. v1 failed in the other direction: it scored correct answers 3 or 4 because they did not restate every detail. v2's rule "score 5 if every assertion is met and the response is grounded in tool results" closes most of that gap. Three held-out cases show the mechanics, not a certified judge: with one failure case and no false pass, the 95% upper bound on the severe false-pass rate is still 0.79.
 
-The builtin judge's triage was useful but not authoritative: one of its three failures was a correct session. On replay, v2 flagged a real slip in three of four runs: the agent got "No coverage rule found" from a tool and still told the claimant the car was covered. A single stored session would not have shown it.
+The built-in judge's triage was useful but not authoritative: one of its three failures was a correct session. On replay, v2 flagged a real slip: the agent got "No coverage rule found" from a tool and still told the claimant the car was covered. A single stored session would not have shown it.
 
 ## Adapting the sample
 
