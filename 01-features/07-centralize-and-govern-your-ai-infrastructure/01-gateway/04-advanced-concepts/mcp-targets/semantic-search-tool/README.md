@@ -37,10 +37,19 @@ Amazon Bedrock AgentCore gateway provides unified connectivity between agents an
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) installed
-- Node.js >= 22.7.5
-- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore): `npm install -g @aws/agentcore@0.30.0`
+- Node.js 20.12+
+- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally:
+
+  ```bash
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+  ```
+
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured with credentials (`aws configure`)
-- [IAM permissions](https://github.com/aws/agentcore-cli/blob/main/docs/PERMISSIONS.md)
+- AWS credentials allowed to deploy the project's CloudFormation stack (AgentCore, IAM, and CloudFormation permissions)
 - Bedrock model access for Claude Sonnet 4
 
 ## AgentCore gateway helps solve the challenge of MCP servers that have large numbers of tools
@@ -76,14 +85,14 @@ For Gateways with search enabled, three things happen:
 ## Deployment Steps
 
 > [!IMPORTANT]
-> All commands in this tutorial run from the [`gatewaylabproject/`](../../gatewaylabproject/) directory. Navigate there before proceeding.
+> All commands in this tutorial run from the [`gatewaylabproject/`](../../../gatewaylabproject/) directory. Navigate there before proceeding.
 
 ### Step 1 (optional): Deploy Amazon Cognito
 
 > [!NOTE]
-> Amazon Cognito is **not required** for AgentCore gateway. This tutorial uses it to keep the focus on gateway patterns. For your enterprise workloads, you can configure any OAuth 2.0 compliant identity provider (e.g., Entra ID, Auth0, Okta). See the [Optional Setup guide](../../00-optional-setup/) for full details.
+> Amazon Cognito is **not required** for AgentCore gateway. This tutorial uses it to keep the focus on gateway patterns. For your enterprise workloads, you can configure any OAuth 2.0 compliant identity provider (e.g., Entra ID, Auth0, Okta). See the [Optional Setup guide](../../../00-optional-setup/) for full details.
 
-If you haven't deployed the Cognito stack yet, follow the instructions in [00-optional-setup](../../00-optional-setup/).
+If you haven't deployed the Cognito stack yet, follow the instructions in [00-optional-setup](../../../00-optional-setup/).
 
 Once deployed, export the stack name:
 
@@ -95,7 +104,7 @@ export COGNITO_STACK_NAME="agentcore-gateway-lab"
 
 Deploy the calculator and restaurant Lambda functions:
 
-From the [`gatewaylabproject/`](../../gatewaylabproject/) directory:
+From the [`gatewaylabproject/`](../../../gatewaylabproject/) directory:
 
 ```bash
 export LAMBDA_STACK_NAME="agentcore-semantic-search-lambdas"
@@ -174,7 +183,7 @@ Once deployed, you can explore the MCP server with the MCP Inspector tool. From 
 ## Demo
 
 > [!TIP]
-> Instead of running these scripts, you can use the [AgentCore gateway MCP Inspector](../../05-community/gateway-mcp-inspector/) to explore semantic search interactively.
+> Instead of running these scripts, you can use the [AgentCore gateway MCP Inspector](../../../05-community/gateway-mcp-inspector/) to explore semantic search interactively.
 
 ![demo](./images/demo.gif)
 
@@ -205,7 +214,7 @@ The script performs three steps:
 2. Creates a Strands Agent with only the relevant tools (not all 300+)
 3. Runs the agent with the query "add 100 plus 50"
 
-Source: [`scripts/semantic-search/strands_demo.py`](../../gatewaylabproject/scripts/semantic-search/strands_demo.py)
+Source: [`scripts/semantic-search/strands_demo.py`](../../../gatewaylabproject/scripts/semantic-search/strands_demo.py)
 
 <details>
 <summary>Code snippet (click to expand)</summary>
@@ -265,7 +274,7 @@ By using search to narrow 300+ tools to just the relevant subset, you can see up
 > [!IMPORTANT]
 > Clean up this tutorial before starting another. Leftover resources can cause conflicts with other tutorials.
 
-From the [`gatewaylabproject/`](../../gatewaylabproject/) directory, remove all resources created by deploy:
+From the [`gatewaylabproject/`](../../../gatewaylabproject/) directory, remove all resources created by deploy:
 
 ```bash
 uv run python scripts/semantic-search/cleanup.py

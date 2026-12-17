@@ -70,16 +70,21 @@ use `maxIterations` or `timeoutSeconds`.
 Invoke a deployed harness with execution limits via the CLI:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
-agentcore create --name mylimitedagent --model-provider bedrock
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+agentcore create --name mylimitedagent
+cd mylimitedagent
+agentcore add harness --name mylimitedagent \
+  --max-iterations 5 --timeout-seconds 120 --max-tokens 4000
 agentcore deploy
 ```
 
-The CLI does not expose per-invocation `maxIterations`/`timeoutSeconds`/`maxTokens` flags directly — use the boto3 SDK (this tutorial) to experiment with those limits. The CLI is best for create/deploy/invoke workflows.
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
+The CLI sets these limits as harness defaults (`maxIterations`, `timeoutSeconds`, and `maxTokens` in `app/mylimitedagent/harness.yaml`). `agentcore invoke` has no per-invocation limit flags, so use the boto3 SDK (this tutorial) to override the limits on a single invocation.
 
 ## Clean Up
 

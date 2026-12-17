@@ -1,0 +1,15 @@
+# Runtime dependencies for the AgentCore CLI v1 project (copied to app/xaatodoagent/).
+# aws-opentelemetry-distro provides the `opentelemetry-instrument` entrypoint wrapper
+# that AgentCore Runtime uses for CodeZip Python agents.
+[project]
+name = "xaatodoagent"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "aws-opentelemetry-distro ~= 0.21.0",
+    "bedrock-agentcore >= 1.4.0",
+    "boto3 >= 1.40.0",
+    "httpx >= 0.27.0",
+    "PyJWT[crypto] >= 2.9.0",
+    "strands-agents >= 1.30.0",
+]

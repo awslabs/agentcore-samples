@@ -119,33 +119,25 @@ TRACE-level evaluators (`Correctness`, `Helpfulness`, `HRResponseQuality`) retur
 
 ## Evaluate from the CLI
 
-Once sessions exist in CloudWatch, you can re-evaluate them from the terminal with the [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore). No Python is needed. Because this sample deploys with a plain `deploy.py` (not an `agentcore` project), use the standalone flags:
+Once sessions exist in CloudWatch, you can re-evaluate them from the terminal with the [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore). No Python is needed. Because this sample deploys with a plain `deploy.py` (not an `agentcore` project), pass the Runtime ID (the last part of its ARN). These commands target **AgentCore CLI v1, version 1.3.0 or a later 1.x release**:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 
-AGENT_ARN=$(jq -r .agent_arn agent_config.json)
-agentcore run eval \
-  --runtime-arn "$AGENT_ARN" \
-  --evaluator-arn Builtin.Helpfulness Builtin.Correctness \
+RUNTIME_ID=$(jq -r '.agent_arn | split("/") | last' agent_config.json)
+agentcore eval ondemand evaluate \
+  --agent "$RUNTIME_ID" \
+  --evaluators Builtin.Helpfulness Builtin.Correctness \
   --region us-west-2 \
-  --session-id <session-id-from-evaluate-py-output> \
-  --days 1
+  --session-ids <session-id-from-evaluate-py-output> \
+  --lookback-days 1
 ```
 
-```
-Agent: hr_openai_xxxxxxxx-XXXXXXXXXX | Sessions: 1 | Lookback: 1d
-
-  Builtin.Helpfulness: 0.94
-
-Results saved to: eval_2026-07-10_13-03-07.json
-```
-
-Ground truth can be supplied inline with `--assertion`, `--expected-trajectory`, and `--expected-response`. Omit `--session-id` to evaluate every session in the lookback window.
+The command prints the scores as JSON. Ground truth (assertions, expected trajectory, expected responses) goes in `--ground-truth` as JSON, inline or `file://<path>`; see `agentcore eval ondemand evaluate --help`. Omit `--session-ids` to evaluate every session in the lookback window.
 
 ## Troubleshooting ARM64 wheels
 

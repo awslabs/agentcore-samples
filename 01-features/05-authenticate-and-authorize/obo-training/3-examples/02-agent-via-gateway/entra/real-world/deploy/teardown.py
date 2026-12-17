@@ -19,8 +19,8 @@ clears deploy-populated values from `.env` so the next fresh run starts clean.
 What it does NOT touch:
   - Entra app registrations (FrontendApp, AgentApp, GatewayApp). They have no
     AWS-side cost and are reusable. See `deploy/00_delete_entra_apps.py`.
-  - The agent's CDK stack. That gets removed with `agentcore remove agent` +
-    `agentcore deploy -y -v`.
+  - The agent's CDK stack. That gets removed with `agentcore remove runtime` +
+    `agentcore deploy --yes`.
   - Local files (`.env`, `agentcore/`, `app/`) — unless --clean-env is passed.
 
 Run from the project root:
@@ -241,7 +241,7 @@ def verify_all_gone(
             print(f"  ✗ workload identity     : {workload_name} — STILL PRESENT")
         else:
             print(f"  ✓ workload identity     : {workload_name} — gone")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 -- best-effort verification: report the error and keep checking the rest
         print(f"  ? workload identity     : check errored ({type(e).__name__}: {e})")
 
     # 2) Credential providers.
@@ -255,7 +255,7 @@ def verify_all_gone(
                 print(f"  ✗ {label}: {name} — STILL PRESENT")
             else:
                 print(f"  ✓ {label}: {name} — gone")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 -- best-effort verification: report the error and keep checking the rest
             print(f"  ? {label}: check errored ({type(e).__name__}: {e})")
 
     # 3) Gateway (must also be sure no targets orphaned it).
@@ -270,7 +270,7 @@ def verify_all_gone(
             print(f"  ✗ gateway               : {detail} — STILL PRESENT")
         else:
             print(f"  ✓ gateway               : {gateway_name} — gone")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 -- best-effort verification: report the error and keep checking the rest
         print(f"  ? gateway               : check errored ({type(e).__name__}: {e})")
 
     # 4) IAM role for the Gateway.
@@ -280,7 +280,7 @@ def verify_all_gone(
             print(f"  ✗ IAM role              : {role_name} — STILL PRESENT")
         else:
             print(f"  ✓ IAM role              : {role_name} — gone")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 -- best-effort verification: report the error and keep checking the rest
         print(f"  ? IAM role              : check errored ({type(e).__name__}: {e})")
 
     return survivors
@@ -400,8 +400,8 @@ def main() -> None:
     print()
     print("Still to clean up manually if you're done for good:")
     print("  - The agent runtime: from inside $AGENT_RUNTIME_NAME/")
-    print('      agentcore remove agent --name "$AGENT_RUNTIME_NAME" -y')
-    print("      agentcore deploy -y -v")
+    print('      agentcore remove runtime --name "$AGENT_RUNTIME_NAME"')
+    print("      agentcore deploy --yes   # deletes the now-empty CloudFormation stack")
     print("  - The scaffolded CLI project folder ($AGENT_RUNTIME_NAME/) — rm -rf if you like.")
     print("  - The Entra app registrations — either leave them (cost nothing) or:")
     print("      python deploy/00_delete_entra_apps.py --yes")

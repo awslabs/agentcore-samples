@@ -20,7 +20,7 @@ Scoped deliberately:
 Those ARNs come from the AWS service reference: these actions DO support
 resource-level permissions, so there is no reason to use a wildcard.
 
-    python deploy/06_grant_iam.py                 # discover the role from agentcore status
+    python deploy/06_grant_iam.py                 # discover the role from the CDK stack outputs
     python deploy/06_grant_iam.py --role-name X   # or name it explicitly
 """
 
@@ -114,7 +114,8 @@ def main() -> None:
         print(
             "ERROR: could not determine the Runtime execution role.\n"
             "Deploy the agent first, then either re-run here or pass --role-name.\n"
-            "  cd <project> && agentcore status     # look for the execution role",
+            "  cd <project> && agentcore status --json   # runtime ARN; then\n"
+            "  agentcore runtime get --id <runtime-id> --json   # roleArn",
             file=sys.stderr,
         )
         sys.exit(1)

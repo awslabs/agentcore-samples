@@ -215,7 +215,8 @@ async def ask(request: Request, prompt: str = Form(default=DEFAULT_PROMPT)):
                 "prompt": prompt,
                 "error": (
                     "AGENT_RUNTIME_INVOKE_URL is not set in .env.\n\n"
-                    "Deploy the agent, then copy the invoke URL from `agentcore status`. "
+                    "Deploy the agent, then build the invoke URL from the runtime ARN in "
+                    "`agentcore status --json` (see README). "
                     "It must end with ?qualifier=DEFAULT, or the call returns "
                     "404 UnknownOperationException."
                 ),

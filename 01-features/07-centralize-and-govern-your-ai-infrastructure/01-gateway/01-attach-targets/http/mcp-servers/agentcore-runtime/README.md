@@ -2,7 +2,7 @@
 
 Front an MCP server hosted on Amazon Bedrock AgentCore Runtime through the gateway as an `http.passthrough` target with `protocolType=MCP`. The passthrough `endpoint` is the runtime's invocation URL. The gateway uses **no inbound authorization** and **JWT passthrough** for outbound: it forwards the caller's `Authorization` header (a Microsoft Entra ID bearer) to the runtime, whose own `CUSTOM_JWT` inbound auth validates it.
 
-This tutorial uses the elicitation MCP server (`app/labelicitation/`) deployed on AgentCore Runtime as `elicitation_mcp_jwt`.
+This tutorial uses the elicitation MCP server (`app/labelicitation/`) deployed on AgentCore Runtime as `labelicitation`.
 
 > [!NOTE]
 > This tutorial attaches the runtime via an `http.passthrough` target pointed at the runtime invocation URL. The more conventional way to attach a runtime-hosted server is an `http.agentcoreRuntime` target (the gateway resolves the runtime by ARN). This lab intentionally demonstrates the passthrough approach on a shared no-auth gateway.
@@ -30,7 +30,7 @@ Path-based routing forwards `{GATEWAY_URL}/{targetName}/{path}` to the runtime i
 | Outbound auth | JWT passthrough (forwards the caller's `Authorization` header) |
 | Runtime inbound auth | Microsoft Entra ID (`CUSTOM_JWT`, validates `api://<runtime-client-id>`) |
 | Gateway | Shared no-auth `context7-gateway` (no protocol type) |
-| MCP server | Elicitation MCP server (`elicitation_mcp_jwt`) on AgentCore Runtime |
+| MCP server | Elicitation MCP server (`labelicitation`) on AgentCore Runtime |
 
 > [!IMPORTANT]
 > No-auth gateways accept unauthenticated requests from anyone who can reach the gateway URL. The runtime behind this target still enforces its own `CUSTOM_JWT` inbound auth, so a forwarded token is required to reach it. For the gateway itself to validate the token before forwarding, use `CUSTOM_JWT` inbound with `JWT_PASSTHROUGH` outbound instead.
@@ -39,16 +39,25 @@ Path-based routing forwards `{GATEWAY_URL}/{targetName}/{path}` to the runtime i
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) installed
-- Node.js >= 22.7.5
-- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore): `npm install -g @aws/agentcore@0.30.0`
+- Node.js 20.12+
+- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally:
+
+  ```bash
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+  ```
+
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured with credentials (`aws configure`)
-- [IAM permissions](https://github.com/aws/agentcore-cli/blob/main/docs/PERMISSIONS.md)
+- AWS credentials allowed to deploy the project's CloudFormation stack (AgentCore, IAM, and CloudFormation permissions)
 - A Microsoft Entra ID (Azure AD) tenant with permission to register applications and grant admin consent (the runtime validates an Entra ID bearer)
 
 ## Deployment Steps
 
 > [!IMPORTANT]
-> All commands in this tutorial run from the [`gatewaylabproject/`](../../../../../gatewaylabproject/) directory. Navigate there before proceeding.
+> All commands in this tutorial run from the [`gatewaylabproject/`](../../../../gatewaylabproject/) directory. Navigate there before proceeding.
 
 ### Step 1: Register a Microsoft Entra ID application
 
@@ -75,20 +84,32 @@ export ENTRA_DISCOVERY_URL="https://login.microsoftonline.com/$MICROSOFT_TENANT_
 
 ### Step 1b: Deploy the elicitation MCP server on AgentCore Runtime
 
-The MCP server code is at [`gatewaylabproject/app/labelicitation/`](../../../../../gatewaylabproject/app/labelicitation/). Register and deploy it with Entra ID `CUSTOM_JWT` inbound auth, validating the runtime app audience.
+The MCP server code is at [`gatewaylabproject/app/labelicitation/`](../../../../gatewaylabproject/app/labelicitation/). Register and deploy it with Entra ID `CUSTOM_JWT` inbound auth, validating the runtime app audience.
+
+CLI v1 names a runtime after its code folder under `app/`, so this runtime is `labelicitation`. The [Elicitation lab](../../../mcp/mcp-servers/05-elicitation/) registers the same folder under the same name with Cognito auth, so clean that lab up before you start this one. `agentcore add runtime` keeps the existing code and only adds `README.md`/`AGENTS.md` notes where they are missing. The entrypoint stays `main.py`.
 
 ```bash
-agentcore add agent \
-  --name elicitation_mcp_jwt \
-  --type byo \
-  --build CodeZip \
-  --language Python \
+export RUNTIME_AUTHORIZER=$(printf '{"customJwtAuthorizer":{"discoveryUrl":"%s","allowedAudience":["api://%s"]}}' \
+  "$ENTRA_DISCOVERY_URL" "$MICROSOFT_RUNTIME_CLIENT_ID")
+
+agentcore add runtime \
+  --name labelicitation \
+  --language python \
   --protocol MCP \
-  --code-location app/labelicitation \
-  --entrypoint main.py \
   --authorizer-type CUSTOM_JWT \
-  --discovery-url $ENTRA_DISCOVERY_URL \
-  --allowed-audience "api://$MICROSOFT_RUNTIME_CLIENT_ID"
+  --authorizer-configuration "$RUNTIME_AUTHORIZER"
+
+# app/labelicitation/pyproject.toml does not include aws-opentelemetry-distro, so turn off the
+# opentelemetry-instrument wrapper the CDK adds to the entrypoint by default.
+# CLI 1.3.0 has no flag for this, so set instrumentation.enableOtel in agentcore.json.
+python3 -c '
+import json, sys
+path = "agentcore/agentcore.json"
+spec = json.load(open(path))
+next(r for r in spec["runtimes"] if r["name"] == sys.argv[1])["instrumentation"] = {"enableOtel": False}
+with open(path, "w") as f:
+    json.dump(spec, f, indent=2)
+' labelicitation
 
 agentcore deploy
 ```
@@ -97,9 +118,11 @@ Capture the runtime invocation URL:
 
 ```bash
 export RUNTIME_URL=$(agentcore status --json | python3 -c "
-import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())
-print(next(r['invocationUrl'] for r in data['resources'] if r['name'] == 'elicitation_mcp_jwt'))
+import sys, json, urllib.parse
+data = json.load(sys.stdin)
+arn = next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'labelicitation')
+# Commercial AWS Regions only (amazonaws.com); China Regions use amazonaws.com.cn.
+print('https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/' + urllib.parse.quote(arn, safe='') + '/invocations')
 ")
 
 echo "Runtime URL: $RUNTIME_URL"
@@ -170,7 +193,7 @@ The `elicitation-runtime` target should reach `READY`.
 
 ## Demo
 
-Call the runtime MCP server through the gateway. The runtime enforces `CUSTOM_JWT` inbound, so acquire an Entra ID **user** token for the runtime app audience and send it as the `Authorization` header; the gateway forwards it. Sign in with the OBO lab's callback server, passing `--scope` so the token is issued for the runtime audience. From the [`gatewaylabproject/`](../../../../../gatewaylabproject/) directory:
+Call the runtime MCP server through the gateway. The runtime enforces `CUSTOM_JWT` inbound, so acquire an Entra ID **user** token for the runtime app audience and send it as the `Authorization` header; the gateway forwards it. Sign in with the OBO lab's callback server, passing `--scope` so the token is issued for the runtime audience. From the [`gatewaylabproject/`](../../../../gatewaylabproject/) directory:
 
 ```bash
 uv run scripts/obo-token-exchange/token_callback_server.py \
@@ -209,7 +232,7 @@ You can also connect an MCP client such as the [MCP Inspector](https://github.co
 
 ## Cleanup
 
-From the [`gatewaylabproject/`](../../../../../gatewaylabproject/) directory:
+From the [`gatewaylabproject/`](../../../../gatewaylabproject/) directory:
 
 ```bash
 uv run python scripts/runtime-mcp-passthrough/cleanup.py
@@ -221,9 +244,12 @@ uv run python scripts/runtime-mcp-passthrough/cleanup.py
 Remove the runtime:
 
 ```bash
-agentcore remove agent --name elicitation_mcp_jwt -y
-agentcore deploy
+agentcore remove runtime --name labelicitation
+agentcore deploy --yes
 ```
+
+> [!NOTE]
+> All tutorials share one CDK stack for `gatewaylabproject`. When cleanup removes the last resource from `agentcore/agentcore.json`, `agentcore deploy --yes` deletes that whole stack; `--yes` confirms the deletion.
 
 ## Documentation
 

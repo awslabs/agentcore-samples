@@ -47,7 +47,7 @@ import sys
 import time
 import uuid
 from collections import defaultdict
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import boto3
@@ -233,20 +233,23 @@ def invoke_agent(prompt: str, session_id: str) -> str:
             chunk = line[len("data: ") :]
             try:
                 chunk = json.loads(chunk)
-            except Exception:
+            except json.JSONDecodeError:
                 pass
             parts.append(str(chunk))
     return "".join(parts) if parts else raw
+
+
+_sessions_started_at = datetime.now(UTC)
 
 
 def run_session(turns: list, session_prefix: str) -> str:
     """Invoke a multi-turn session and return its session ID."""
     session_id = f"{session_prefix}-{uuid.uuid4()}"
     print(f"  Session: {session_id}")
+    # Print the request only; HR replies can contain employee data.
     for turn_input in turns:
         print(f"    > {turn_input[:70]}")
-        response = invoke_agent(turn_input, session_id)
-        print(f"    < {response[:100]}")
+        invoke_agent(turn_input, session_id)
     return session_id
 
 
@@ -285,8 +288,45 @@ session_onboarding = run_session(
     "new-employee-onboarding",
 )
 
-print("\n  Waiting 60s for CloudWatch log ingestion ...")
-time.sleep(60)
+from bedrock_agentcore.evaluation import CloudWatchAgentSpanCollector
+
+
+def wait_for_spans(session_ids: list, timeout_seconds: int = 600) -> None:
+    """Poll CloudWatch until each session's root invoke_agent span has been ingested.
+
+    Spans and log events are ingested separately and can take several minutes, so a
+    fixed sleep is not enough. The root span is written when the invocation ends, so
+    its presence means the rest of the session's spans are available too.
+    """
+    collector = CloudWatchAgentSpanCollector(
+        log_group_name=CW_LOG_GROUP,
+        region=REGION,
+        max_wait_seconds=timeout_seconds,
+        poll_interval_seconds=15,
+    )
+    deadline = time.monotonic() + timeout_seconds
+    pending = list(session_ids)
+    while pending:
+        pending = [
+            sid
+            for sid in pending
+            if not any(
+                str(span.get("name", "")).startswith("invoke_agent")
+                for span in collector.collect(
+                    session_id=sid, start_time=_sessions_started_at, end_time=datetime.now(UTC)
+                )
+            )
+        ]
+        if not pending:
+            break
+        if time.monotonic() > deadline:
+            sys.exit(f"Spans for {pending} did not arrive within {timeout_seconds}s. Re-run with more time.")
+        print(f"  Waiting for spans: {len(pending)} session(s) pending ...")
+        time.sleep(15)
+
+
+print("\n  Waiting for CloudWatch to ingest the session spans ...")
+wait_for_spans([session_pto_balance, session_submit_pto, session_pay_stub, session_pto_planning, session_onboarding])
 print("  Sessions ready.")
 
 # ============================================================
@@ -303,7 +343,7 @@ print("  Sessions ready.")
 
 print("\n[3/6] EvaluationClient — evaluating existing sessions ...")
 
-from bedrock_agentcore.evaluation import EvaluationClient, ReferenceInputs  # noqa: E402
+from bedrock_agentcore.evaluation import EvaluationClient, ReferenceInputs
 
 eval_client = EvaluationClient(region_name=REGION)
 all_ec_results = {}
@@ -448,7 +488,7 @@ print(f"\n  EvaluationClient results saved to: {_ec_path}")
 
 print("\n[4/6] OnDemandEvaluationDatasetRunner — automated dataset evaluation ...")
 
-from bedrock_agentcore.evaluation import (  # noqa: E402
+from bedrock_agentcore.evaluation import (
     AgentInvokerInput,
     AgentInvokerOutput,
     CloudWatchAgentSpanCollector,
@@ -484,7 +524,7 @@ def agent_invoker(invoker_input: AgentInvokerInput) -> AgentInvokerOutput:
             chunk = line[len("data: ") :]
             try:
                 chunk = json.loads(chunk)
-            except Exception:
+            except json.JSONDecodeError:
                 pass
             parts.append(str(chunk))
     return AgentInvokerOutput(agent_output="".join(parts) if parts else raw)
@@ -678,7 +718,7 @@ for sr in eval_result.scenario_results:
             if error_code:
                 print(f"    {er.evaluator_id[-40:]:<40}  ERR:{error_code}")
             else:
-                print(f"    {er.evaluator_id[-40:]:<40}  {str(value):>5}  {str(lbl)}")
+                print(f"    {er.evaluator_id[-40:]:<40}  {value!s:>5}  {lbl!s}")
 
 # Aggregate summary
 scores_by_evaluator: dict = defaultdict(list)
@@ -723,7 +763,7 @@ print(f"\n  DatasetRunner results saved to: {_dr_path}")
 
 print("\n[4b] DatasetClient — managed dataset with version-pinned evaluation ...")
 
-from bedrock_agentcore.evaluation import DatasetClient  # noqa: E402
+from bedrock_agentcore.evaluation import DatasetClient
 
 _dc = DatasetClient(region_name=REGION)
 _ds_name = f"hr_gt_eval_{uuid.uuid4().hex[:8]}"
@@ -743,9 +783,9 @@ for sc in dataset.scenarios:
         ],
     }
     if sc.expected_trajectory:
-        _example["expected_trajectory"] = {"toolNames": sc.expected_trajectory}
+        _example["expected_trajectory"] = sc.expected_trajectory
     if sc.assertions:
-        _example["assertions"] = [{"text": a} for a in sc.assertions]
+        _example["assertions"] = list(sc.assertions)
     _inline_examples.append(_example)
 
 print(f"  Creating managed dataset '{_ds_name}' ({len(_inline_examples)} scenarios) ...")
@@ -799,8 +839,8 @@ for _ex in _v1_examples:
         )
         for _t in _ex.get("turns", [])
     ]
-    _traj = (_ex.get("expected_trajectory") or {}).get("toolNames", [])
-    _assertions = [_a["text"] for _a in _ex.get("assertions", []) if isinstance(_a, dict)]
+    _traj = _ex.get("expected_trajectory") or []
+    _assertions = [_a for _a in _ex.get("assertions", []) if isinstance(_a, str)]
     _managed_scenarios.append(
         PredefinedScenario(
             scenario_id=_ex["scenario_id"],
@@ -877,16 +917,16 @@ print(f"  Managed dataset {_managed_ds_id} cleaned up.")
 
 print("\n[5/6] BatchEvaluationRunner — service-side batch evaluation ...")
 
-from bedrock_agentcore.evaluation.runner.batch.batch_evaluation_models import (  # noqa: E402
+from bedrock_agentcore.evaluation.runner.batch.batch_evaluation_models import (
     BatchEvaluationRunConfig,
     BatchEvaluatorConfig,
     CloudWatchDataSourceConfig,
 )
-from bedrock_agentcore.evaluation.runner.batch.batch_evaluation_runner import (  # noqa: E402
+from bedrock_agentcore.evaluation.runner.batch.batch_evaluation_runner import (
     BatchEvaluationRunner,
 )
 
-SERVICE_NAME = f"{AGENT_ID}.DEFAULT"
+SERVICE_NAME = _cfg["otel_service_name"]  # "<agentRuntimeName>.DEFAULT", written by deploy.py
 SPANS_LOG_GROUP = "aws/spans"
 
 batch_data_source = CloudWatchDataSourceConfig(

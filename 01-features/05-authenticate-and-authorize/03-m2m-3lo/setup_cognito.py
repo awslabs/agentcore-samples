@@ -9,8 +9,9 @@ Outputs:
     cognito_config.json
 """
 
-import re
 import json
+import re
+
 import boto3
 from boto3.session import Session
 
@@ -114,7 +115,7 @@ def setup_cognito():
         json.dump(config, f, indent=2)
 
     print("\nCognito setup complete!")
-    print("\nSave these values for Step 6 (agentcore add agent):")
+    print("\nThese values go into the runtime authorizer in Step 5 (agentcore add runtime):")
     print(f"  --discovery-url    {discovery_url}")
     print(f"  --allowed-clients  {user_client_id}")
     print("\nM2M (client credentials):")

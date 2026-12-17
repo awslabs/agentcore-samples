@@ -49,13 +49,13 @@ echo "  AWS CDK installed"
 
 if ! command -v agentcore &> /dev/null; then
     echo "Error: agentcore CLI is not installed"
-    echo "   Install: npm install -g @aws/agentcore@0.30.0"
+    echo "   Install: npm install -g @aws/agentcore@^1.3.0"
     exit 1
 fi
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || { echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"; exit 1; }
 echo "  agentcore CLI installed ($(agentcore --version))"
 
 if ! command -v aws &> /dev/null; then
@@ -312,9 +312,9 @@ echo ""
 echo "Set GATEWAY_URL to the gateway's MCP endpoint, then deploy:"
 echo ""
 echo "  cd agent/private-idp-ping-agent"
-echo "  agentcore deploy -y"
+echo "  agentcore deploy"
 echo ""
 echo "Then test with:"
-echo "  agentcore invoke --prompt \"test\""
+echo "  agentcore invoke --runtime PrivateIdpPingAgent --payload '{\"prompt\": \"test\"}'"
 echo ""
 echo "See README.md for full instructions."

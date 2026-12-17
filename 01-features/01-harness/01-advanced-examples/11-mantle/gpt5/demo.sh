@@ -26,9 +26,12 @@ set -euo pipefail
 
 # ── Configuration ──────────────────────────────────────────────────────────────
 REGION="${AWS_REGION:-us-east-1}"
+# The AgentCore CLI reads AWS_REGION before AWS_DEFAULT_REGION; export both so every
+# CLI and aws call uses the region printed in the banner.
+export AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION"
 RUN_ID="${RUN_ID:-$(uuidgen | tr -d '-' | tr '[:upper:]' '[:lower:]' | cut -c1-6)}"
 PROJECT_NAME="${PROJECT_NAME:-gpt54${RUN_ID}}"       # <=23 chars, alphanumeric, starts with a letter
-HARNESS_NAME="${HARNESS_NAME:-gpt54_${RUN_ID}}"      # <=48 chars, starts with a letter
+HARNESS_NAME="${HARNESS_NAME:-gpt54_${RUN_ID}}"      # starts with a letter; <project>_default_<harness> must be <=40 chars
 # Mantle: a Bedrock-hosted OpenAI model + the OpenAI-compatible Responses API.
 # GPT-5.4 supports the Responses API only (not Converse / Chat Completions), so
 # apiFormat MUST be "responses" here.
@@ -73,11 +76,11 @@ preflight() {
   step "Step 0: Pre-flight checks"
 
   command -v agentcore >/dev/null 2>&1 || {
-    echo "${YELLOW}agentcore CLI not found. Install: npm install -g @aws/agentcore@0.30.0${RESET}"; exit 1; }
-  node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-    || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-  agentcore --version | grep -q '^0\.' \
-    || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+    echo "${YELLOW}agentcore CLI not found. Install: npm install -g @aws/agentcore@^1.3.0${RESET}"; exit 1; }
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || { echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"; exit 1; }
   command -v aws >/dev/null 2>&1 || { echo "${YELLOW}aws CLI not found.${RESET}"; exit 1; }
 
   say "AgentCore CLI version:"; run agentcore --version
@@ -115,7 +118,7 @@ scaffold() {
   step "Step 1: Scaffold project and add a GPT-5.4 Mantle harness"
   rm -rf "$WORKDIR"; mkdir -p "$WORKDIR"; cd "$WORKDIR"
 
-  run agentcore create --project-name "$PROJECT_NAME" --no-agent
+  run agentcore create --name "$PROJECT_NAME" --skip-git
 
   say "Generating agentcore/aws-targets.json (account detected at runtime, not committed):"
   cat > "$PROJECT_NAME/agentcore/aws-targets.json" <<EOF
@@ -127,19 +130,25 @@ EOF
   mask < "$PROJECT_NAME/agentcore/aws-targets.json"
 
   cd "$PROJECT_NAME"
-  # --api-format responses routes a bedrock-provider model through the
+  # The CLI's generated .gitignore re-includes agentcore/.cli/deployed-state.json
+  # (account ID, ARNs) and does not ignore agentcore/aws-targets.json (account ID).
+  # Drop the negation and ignore the targets file so neither is ever committed.
+  [[ -f .gitignore ]] || { echo "ERROR: agentcore create did not write .gitignore in $(pwd)"; exit 1; }
+  sed -i.bak '/^!agentcore\/\.cli\/deployed-state\.json$/d' .gitignore && rm -f .gitignore.bak
+  ! grep -qxF '!agentcore/.cli/deployed-state.json' .gitignore \
+    || { echo "ERROR: could not remove the deployed-state.json re-include from .gitignore"; exit 1; }
+  printf '\n# Account-specific deployment targets\nagentcore/aws-targets.json\n' >> .gitignore
+  # apiFormat responses in --model routes a bedrock-provider model through the
   # bedrock-mantle (OpenAI-compatible) endpoint. GPT-5.4 supports the Responses
   # API only, so responses is the correct (and required) format here.
   run agentcore add harness \
     --name "$HARNESS_NAME" \
-    --model-provider bedrock \
-    --model-id "$MODEL_ID" \
-    --api-format "$API_FORMAT" \
+    --model "{\"provider\":\"bedrock\",\"modelId\":\"${MODEL_ID}\",\"apiFormat\":\"${API_FORMAT}\"}" \
     --system-prompt "$(cat "${DEMO_DIR}/system-prompt.md")"
 
-  say "harness.json now carries the Mantle apiFormat:"
-  echo "${GREEN}\$ cat app/${HARNESS_NAME}/harness.json${RESET}"
-  mask < "app/${HARNESS_NAME}/harness.json"
+  say "harness.yaml now carries the Mantle apiFormat:"
+  echo "${GREEN}\$ cat app/${HARNESS_NAME}/harness.yaml${RESET}"
+  mask < "app/${HARNESS_NAME}/harness.yaml"
 }
 
 deploy() {
@@ -161,7 +170,7 @@ invoke() {
   )
   for p in "${prompts[@]}"; do
     echo; say "── turn ──"
-    AWS_REGION="$REGION" run agentcore invoke --harness "$HARNESS_NAME" --session-id "$SESSION_ID" "$p"
+    AWS_REGION="$REGION" run agentcore invoke --harness "$HARNESS_NAME" --session-id "$SESSION_ID" --prompt "$p"
   done
 }
 
@@ -226,8 +235,8 @@ inspect() {
   echo
   echo "${BOLD}Starting the Agent Inspector... (Ctrl-C to stop, then run ./cleanup.sh)${RESET}"
   echo
-  echo "${GREEN}\$ agentcore dev --skip-deploy${RESET}" | mask
-  AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION" agentcore dev --skip-deploy 2>&1 | mask
+  echo "${GREEN}\$ agentcore dev --skip-deploy --mode browser${RESET}" | mask
+  AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION" agentcore dev --skip-deploy --mode browser 2>&1 | mask
 }
 
 self_test() {
@@ -246,6 +255,19 @@ self_test() {
   esac
   echo "PASS: masking + files + API_FORMAT (${API_FORMAT}) valid."
 }
+
+# On a failed step (set -e exits the script), say where the workspace is so the
+# reader can inspect it or tear it down. Ctrl-C in the Agent Inspector is not a failure.
+REACHED_INSPECT=""
+on_exit() {
+  local rc=$?
+  if (( rc != 0 )) && [[ -z "$REACHED_INSPECT" && -d "$WORKDIR" ]]; then
+    echo
+    echo "${YELLOW}demo.sh stopped on a failed step (exit ${rc}). Workspace: ${WORKDIR}${RESET}" | mask
+    echo "${YELLOW}Inspect it there, or tear down whatever was created with: ./cleanup.sh${RESET}"
+  fi
+}
+trap on_exit EXIT
 
 # ── main ───────────────────────────────────────────────────────────────────────
 DEMO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -283,4 +305,5 @@ scaffold
 deploy
 invoke
 verify
+REACHED_INSPECT=1
 inspect

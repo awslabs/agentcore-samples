@@ -1,0 +1,2 @@
+# The IDs that paypal_resources.py create saves for delete. It holds no secret.
+paypal_state.json

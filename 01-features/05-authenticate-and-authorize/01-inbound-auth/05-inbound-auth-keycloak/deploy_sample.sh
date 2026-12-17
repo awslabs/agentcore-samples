@@ -14,10 +14,10 @@ for cmd in uv cdk aws agentcore npm; do
         exit 1
     fi
 done
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || { echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || { echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"; exit 1; }
 echo "  Prerequisites met"
 echo ""
 
@@ -54,16 +54,13 @@ cd agent/private-idp-keycloak-agent
 cat > agentcore/aws-targets.json <<TARGETS
 [{"name": "default", "account": "$ACCOUNT_ID", "region": "$AWS_REGION"}]
 TARGETS
-# The CLI requires this file when credentials are declared. The credential provider is created by
-# setup_agentcore.py (the CLI cannot set privateEndpoint/certificateConfigurations), so it stays empty.
-touch agentcore/.env.local
 (cd agentcore/cdk && npm install --silent)
-agentcore deploy -y
+agentcore deploy
 echo ""
 
 # Step 4: Test
 echo "Step 4/4: Invoking the agent..."
-agentcore invoke --prompt "test"
+agentcore invoke --runtime KeycloakAgent --payload '{"prompt": "test"}'
 cd ../..
 
 echo ""

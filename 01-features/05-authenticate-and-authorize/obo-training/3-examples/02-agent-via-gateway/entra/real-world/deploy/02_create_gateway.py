@@ -437,8 +437,8 @@ def main() -> None:
 
     print()
     print(
-        "Next step: python deploy/03_patch_agentcore_json.py "
-        "(after `agentcore create --defaults` has scaffolded the project)"
+        "Next: README steps 6-8 (`agentcore create`, `agentcore add runtime`, "
+        "then python ../deploy/03_patch_agentcore_json.py)"
     )
 
 

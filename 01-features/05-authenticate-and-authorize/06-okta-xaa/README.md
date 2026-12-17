@@ -367,17 +367,23 @@ The agent reads the ID token from the invoke payload (`id_token`)
 or the allow-listed `Authorization` header, then drives the two-leg ID-JAG
 exchange as the AI Agent (`OKTA_CLIENT_ID`).
 
-> **CLI version.** This walkthrough was last verified end to end with
-> **`@aws/agentcore` 0.25.0**; newer versions exist and the repo pins 0.30.0 elsewhere.
-> The generated `agentcore.json` schema has moved between releases — the authorizer
-> currently lands under `authorizerConfiguration.customJwtAuthorizer`, and
-> `deploy/patch_agentcore_json.py` writes that shape. If `agentcore validate` complains
-> after a CLI upgrade, compare the generated file against what the patch script expects
-> before assuming the sample is broken.
+> **CLI version.** These steps use **AgentCore CLI v1, version 1.3.0 or later 1.x**
+> (`agentcore.json` schema version 2). The authorizer lives under
+> `authorizerConfiguration.customJwtAuthorizer`, which `deploy/patch_agentcore_json.py`
+> both prints for `agentcore add runtime` and writes back. `agentcore build` validates
+> the project offline if you want to check it before deploying.
 
-Prerequisites: Node 20+, `uv`, AWS CLI, `npm install -g @aws/agentcore aws-cdk`,
-`cdk bootstrap` once per account/region, and Bedrock model access. `--build CodeZip`
-means Docker is **not** required.
+Prerequisites: Node 20.12+, `uv`, AWS CLI, and Bedrock model access. The runtime is a
+CodeZip build, so Docker is **not** required. `agentcore deploy` creates the CDK bootstrap
+stack in the account and Region if it is missing. Install the CLI globally:
+
+```bash
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+```
 
 **1. Host the resource app** so the runtime can reach it. This sample runs it on
 **AWS Lambda** (`resource-app/lambda_handler.py` wraps the FastAPI app with
@@ -413,20 +419,29 @@ aws secretsmanager create-secret --name agentcore/xaa_private_key \
   --secret-string file://scripts/keys/okta_private_key.pem --region us-east-1
 ```
 
-**3. Scaffold the project and add the agent code:**
+**3. Create the project and add the agent code:**
 
 ```bash
-agentcore create --project-name xaatodoagent --name xaatodoagent \
-  --framework Strands --model-provider Bedrock --memory none \
-  --build CodeZip --language Python --defaults
+agentcore create --name xaatodoagent --skip-git
+mkdir -p xaatodoagent/app/xaatodoagent
 cp agent/agent.py       xaatodoagent/app/xaatodoagent/main.py
-cp agent/xaa_client.py agent/todo_tools.py agent/client_auth.py xaatodoagent/app/xaatodoagent/
-# add boto3, httpx, PyJWT[crypto] to app/xaatodoagent/pyproject.toml, then:
+cp agent/xaa_client.py agent/todo_tools.py agent/client_auth.py agent/pyproject.toml \
+   xaatodoagent/app/xaatodoagent/
 ( cd xaatodoagent/app/xaatodoagent && uv lock )
 ```
 
-**4. Patch `agentcore.json` for Okta inbound auth + env vars** (run from inside
-the project, with your `.env` values in the environment):
+[`agent/pyproject.toml`](agent/pyproject.toml) declares the runtime's dependencies. The
+`xaatodoagent/` folder is ignored by this sample's `.gitignore`, and `--skip-git` keeps the
+CLI from starting a nested Git repository inside your clone.
+
+> [!NOTE]
+> The project's own `.gitignore`, written by `agentcore create`, re-includes
+> `agentcore/.cli/deployed-state.json`, which records your account ID and resource ARNs.
+> If you copy the project into a repository of its own, delete the
+> `!agentcore/.cli/deployed-state.json` line first.
+
+**4. Add the runtime with Okta inbound auth, then patch in its env vars** (run from
+inside the project, with your `.env` values in the environment):
 
 ```bash
 cd xaatodoagent
@@ -434,6 +449,12 @@ set -a && source ../scripts/.env && set +a
 # also export the runtime-only values:
 export RESOURCE_CALL_MODE=lambda RESOURCE_LAMBDA_NAME=obo-todo-resource \
        XAA_KEY_SECRET_ID=agentcore/xaa_private_key AWS_REGION=us-east-1
+agentcore add runtime \
+  --name xaatodoagent \
+  --language python \
+  --authorizer-type CUSTOM_JWT \
+  --authorizer-configuration "$(python3 ../deploy/patch_agentcore_json.py --print-authorizer)" \
+  --request-header-allowlist Authorization
 python3 ../deploy/patch_agentcore_json.py
 printf '[{"name":"default","account":"%s","region":"us-east-1"}]\n' \
   "$(aws sts get-caller-identity --query Account --output text)" > agentcore/aws-targets.json
@@ -442,8 +463,17 @@ printf '[{"name":"default","account":"%s","region":"us-east-1"}]\n' \
 **5. Deploy and grant the runtime's execution role its permissions:**
 
 ```bash
-agentcore validate && agentcore deploy -y
-# from `agentcore status`, note the runtime ARN and its execution role, then:
+agentcore deploy
+export AGENT_RUNTIME_ARN=$(agentcore status --json | python3 -c "
+import sys, json
+data = json.load(sys.stdin)
+print(next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'xaatodoagent'))
+")
+agentcore runtime get --id "${AGENT_RUNTIME_ARN##*/}" --json | python3 -c "
+import sys, json
+print('execution role:', json.load(sys.stdin)['roleArn'].split('/')[-1])
+"
+# then grant that role its permissions:
 aws iam put-role-policy --role-name <exec-role> --policy-name xaa-obo-access \
   --policy-document '{"Version":"2012-10-17","Statement":[
     {"Effect":"Allow","Action":"secretsmanager:GetSecretValue","Resource":"arn:aws:secretsmanager:us-east-1:<acct>:secret:agentcore/xaa_private_key*"},
@@ -455,7 +485,7 @@ authorizer — and in the payload, which is how the agent reads it):
 
 ```bash
 # scripts/invoke_runtime.py signs the user in, then calls the runtime:
-AGENT_RUNTIME_ARN=<runtime-arn> AWS_REGION=us-east-1 \
+AGENT_RUNTIME_ARN="$AGENT_RUNTIME_ARN" AWS_REGION=us-east-1 \
   python3 scripts/invoke_runtime.py "what is on my todo list?"
 # expected: "You have 2 items on your todo list: 1. Try Okta Cross App Access ..."
 ```

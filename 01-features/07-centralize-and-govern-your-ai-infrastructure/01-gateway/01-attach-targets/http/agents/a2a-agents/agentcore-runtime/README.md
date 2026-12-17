@@ -21,10 +21,19 @@ This tutorial uses a self contained A2A monitoring agent (built with the `a2a-sd
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) installed
-- Node.js >= 22.7.5
-- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore): `npm install -g @aws/agentcore@0.30.0`
+- Node.js 20.12+
+- [AgentCore CLI](https://www.npmjs.com/package/@aws/agentcore) 1.3.0 or later 1.x, installed globally:
+
+  ```bash
+  npm install -g @aws/agentcore@^1.3.0
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+    || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+  agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+    || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+  ```
+
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) configured with credentials (`aws configure`)
-- [IAM permissions](https://github.com/aws/agentcore-cli/blob/main/docs/PERMISSIONS.md)
+- AWS credentials allowed to deploy the project's CloudFormation stack (AgentCore, IAM, and CloudFormation permissions)
 - Bedrock model access for `global.anthropic.claude-haiku-4-5-20251001-v1:0`
 - A Microsoft Entra ID (Azure AD) tenant with permission to register applications and grant admin consent
 
@@ -84,22 +93,20 @@ export ENTRA_DISCOVERY_URL="https://login.microsoftonline.com/$MICROSOFT_TENANT_
 
 The A2A agent code is at [`gatewaylabproject/app/monitoring_a2a_agent/`](../../../../../gatewaylabproject/app/monitoring_a2a_agent/). It serves an A2A agent card and `message/send` handler backed by local CloudWatch tools.
 
-Register the runtime with Entra ID inbound auth, validating the runtime app audience. A2A agents are Strands based, so `--framework Strands --model-provider Bedrock` are required.
+Register the runtime with Entra ID inbound auth, validating the runtime app audience. The agent's code, including its Strands and Bedrock setup, is already in the folder, so `agentcore add runtime` only registers it.
+
+CLI v1 names a runtime after its code folder under `app/`, so this runtime is `monitoring_a2a_agent`. `agentcore add runtime` keeps the existing code and only adds `README.md`/`AGENTS.md` notes where they are missing. The entrypoint stays `main.py`.
 
 ```bash
-agentcore add agent \
+export RUNTIME_AUTHORIZER=$(printf '{"customJwtAuthorizer":{"discoveryUrl":"%s","allowedAudience":["api://%s"]}}' \
+  "$ENTRA_DISCOVERY_URL" "$MICROSOFT_RUNTIME_CLIENT_ID")
+
+agentcore add runtime \
   --name monitoring_a2a_agent \
-  --type byo \
-  --build CodeZip \
-  --language Python \
-  --framework Strands \
-  --model-provider Bedrock \
+  --language python \
   --protocol A2A \
-  --code-location app/monitoring_a2a_agent \
-  --entrypoint main.py \
   --authorizer-type CUSTOM_JWT \
-  --discovery-url $ENTRA_DISCOVERY_URL \
-  --allowed-audience "api://$MICROSOFT_RUNTIME_CLIENT_ID"
+  --authorizer-configuration "$RUNTIME_AUTHORIZER"
 ```
 
 ### Step 3: Deploy the A2A agent (AgentCore CLI)
@@ -113,13 +120,15 @@ Capture the runtime ARN and URL:
 ```bash
 export RUNTIME_ARN=$(agentcore status --json | python3 -c "
 import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())
-print(next(r['identifier'] for r in data['resources'] if r['name'] == 'monitoring_a2a_agent'))
+data = json.load(sys.stdin)
+print(next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'monitoring_a2a_agent'))
 ")
 export RUNTIME_URL=$(agentcore status --json | python3 -c "
-import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())
-print(next(r['invocationUrl'] for r in data['resources'] if r['name'] == 'monitoring_a2a_agent'))
+import sys, json, urllib.parse
+data = json.load(sys.stdin)
+arn = next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'monitoring_a2a_agent')
+# Commercial AWS Regions only (amazonaws.com); China Regions use amazonaws.com.cn.
+print('https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/' + urllib.parse.quote(arn, safe='') + '/invocations')
 ")
 
 echo "Runtime ARN: $RUNTIME_ARN"
@@ -131,15 +140,13 @@ echo "Runtime URL: $RUNTIME_URL"
 #### Grant the runtime CloudWatch read permissions
 
 The agent's tools call CloudWatch Logs and Metrics directly, so its runtime
-execution role needs read access. Find the role from `agentcore status`, then
-attach a read-only policy:
+execution role needs read access. Find the role with `agentcore runtime get`
+(the runtime ID is the last part of `RUNTIME_ARN`), then attach a read-only policy:
 
 ```bash
-export MONITOR_ROLE_NAME=$(agentcore status --json | python3 -c "
+export MONITOR_ROLE_NAME=$(agentcore runtime get --id "${RUNTIME_ARN##*/}" --json | python3 -c "
 import sys, json
-data, _ = json.JSONDecoder().raw_decode(sys.stdin.read().lstrip())
-arn = data['deployedState']['targets']['default']['resources']['runtimes']['monitoring_a2a_agent']['roleArn']
-print(arn.split('/')[-1])
+print(json.load(sys.stdin)['roleArn'].split('/')[-1])
 ")
 
 aws iam put-role-policy \
@@ -189,7 +196,7 @@ Sign in when the browser opens, then read the captured token:
 export BEARER_TOKEN=$(curl -sS http://localhost:9090/token \
   | python3 -c "import sys, json; print(json.load(sys.stdin)['access_token'])")
 
-echo "Bearer token: $BEARER_TOKEN"
+[ -n "$BEARER_TOKEN" ] && echo "Bearer token acquired" || echo "ERROR: BEARER_TOKEN is empty"
 ```
 
 #### Connect the inspector
@@ -387,9 +394,12 @@ aws iam delete-role-policy \
 Remove the A2A agent runtime:
 
 ```bash
-agentcore remove agent --name monitoring_a2a_agent -y
-agentcore deploy
+agentcore remove runtime --name monitoring_a2a_agent
+agentcore deploy --yes
 ```
+
+> [!NOTE]
+> All tutorials share one CDK stack for `gatewaylabproject`. When cleanup removes the last resource from `agentcore/agentcore.json`, `agentcore deploy --yes` deletes that whole stack; `--yes` confirms the deletion.
 
 Delete the two Entra ID app registrations (`A2A-Gateway-MiddleTier` and `A2A-Runtime-Resource`) from the [Entra portal](https://entra.microsoft.com) if no longer needed.
 

@@ -1,0 +1,11 @@
+# Local settings and secrets
+.env
+.env.*
+!.env.example
+
+# The generated AgentCore project and local run output
+.work/
+
+# Python
+__pycache__/
+*.py[cod]

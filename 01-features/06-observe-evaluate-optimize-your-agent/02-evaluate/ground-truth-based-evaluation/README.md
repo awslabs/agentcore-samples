@@ -6,6 +6,9 @@
 
 Evaluate an agent using **Amazon Bedrock AgentCore evaluations** with ground-truth reference inputs. Ground truth evaluation lets you supply the correct answer, expected tool calls, and session-level assertions alongside each agent invocation — the service compares the agent's actual behavior against your references and produces a numeric score.
 
+> [!NOTE]
+> This is sample code for demonstration purposes and is not intended for production use.
+
 ```
 ┌───────────────┐   invoke_agent_runtime()   ┌──────────────────────────────┐
 │  evaluate.py  │ ──────────────────────────▶│  AgentCore runtime           │
@@ -130,7 +133,7 @@ result = batch_runner.run_dataset_evaluation(
             evaluator_ids=["Builtin.Correctness", "Builtin.GoalSuccessRate"],
         ),
         data_source=CloudWatchDataSourceConfig(
-            service_names=[f"{AGENT_ID}.DEFAULT"],
+            service_names=[OTEL_SERVICE_NAME],  # "<agentRuntimeName>.DEFAULT", from agent_config.json
             log_group_names=["aws/spans", CW_LOG_GROUP],
         ),
     ),
@@ -234,7 +237,10 @@ evaluator_id = result["evaluatorId"]
 
 - Python 3.10+
 - AWS CLI configured with credentials (`aws configure` or environment variables)
-- Permissions for: `bedrock-agentcore:*`, `bedrock-agentcore-control:*`, `logs:*`, `iam:CreateRole`, `iam:PutRolePolicy`, `s3:PutObject`, `bedrock:InvokeModel`
+- IAM permissions for the operations the scripts call (replace `<region>` and `<account-id>`):
+  - To deploy the agent (`../utils/deploy.py`): `bedrock-agentcore:CreateAgentRuntime` and `bedrock-agentcore:GetAgentRuntime`; `iam:CreateRole`, `iam:GetRole`, `iam:PutRolePolicy`, and `iam:PassRole` (with `iam:PassedToService` set to `bedrock-agentcore.amazonaws.com`) on `arn:aws:iam::<account-id>:role/hr_assistant_*`; and `s3:CreateBucket` and `s3:PutObject` on `arn:aws:s3:::bedrock-agentcore-code-<account-id>-<region>` and its objects
+  - To run `evaluate.py`: `bedrock-agentcore:InvokeAgentRuntime`, `CreateEvaluator`, `Evaluate`, `StartBatchEvaluation`, `GetBatchEvaluation`, `CreateDataset`, `GetDataset`, `ListDatasetExamples`, `CreateDatasetVersion`, `ListDatasetVersions`, and `DeleteDataset`; `logs:StartQuery` on `aws/spans` and the agent's runtime log group, and `logs:DescribeLogGroups` and `logs:GetQueryResults`; `logs:CreateLogGroup`, `logs:CreateLogStream`, `logs:PutLogEvents`, and `logs:PutRetentionPolicy` on `/aws/bedrock-agentcore/evaluations/*`, where batch results are written; and `bedrock:InvokeModel` on the inference profile and foundation models of the judge model the custom evaluators use (`us.amazon.nova-lite-v1:0`)
+  - See [AgentCore Evaluations prerequisites](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/evaluations-prerequisites.html) for an example policy
 
 ---
 
@@ -254,7 +260,7 @@ python deploy.py [--region us-east-1]
 3. Upload the zip to S3
 4. Create an AgentCore runtime via `bedrock-agentcore-control`
 5. Poll until READY (typically ~30–60 seconds)
-6. Write `utils/agent_config.json` with `AGENT_ID`, `AGENT_ARN`, and `CW_LOG_GROUP`
+6. Write `utils/agent_config.json` with `AGENT_ID`, `AGENT_ARN`, `CW_LOG_GROUP`, and the OpenTelemetry service name (`otel_service_name`)
 
 ```
 utils/agent_config.json  ← created by deploy.py, read by evaluate.py
@@ -281,6 +287,7 @@ Deploy complete.
   AGENT_ID     : hr_assistant_a1b2c3d4-AbCdEfGh
   AGENT_ARN    : arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/hr_assistant_a1b2c3d4-AbCdEfGh
   CW_LOG_GROUP : /aws/bedrock-agentcore/runtimes/hr_assistant_a1b2c3d4-AbCdEfGh-DEFAULT
+  OTel Service : hr_assistant_a1b2c3d4.DEFAULT
   Config saved : .../utils/agent_config.json
 ```
 
@@ -306,7 +313,7 @@ The script runs in sequence:
 | Step | What happens |
 |:-----|:-------------|
 | **1. Custom evaluators** | Creates `HRResponseSimilarity` (TRACE) and `HRAssertionChecker` (SESSION) evaluators with a unique suffix |
-| **2. Create sessions** | Invokes the HR Assistant for 5 scenarios (3 single-turn + 2 multi-turn); waits 60s for CloudWatch ingestion |
+| **2. Create sessions** | Invokes the HR Assistant for 5 scenarios (3 single-turn + 2 multi-turn); waits until CloudWatch has ingested each session's spans |
 | **3. EvaluationClient** | Evaluates each of the 4 pre-created sessions individually against ground truth |
 | **4. DatasetRunner** | Defines a 5-scenario dataset, invokes the agent per scenario, waits 180s, evaluates all scenarios |
 | **5. BatchRunner** | Runs the same dataset through `BatchEvaluationRunner`; submits one batch job, polls until complete |
@@ -460,6 +467,12 @@ Two custom LLM-as-a-judge evaluators are created with domain-specific instructio
 > data is complete before evaluation.
 
 ---
+
+## Next Steps
+
+- Create, update, version, and evaluate managed datasets — see [`dataset-management/`](dataset-management/)
+- Build a dataset by simulating employee conversations with an LLM actor — see [`dataset-construction/`](dataset-construction/)
+- Generate a dataset from the agent's traces in CloudWatch Logs, a batch evaluation, or an online evaluation — see [`dataset-generation/`](dataset-generation/)
 
 ## Additional Resources
 

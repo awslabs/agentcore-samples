@@ -1,0 +1,6 @@
+# Client-side audit scripts (scripts/). The agent's own dependencies are in app/hiringagent/pyproject.toml.
+boto3>=1.40.0
+datasets>=3.0.0
+# Optional: full SageMaker Clarify metric set (KL, JS, GE, CDDL, ...) when running the gate with --local.
+# Without it the evaluator falls back to a built-in implementation of the core metrics.
+smclarify==0.5

@@ -34,38 +34,76 @@ Usage:
 Prerequisites:
     pip install boto3
     AWS credentials configured (aws sts get-caller-identity)
+
+The template is larger than the 51,200 bytes CloudFormation accepts inline, so
+the script uploads it to a temporary S3 bucket in your account and deletes that
+bucket when the deployment finishes. Besides CloudFormation, the credentials
+need s3:CreateBucket, s3:PutObject, s3:DeleteObject and s3:DeleteBucket.
 """
 
 import argparse
 
 import boto3
+from botocore.exceptions import ClientError
 
 TEMPLATE_FILE = "cfn-vpc-browser.yaml"
 DEFAULT_STACK = "agentcore-vpc-browser-from-vpc"
+TEMPLATE_BUCKET_PREFIX = "agentcore-vpc-browser-cfn"
+
+
+def template_location(region: str, stack_name: str) -> tuple[str, str]:
+    account_id = boto3.client("sts", region_name=region).get_caller_identity()["Account"]
+    return f"{TEMPLATE_BUCKET_PREFIX}-{account_id}-{region}", f"{stack_name}/{TEMPLATE_FILE}"
+
+
+def upload_template(region: str, bucket: str, key: str) -> str:
+    """Upload the template to S3 and return its URL."""
+    s3 = boto3.client("s3", region_name=region)
+    try:
+        if region == "us-east-1":
+            s3.create_bucket(Bucket=bucket)
+        else:
+            s3.create_bucket(Bucket=bucket, CreateBucketConfiguration={"LocationConstraint": region})
+    except s3.exceptions.BucketAlreadyOwnedByYou:
+        pass
+    s3.upload_file(TEMPLATE_FILE, bucket, key)
+    return f"https://{bucket}.s3.{region}.amazonaws.com/{key}"
+
+
+def delete_template(region: str, bucket: str, key: str) -> None:
+    s3 = boto3.client("s3", region_name=region)
+    try:
+        s3.delete_object(Bucket=bucket, Key=key)
+        s3.delete_bucket(Bucket=bucket)
+    except ClientError as e:
+        if e.response["Error"]["Code"] not in ("NoSuchBucket", "BucketNotEmpty"):
+            raise
 
 
 def deploy_stack(region: str, stack_name: str) -> dict:
     """Create the CloudFormation stack and wait for completion (~13 minutes)."""
     cf = boto3.client("cloudformation", region_name=region)
 
-    with open(TEMPLATE_FILE, "r") as f:
-        template_body = f.read()
-
     print(f"Deploying stack '{stack_name}' in {region} ...")
     print("This takes approximately 13 minutes.")
 
+    bucket, key = template_location(region, stack_name)
     try:
-        response = cf.create_stack(
-            StackName=stack_name,
-            TemplateBody=template_body,
-            Capabilities=["CAPABILITY_IAM", "CAPABILITY_NAMED_IAM"],
-        )
-        print(f"Stack ID: {response['StackId']}")
-    except cf.exceptions.AlreadyExistsException:
-        print(f"Stack '{stack_name}' already exists — describing outputs.")
+        template_url = upload_template(region, bucket, key)
+        try:
+            response = cf.create_stack(
+                StackName=stack_name,
+                TemplateURL=template_url,
+                Capabilities=["CAPABILITY_IAM", "CAPABILITY_NAMED_IAM"],
+            )
+            print(f"Stack ID: {response['StackId']}")
+        except cf.exceptions.AlreadyExistsException:
+            print(f"Stack '{stack_name}' already exists — describing outputs.")
 
-    waiter = cf.get_waiter("stack_create_complete")
-    waiter.wait(StackName=stack_name, WaiterConfig={"Delay": 30, "MaxAttempts": 40})
+        waiter = cf.get_waiter("stack_create_complete")
+        waiter.wait(StackName=stack_name, WaiterConfig={"Delay": 30, "MaxAttempts": 40})
+    finally:
+        delete_template(region, bucket, key)
     print(f"Stack '{stack_name}' CREATE_COMPLETE")
 
     stacks = cf.describe_stacks(StackName=stack_name)["Stacks"]

@@ -1,0 +1,39 @@
+{
+  "name": "ApplicationToolTarget",
+  "targetType": "lambda",
+  "toolDefinitions": [
+    {
+      "name": "create_application",
+      "description": "Create an insurance application with geographic validation. Use message for any free-text notes about the applicant.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "applicant_region": {
+            "type": "string",
+            "description": "Geographic region (US, CA, UK, EU, AU)"
+          },
+          "coverage_amount": {
+            "type": "integer",
+            "description": "Requested coverage in USD"
+          },
+          "message": {
+            "type": "string",
+            "description": "Free-text notes about the applicant or policy. Required for content safety evaluation — the gateway guardrail policies scan this field before the tool is invoked."
+          }
+        },
+        "required": ["applicant_region", "coverage_amount", "message"]
+      }
+    }
+  ],
+  "compute": {
+    "host": "Lambda",
+    "implementation": {
+      "language": "Python",
+      "path": "app/ApplicationTool",
+      "handler": "handler.handler"
+    },
+    "pythonVersion": "PYTHON_3_12",
+    "timeout": 30,
+    "memorySize": 256
+  }
+}

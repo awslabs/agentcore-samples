@@ -1,0 +1,35 @@
+{
+  "name": "ecommerce-agent-checkout",
+  "version": "0.0.0",
+  "description": "E-commerce agent checkout reference flow with multiple payment provider integrations.",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "dev:client": "vite",
+    "dev:server": "npm run build && node dist/server/main.js",
+    "build:client": "vite build",
+    "verify": "npm run typecheck && npm run build"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-agentcore": "3.1181.0",
+    "@aws/buyer-approval-sdk-agentcore-payments": "0.3.0",
+    "@paypal/paypal-js": "11.1.1",
+    "@stripe/stripe-js": "9.17.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.9",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.1.1",
+    "typescript": "5.9.3",
+    "vite": "8.3.1"
+  }
+}

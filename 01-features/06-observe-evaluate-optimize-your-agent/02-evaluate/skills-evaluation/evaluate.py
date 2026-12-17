@@ -33,6 +33,7 @@ from typing import Any
 import boto3
 from boto3.session import Session
 
+UTC = timezone.utc  # noqa: UP017 - the README supports Python 3.10 (datetime.UTC is 3.11+)
 _SCRIPT_DIR = Path(__file__).parent
 _DEFAULT_CONFIG = _SCRIPT_DIR / "agent_config.json"
 _RESULTS_DIR = _SCRIPT_DIR / "results"
@@ -46,7 +47,7 @@ _EVALUATOR_IDS = (
 # (the `strands-agents-evals` distribution, imported as `strands_evals`). It is
 # NOT an AgentCore `Builtin.*` evaluator, so it runs client-side here — never
 # through the AgentCore evaluate API, the service-side batch job, or the
-# `agentcore run eval` CLI. Unlike the two LLM built-ins, it scores every
+# `agentcore eval ondemand evaluate` CLI. Unlike the two LLM built-ins, it scores every
 # session, including the no-skill control, with a deterministic yes/no.
 _STRANDS_SKILL_INVOKED_ID = "Strands.SkillInvoked"
 
@@ -396,7 +397,7 @@ def _build_skill_trajectory(session_id: str, invoked_skill: str | None, skill_co
         Trace,
     )
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     spans: list[Any] = []
     if invoked_skill and invoked_skill != "N/A" and skill_content and skill_content != "N/A":
         spans.append(
@@ -517,7 +518,7 @@ def main() -> int:
     for scenario in scenarios:
         session_id = f"skill-eval-{uuid.uuid4()}"
         print(f"\n  [{scenario['name']}] session={session_id}")
-        start = datetime.now(timezone.utc)
+        start = datetime.now(UTC)
         response = _invoke_agent(agentcore_client, config["agent_arn"], session_id, scenario["prompt"])
         print(f"  Response: {response[:180]}")
         sessions.append({**scenario, "session_id": session_id, "start": start, "response": response})
@@ -561,7 +562,7 @@ def main() -> int:
     failures: list[str] = []
 
     for session in sessions:
-        end_time = datetime.now(timezone.utc)
+        end_time = datetime.now(UTC)
         print(f"\n  --- {session['name']} ---")
 
         # Query the unified runtime log group once and pull the skills-span signal

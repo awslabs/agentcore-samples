@@ -63,7 +63,7 @@ One AgentCore workload with credential providers (see [`deploy/01_create_provide
 
 > **Note:** This variant creates **new** AgentCore resources (`obo-usecase1-entra-realworld`, `obo-uc1-entra-realworld-actor`) that are separate from the `local/` variant. Running the two variants in the same AWS account is safe — they don't share resources. If you'd rather reuse the same workload identity and credential provider across both, point `WORKLOAD_NAME` and `ACTOR_PROVIDER_NAME` in both `.env` files at the same values.
 
-The Strands agent is deployed via the Node.js AgentCore CLI (`agentcore create`, `agentcore deploy`). The workflow is spelled out in the Quick start below.
+The Strands agent is deployed with AgentCore CLI v1 (`agentcore create`, `agentcore add runtime`, `agentcore deploy`). The workflow is spelled out in the Quick start below.
 
 ## Prerequisites
 
@@ -74,10 +74,10 @@ Before you run the quick-start, make sure you have all of this in place. Each it
 | Tool | Why | How to install |
 |---|---|---|
 | **Python 3.10+** | Frontend, helper scripts, agent | Your package manager |
-| **Node.js 20+** | AgentCore CLI (`@aws/agentcore`) is a Node CLI | `brew install node` / nvm |
-| **AWS CLI v2** | Credentials, bootstrap verification | [docs](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) |
-| **AWS CDK CLI** | AgentCore CLI deploys via CDK under the hood | `npm install -g aws-cdk` |
-| **AgentCore CLI** | Scaffolds + deploys the Runtime | `npm install -g @aws/agentcore@0.30.0` |
+| **Node.js 20.12+** | AgentCore CLI (`@aws/agentcore`) is a Node CLI | `brew install node` / nvm |
+| **[uv](https://docs.astral.sh/uv/getting-started/installation/)** | The CLI runs `uv` to build the CodeZip runtime; without it `agentcore deploy` fails with `uv is required` | See the uv docs |
+| **AWS CLI v2** | Credentials, account lookups | [docs](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) |
+| **AgentCore CLI 1.3.0 or later 1.x** | Creates the project + deploys the Runtime (through CDK, which it brings along) | `npm install -g @aws/agentcore@^1.3.0` (step 3) |
 
 > Uninstall the deprecated starter toolkit first if it's on your system — it shadows the new CLI: `pip uninstall bedrock-agentcore-starter-toolkit` (or `pipx uninstall` / `uv tool uninstall` depending on how you installed it).
 
@@ -96,7 +96,7 @@ If you're on a restricted identity without these, the deploy will fail with `Acc
 
 ### AWS account / region bootstrap state
 
-- **CDK bootstrap.** CDK needs a one-time `cdk bootstrap` per account+region. The AgentCore CLI's `agentcore deploy` will fail with `SSM parameter /cdk-bootstrap/hnb659fds/version not found` if this is missing. Fix: `cdk bootstrap aws://<account>/<region>`.
+- **CDK bootstrap.** CDK needs a one-time bootstrap stack (`CDKToolkit`) per account+region. `agentcore deploy` checks for it and creates it if it's missing; pass `--skip-bootstrap` only if someone else bootstraps the account for you.
 - **Bedrock model access.** In the **Bedrock console** in your region → **Model access** → request access to the Claude model you're using (default: Claude Sonnet 4.5 via the `us.anthropic.claude-sonnet-4-5-...` inference profile). **This is a console-level toggle that is separate from IAM permissions** — your account needs it approved even if your IAM role has `bedrock:InvokeModel`. Without it, your agent deploys successfully but invocations fail with `AccessDeniedException` from Bedrock. Cross-region inference profiles (the `us.`/`eu.`/`global.` prefixes) require model access in every region they can route to.
 - **Single credential source.** Don't have both `AWS_PROFILE` and `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` set at the same time — the JS SDK warns loudly and CDK sometimes picks the wrong one. Pick one:
   ```bash
@@ -135,17 +135,17 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# Node.js AgentCore CLI
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+# AgentCore CLI v1
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ```
 
 #### Uninstall the old starter-toolkit CLI (important)
 
-Both CLIs use the same `agentcore` command name. If you have the deprecated Python starter toolkit installed, it shadows the new Node.js CLI and commands like `agentcore validate` will fail with "No such command".
+Both CLIs use the same `agentcore` command name. If you have the deprecated Python starter toolkit installed, it can shadow the Node.js CLI, and the commands below fail in confusing ways.
 
 Check which CLI is active:
 
@@ -153,15 +153,7 @@ Check which CLI is active:
 which agentcore
 # /usr/local/bin/agentcore     ← could be either
 agentcore --version
-# If it's the old one, you'll see a deprecation banner telling you to migrate.
-```
-
-Confirm by running a command that only exists in the new CLI:
-
-```bash
-agentcore validate --help
-# New CLI: shows validate help.
-# Old CLI: "No such command 'validate'".
+# Node.js CLI: 1.3.0 or later. Old toolkit: a deprecation banner telling you to migrate.
 ```
 
 If you have the old one, uninstall it with whichever tool you used:
@@ -175,13 +167,13 @@ uv tool uninstall bedrock-agentcore-starter-toolkit  # if installed via uv
 Then reinstall the new one and verify:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 hash -r          # flush your shell's path cache
-agentcore --help | head -5     # should show "Build and deploy Agentic AI applications on AgentCore"
+agentcore --version   # should print 1.3.0 or later
 ```
 
 ### 4. Create AgentCore Identity resources
@@ -190,23 +182,17 @@ python deploy/01_create_providers.py
 ```
 This creates the workload identity and the `MicrosoftOauth2` credential provider that the agent uses for the OBO exchange.
 
-### 5. Scaffold the agent project (AgentCore CLI — no wizard)
+### 5. Create the agent project (AgentCore CLI — no wizard)
 
-Run this from inside `real-world/`. The one-liner below first sanity-checks your location, then sources your `.env` and passes every required flag so the CLI runs fully non-interactively — no prompts for framework, model provider, memory, or language.
+Run this from inside `real-world/`. The one-liner below first sanity-checks your location, then sources your `.env` and creates an empty AgentCore CLI v1 project named `$AGENT_RUNTIME_NAME`, without any prompts.
 
 ```bash
 # Confirm you're in the right folder — bail out if not
 [ -f ./config.example.env ] && [ -d ./deploy ] && [ -d ./frontend ] && [ -d ./agent ] \
-  || { echo "✗ Not in real-world/. cd into obo-training/examples/01-agent-to-downstream/entra/real-world/ first."; return 1 2>/dev/null || exit 1; }
+  || { echo "✗ Not in real-world/. cd into obo-training/3-examples/01-agent-to-downstream/entra/real-world/ first."; return 1 2>/dev/null || exit 1; }
 
 set -a && source .env && set +a && \
-agentcore create \
-  --name "$AGENT_RUNTIME_NAME" \
-  --framework Strands \
-  --model-provider Bedrock \
-  --memory none \
-  --build CodeZip \
-  --defaults
+agentcore create --name "$AGENT_RUNTIME_NAME" --skip-git
 ```
 
 What the sanity check does:
@@ -219,106 +205,71 @@ What each flag does:
 
 | Flag | Value | Purpose |
 |---|---|---|
-| `--name` | `$AGENT_RUNTIME_NAME` from `.env` | Project + agent name (≤36 chars, starts with a letter, alphanumeric + underscores) |
-| `--framework` | `Strands` | Uses Strands Agents; matches our `agent/agent.py` |
-| `--model-provider` | `Bedrock` | Claude Sonnet via Bedrock; no API key needed |
-| `--memory` | `none` | No AgentCore Memory resource (not needed for this use case) |
-| `--build` | `CodeZip` | Zip-based deploy — no Docker required locally |
-| `--defaults` | — | Skip any remaining prompts and use defaults for everything else |
+| `--name` | `$AGENT_RUNTIME_NAME` from `.env` | Project name; step 7 uses the same value for the runtime |
+| `--skip-git` | — | Don't start a nested Git repository inside your clone |
 
-> **Why no `--authorizer` flag?** The new CLI does not expose inbound auth as a `create` flag. Auth is configured in `agentcore/agentcore.json` and applied by `agentcore deploy`. Step 7 patches the JSON with the Entra CUSTOM_JWT config.
+`create` writes an empty project (no runtime yet, no code). Step 7 adds the runtime, with the Entra CUSTOM_JWT inbound auth, using `agentcore add runtime`.
 
-> **About the name:** the new CLI requires the project name to be **≤ 23 characters**, **start with a letter**, and **contain only alphanumeric characters** — no underscores, no hyphens. Use camelCase. The `.env` ships with a conforming name (`oboUc1EntraAgent`, 16 chars).
+> **About the name:** the CLI requires the project name to be **≤ 23 characters**, **start with a letter**, and **contain only alphanumeric characters** — no underscores, no hyphens. Use camelCase. The runtime is deployed as `<project>_default_<runtime>`, capped at 48 characters, and this sample uses `$AGENT_RUNTIME_NAME` for both, so keep it to **19 characters or fewer**. The `.env` ships with a conforming name (`oboUc1EntraAgent`, 16 chars).
 
 ### 6. Copy the agent code into the scaffolded project
 
-The `agentcore create` command creates a subdirectory named `$AGENT_RUNTIME_NAME/` inside `real-world/`. The scaffold lives there, and the CLI expects you to run further `agentcore ...` commands from inside it. Copy our OBO-aware agent code over the template the CLI generated, then `cd` into the project:
+The `agentcore create` command creates a subdirectory named `$AGENT_RUNTIME_NAME/` inside `real-world/`, and the CLI expects you to run further `agentcore ...` commands from inside it. The runtime's code lives in `app/$AGENT_RUNTIME_NAME/` of that project. Copy our OBO-aware agent and its dependency list there, then `cd` into the project:
 
 ```bash
 # Still in real-world/
+mkdir -p "$AGENT_RUNTIME_NAME"/app/"$AGENT_RUNTIME_NAME"
 cp agent/agent.py "$AGENT_RUNTIME_NAME"/app/"$AGENT_RUNTIME_NAME"/main.py
-cp agent/requirements.txt "$AGENT_RUNTIME_NAME"/app/"$AGENT_RUNTIME_NAME"/requirements.txt 2>/dev/null || true
+cp agent/pyproject.toml "$AGENT_RUNTIME_NAME"/app/"$AGENT_RUNTIME_NAME"/
 cd "$AGENT_RUNTIME_NAME"
 ```
 
-`agent/agent.py` in this repo is the canonical OBO-aware Strands agent. The scaffold created a template `main.py` that we overwrite with our OBO logic.
+`agent/agent.py` in this repo is the canonical OBO-aware Strands agent; it becomes the runtime's `main.py` entrypoint. [`agent/pyproject.toml`](./agent/pyproject.toml) declares the runtime's dependencies (`bedrock-agentcore`, `boto3`, `requests`, `strands-agents`, and `aws-opentelemetry-distro`, which AgentCore Runtime uses to instrument CodeZip Python agents). `agentcore add runtime` sets the runtime's `runtimeVersion` to `PYTHON_3_14` (the CLI default for CodeZip Python; it shows in `agentcore/agentcore.json`), and these dependencies install on Python 3.14.
 
 > For the rest of the README, all `agentcore …` commands should be run from inside the `$AGENT_RUNTIME_NAME/` folder. Helper Python scripts (`python deploy/...`) still live one level up in `real-world/` — the path is handled in each script.
 
-### 7. Patch `agentcore/agentcore.json` for Entra JWT inbound auth
+> `obo-training/.gitignore` ignores project folders named `oboUc*Agent/` (the default name qualifies), and the `agentcore/` and `app/` folders of any `*Agent/` project. If you set a different `AGENT_RUNTIME_NAME`, add `real-world/<your name>/` to that `.gitignore` before you commit anything: `agentcore/agentcore.json` holds your tenant and client IDs. The project's own `.gitignore`, written by `agentcore create`, re-includes `agentcore/.cli/deployed-state.json` (your account ID and resource ARNs); delete that line if you ever commit the project.
 
-Run this from inside the project folder (`real-world/$AGENT_RUNTIME_NAME/`). The script locates `agentcore/agentcore.json` in the current directory, patches it, and writes it back:
+### 7. Add the runtime with Entra JWT inbound auth
+
+Run this from inside the project folder (`real-world/$AGENT_RUNTIME_NAME/`). `02_patch_agentcore_json.py --print-authorizer` prints the Entra authorizer built from your `.env`, `agentcore add runtime` declares the runtime with it, and the second run of the script adds the environment variables the agent reads:
 
 ```bash
 # From inside $AGENT_RUNTIME_NAME/
-python ../deploy/02_patch_agentcore_json.py
+export RUNTIME_AUTHORIZER=$(python ../deploy/02_patch_agentcore_json.py --print-authorizer)
+agentcore add runtime \
+  --name "$AGENT_RUNTIME_NAME" \
+  --language python \
+  --authorizer-type CUSTOM_JWT \
+  --authorizer-configuration "$RUNTIME_AUTHORIZER" \
+  --request-header-allowlist Authorization
+
+python ../deploy/02_patch_agentcore_json.py   # env vars + the same authorizer
 ```
-This adds:
+
+Together these set on the runtime in `agentcore/agentcore.json`:
 - `requestHeaderAllowlist`: `["Authorization"]` (so the JWT reaches the agent handler).
 - `authorizerType`: `CUSTOM_JWT`.
-- `authorizerConfiguration.customJwtAuthorizer`: Entra's OIDC discovery URL and your `AGENT_CLIENT_ID` as `allowedAudience`.
-- `envVars`: `WORKLOAD_NAME`, `ACTOR_PROVIDER_NAME`, `GRAPH_SCOPE`, `AWS_REGION` as an array of `{name, value}` objects (the schema at `https://schema.agentcore.aws.dev/v1/agentcore.json` expects this exact shape — an object map under `environmentVariables` looks right but is silently ignored at deploy time).
+- `authorizerConfiguration.customJwtAuthorizer`: Entra's OIDC discovery URL and your `AGENT_CLIENT_ID` (bare and as `api://<AGENT_CLIENT_ID>`) as `allowedAudience`.
+- `envVars`: `WORKLOAD_NAME`, `ACTOR_PROVIDER_NAME`, `GRAPH_SCOPE`, `AWS_REGION` as an array of `{name, value}` objects (the `agentcore.json` schema expects this exact shape — an object map under `environmentVariables` looks right but is silently ignored at deploy time).
 
-#### Before / after — what the patch changes
+The patch script writes the same authorizer that `--print-authorizer` printed, so re-running it after you change `.env` keeps the two in sync.
 
 <details>
-<summary><b>Before</b> — what <code>agentcore create</code> generated (click to expand)</summary>
+<summary><b>Result</b> — the runtime in <code>agentcore/agentcore.json</code> after step 7 (click to expand)</summary>
 
 ```json
 {
-  "$schema": "https://schema.agentcore.aws.dev/v1/agentcore.json",
   "name": "oboUc1EntraAgent",
-  "version": 1,
+  "version": 2,
   "managedBy": "CDK",
-  "tags": {
-    "agentcore:created-by": "agentcore-cli",
-    "agentcore:project-name": "oboUc1EntraAgent"
-  },
   "runtimes": [
     {
       "name": "oboUc1EntraAgent",
       "build": "CodeZip",
       "entrypoint": "main.py",
-      "codeLocation": "app/oboUc1EntraAgent/",
+      "codeLocation": "app/oboUc1EntraAgent",
       "runtimeVersion": "PYTHON_3_14",
-      "networkMode": "PUBLIC",
-      "protocol": "HTTP"
-    }
-  ],
-  "memories": [],
-  "credentials": [],
-  "evaluators": [],
-  "onlineEvalConfigs": [],
-  "agentCoreGateways": [],
-  "policyEngines": []
-}
-```
-
-Notice: the runtime has no auth, no request-header allowlist, and no environment variables. If you deployed like this, the Runtime would default to IAM SigV4 authentication, the handler would have no way to read the user's JWT, and the agent would have no way to find your AgentCore Identity workload or credential provider.
-
-</details>
-
-<details>
-<summary><b>After</b> — what the patch script produces (click to expand)</summary>
-
-```json
-{
-  "$schema": "https://schema.agentcore.aws.dev/v1/agentcore.json",
-  "name": "oboUc1EntraAgent",
-  "version": 1,
-  "managedBy": "CDK",
-  "tags": {
-    "agentcore:created-by": "agentcore-cli",
-    "agentcore:project-name": "oboUc1EntraAgent"
-  },
-  "runtimes": [
-    {
-      "name": "oboUc1EntraAgent",
-      "build": "CodeZip",
-      "entrypoint": "main.py",
-      "codeLocation": "app/oboUc1EntraAgent/",
-      "runtimeVersion": "PYTHON_3_14",
-      "networkMode": "PUBLIC",
       "protocol": "HTTP",
       "requestHeaderAllowlist": [
         "Authorization"
@@ -342,15 +293,18 @@ Notice: the runtime has no auth, no request-header allowlist, and no environment
     }
   ],
   "memories": [],
+  "knowledgeBases": [],
   "credentials": [],
   "evaluators": [],
   "onlineEvalConfigs": [],
   "agentCoreGateways": [],
-  "policyEngines": []
+  "policyEngines": [],
+  "configBundles": [],
+  "harnesses": []
 }
 ```
 
-The four new/changed fields on the runtime:
+The four auth- and config-related fields on the runtime:
 
 | Field | Purpose |
 |---|---|
@@ -359,11 +313,11 @@ The four new/changed fields on the runtime:
 | `authorizerConfiguration.customJwtAuthorizer` | Points at Entra's OIDC discovery doc and restricts accepted tokens to those audienced at your agent app. |
 | `envVars` | Config the agent handler reads at runtime to know which workload identity and credential provider to use for the OBO exchange. Array of `{name, value}` objects — not an object map. |
 
-`<TENANT_ID>` and `<AGENT_CLIENT_ID>` are substituted from your `.env`. Everything else stays identical — the patch is surgical.
+`<TENANT_ID>` and `<AGENT_CLIENT_ID>` are substituted from your `.env`. Without the authorizer and allowlist, the Runtime would default to IAM SigV4 authentication and the handler would have no way to read the user's JWT; without `envVars`, the agent would have no way to find your AgentCore Identity workload or credential provider.
 
 </details>
 
-**Optional — see the diff on your machine.** Stash a copy before running the patch, then diff the two:
+**Optional — see what the patch adds on your machine.** Stash a copy before running the patch, then diff the two:
 
 ```bash
 # from inside $AGENT_RUNTIME_NAME/
@@ -374,7 +328,7 @@ diff /tmp/agentcore-before.json agentcore/agentcore.json
 
 ### 8. Fill in your AWS deployment target
 
-`agentcore create --defaults` scaffolds an empty `agentcore/aws-targets.json`. Before deploying, add your AWS account and region. Still from inside `oboUc1EntraAgent/`:
+`agentcore create` writes an empty `agentcore/aws-targets.json` (`[]`). On the first deploy `agentcore deploy` adds a `default` target from your current AWS account and region; write it yourself instead so the region matches `AWS_REGION` in your `.env`. Still from inside `oboUc1EntraAgent/`:
 
 ```bash
 # Get your account ID from STS. Honor AWS_PROFILE if set.
@@ -411,35 +365,19 @@ You should see a single target named `"default"` with your 12-digit AWS account 
 > unset AWS_PROFILE
 > ```
 
-### 9. Validate and deploy
+### 9. Deploy
 
 Still from inside `oboUc1EntraAgent/`:
 
 ```bash
-agentcore validate
-agentcore deploy -y -v
+agentcore deploy
 ```
 
-This uses the AWS CDK under the hood.
-
-> **Prerequisite: CDK bootstrap**
->
-> If this is the first time any CDK stack has been deployed to your account and region, you'll see:
-> ```
-> SSM parameter /cdk-bootstrap/hnb659fds/version not found. Has the environment been bootstrapped?
-> ```
-> Fix: run `cdk bootstrap` once per account/region:
-> ```bash
-> npx cdk bootstrap aws://<account-id>/<region>
-> # or if you don't have npx:
-> npm install -g aws-cdk
-> cdk bootstrap aws://<account-id>/<region>
-> ```
-> This takes ~2 minutes and creates CDK's staging S3 bucket, ECR repo, and IAM roles. After it completes, re-run `agentcore deploy -y -v`.
+This builds the CodeZip package with `uv` and deploys the CloudFormation stack `AgentCore-oboUc1EntraAgent-default` through the AWS CDK. If the account and region have never been bootstrapped for CDK, `agentcore deploy` creates the `CDKToolkit` stack first (~2 minutes). There is no separate validate step: `deploy` (and `agentcore build`, which synthesizes without deploying) checks `agentcore.json` against the schema first.
 
 ### 10. Grant the agent's execution role OBO permissions
 
-The AgentCore CLI auto-creates an IAM role for the agent but does NOT grant it the permissions required to call AgentCore Identity APIs or read the credential-provider secret. This script finds the auto-created role and attaches an inline policy with the required permissions:
+The AgentCore CLI auto-creates an IAM role for the agent but does NOT grant it the permissions required to call AgentCore Identity APIs or read the credential-provider secret. This script finds the auto-created role (`agentcore status --json` for the runtime ARN, then `agentcore runtime get --id <runtime-id> --json` for its `roleArn`) and attaches an inline policy with the required permissions:
 
 ```bash
 # Still from inside oboUc1EntraAgent/
@@ -503,11 +441,23 @@ The script prints the role it found and the permissions it granted. IAM changes 
 
 ### 11. Get the invoke URL
 
-```bash
-agentcore status
-```
+CLI v1 reports the runtime ARN in `agentcore status --json`. Build the invoke URL from it (the ARN is percent-encoded in the path), then paste the printed line into `real-world/.env` (one level up) as `AGENT_RUNTIME_INVOKE_URL`:
 
-Look for `Runtime: READY (arn:aws:bedrock-agentcore:...)`. Note the full ARN, then construct the invoke URL and paste it into `real-world/.env` (one level up) as `AGENT_RUNTIME_INVOKE_URL`.
+```bash
+# Still from inside oboUc1EntraAgent/
+agentcore status --json | python3 -c "
+import sys, json, urllib.parse
+name = sys.argv[1]
+data = json.load(sys.stdin)
+# Pick the runtime named \$AGENT_RUNTIME_NAME, not just the first one in the project.
+arns = [r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r.get('name') == name and r.get('arn')]
+if not arns:
+    sys.exit('ERROR: agentcore status shows no deployed runtime named ' + repr(name) + ' (source ../.env and deploy first).')
+# Commercial AWS Regions only (amazonaws.com).
+print('AGENT_RUNTIME_INVOKE_URL=https://bedrock-agentcore.' + data['region'] + '.amazonaws.com/runtimes/'
+      + urllib.parse.quote(arns[0], safe='') + '/invocations?qualifier=DEFAULT')
+" "$AGENT_RUNTIME_NAME"
+```
 
 Format:
 
@@ -519,22 +469,22 @@ https://bedrock-agentcore.<region>.amazonaws.com/runtimes/<url-encoded-arn>/invo
 
 Worked example, end to end:
 
-- `agentcore status` prints ARN `arn:aws:bedrock-agentcore:us-west-2:123456789012:runtime/oboUc1EntraAgent-abc123`.
-- URL-encode it: `arn%3Aaws%3Abedrock-agentcore%3Aus-west-2%3A123456789012%3Aruntime%2FoboUc1EntraAgent-abc123`.
+- `agentcore status --json` reports ARN `arn:aws:bedrock-agentcore:us-west-2:123456789012:runtime/oboUc1EntraAgent_default_oboUc1EntraAgent-abc123`.
+- URL-encode it: `arn%3Aaws%3Abedrock-agentcore%3Aus-west-2%3A123456789012%3Aruntime%2FoboUc1EntraAgent_default_oboUc1EntraAgent-abc123`.
 - Full invoke URL:
   ```
-  https://bedrock-agentcore.us-west-2.amazonaws.com/runtimes/arn%3Aaws%3Abedrock-agentcore%3Aus-west-2%3A123456789012%3Aruntime%2FoboUc1EntraAgent-abc123/invocations?qualifier=DEFAULT
+  https://bedrock-agentcore.us-west-2.amazonaws.com/runtimes/arn%3Aaws%3Abedrock-agentcore%3Aus-west-2%3A123456789012%3Aruntime%2FoboUc1EntraAgent_default_oboUc1EntraAgent-abc123/invocations?qualifier=DEFAULT
   ```
 - Paste into `.env`:
   ```
-  AGENT_RUNTIME_INVOKE_URL=https://bedrock-agentcore.us-west-2.amazonaws.com/runtimes/arn%3Aaws%3Abedrock-agentcore%3Aus-west-2%3A123456789012%3Aruntime%2FoboUc1EntraAgent-abc123/invocations?qualifier=DEFAULT
+  AGENT_RUNTIME_INVOKE_URL=https://bedrock-agentcore.us-west-2.amazonaws.com/runtimes/arn%3Aaws%3Abedrock-agentcore%3Aus-west-2%3A123456789012%3Aruntime%2FoboUc1EntraAgent_default_oboUc1EntraAgent-abc123/invocations?qualifier=DEFAULT
   ```
 
-Quick URL-encoder:
+Quick URL-encoder, if you build the URL by hand:
 
 ```bash
 python -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe=''))" \
-  "arn:aws:bedrock-agentcore:us-west-2:123456789012:runtime/oboUc1EntraAgent-abc123"
+  "arn:aws:bedrock-agentcore:us-west-2:123456789012:runtime/oboUc1EntraAgent_default_oboUc1EntraAgent-abc123"
 ```
 
 Sanity check: the URL should contain `%3A` (encoded `:`) and `%2F` (encoded `/`), and end with `/invocations?qualifier=DEFAULT`. If either is missing, re-check.
@@ -561,19 +511,21 @@ Keep the stack running while you walk through it.
 ### Teardown
 ```bash
 # From inside oboUc1EntraAgent/
-agentcore remove agent --name "$AGENT_RUNTIME_NAME" -y   # mark for removal
-agentcore deploy -y -v                                     # tears down the CloudFormation stack
+agentcore remove runtime --name "$AGENT_RUNTIME_NAME"   # remove the runtime from agentcore.json
+agentcore deploy --yes                                   # deletes the CloudFormation stack
 
 # From real-world/
 cd ..
 python deploy/teardown.py                                  # deletes AgentCore Identity resources
 
 # Optional: delete the scaffolded CLI project (to start fresh)
-rm -rf oboUc1EntraAgent/
+rm -rf "$AGENT_RUNTIME_NAME"/
 
 # Optional: clear the invoke URL so step 11 has something to fill next time
 sed -i.bak 's|^AGENT_RUNTIME_INVOKE_URL=.*|AGENT_RUNTIME_INVOKE_URL=|' .env && rm .env.bak
 ```
+
+With the runtime removed the project declares nothing, so `agentcore deploy --yes` deletes the stack `AgentCore-oboUc1EntraAgent-default`: the runtime, its execution role, and the inline `AgentCoreObo` policy from step 10. `--yes` confirms that deletion; leave it off and the CLI asks first.
 
 Entra app registrations are not touched — they're just OAuth client configs that stay valid across tests. Only remove them if you're done for good.
 
@@ -597,27 +549,28 @@ real-world/
 │
 ├── agent/                 ← canonical OBO Strands agent
 │   ├── agent.py           ← copied into app/<name>/main.py by you in step 6
-│   ├── requirements.txt
+│   ├── pyproject.toml     ← runtime dependencies, copied next to main.py in step 6
+│   ├── requirements.txt   ← same dependencies, for running agent.py locally
 │   └── README.md
 │
 ├── deploy/                ← helper scripts that complement the AgentCore CLI
 │   ├── 01_create_providers.py           ← creates AgentCore Identity workload + provider
-│   ├── 02_patch_agentcore_json.py       ← adds Entra JWT auth + env vars to agentcore.json
+│   ├── 02_patch_agentcore_json.py       ← prints the Entra JWT authorizer; adds env vars to agentcore.json
 │   ├── 03_grant_agent_iam_permissions.py ← grants the auto-created role OBO permissions
 │   └── teardown.py                      ← deletes the Identity resources
 │
-├── agentcore/             ← (generated by `agentcore create`) CLI project config
-│   ├── agentcore.json
-│   ├── aws-targets.json
-│   └── cdk/
-│
-└── app/                   ← (generated by `agentcore create`)
-    └── <AGENT_RUNTIME_NAME>/
-        ├── main.py        ← you replace this with a copy of agent/agent.py
-        └── pyproject.toml
+└── <AGENT_RUNTIME_NAME>/  ← (created in steps 5-7) the AgentCore CLI project
+    ├── agentcore/
+    │   ├── agentcore.json
+    │   ├── aws-targets.json
+    │   └── cdk/
+    └── app/
+        └── <AGENT_RUNTIME_NAME>/
+            ├── main.py        ← a copy of agent/agent.py
+            └── pyproject.toml ← a copy of agent/pyproject.toml
 ```
 
-`agentcore/` and `app/` are created by the AgentCore CLI (`agentcore create`). You don't hand-write them — follow the Quick start steps.
+`<AGENT_RUNTIME_NAME>/` is created by the AgentCore CLI (`agentcore create`, `agentcore add runtime`) plus the two copies in step 6. You don't hand-write it — follow the Quick start steps.
 
 See [`ARCHITECTURE.md`](./ARCHITECTURE.md) for why we chose BFF over SPA-with-token, why `customJWTAuthorizer` is used on Runtime, and how requests flow through each layer.
 
