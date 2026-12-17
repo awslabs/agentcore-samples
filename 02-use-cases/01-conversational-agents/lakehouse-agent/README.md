@@ -929,6 +929,20 @@ Processed Date: 2024-01-18"
 
 ## Troubleshooting
 
+### Existing or interrupted deployments
+
+The setup steps record what they create in SSM Parameter Store: the RoleId of each IAM role under
+`/app/lakehouse-agent/role-ids/`, and the StackId of each runtime's CloudFormation stack under
+`/app/lakehouse-agent/stack-ids/`. Setup and cleanup change or delete a role or stack only when its record matches.
+
+- **A deployment made with an earlier version of this sample** has no records. Setup refuses its roles and stacks, and
+  cleanup leaves them in place. Each refusal names the role or stack it left alone. Remove them, then run the
+  notebooks again.
+- **An interrupted deploy:** run the same step again. A stack this sample created is recorded right after the deploy
+  attempt, so a re-run updates it and cleanup deletes it.
+- **A role or stack with the same name that is not from this sample** is never changed or deleted. Delete or rename it
+  yourself, or use another AWS account.
+
 ### Common Issues
 
 | Issue | Cause | Solution |

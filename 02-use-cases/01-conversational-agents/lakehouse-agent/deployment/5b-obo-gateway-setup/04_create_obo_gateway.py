@@ -216,10 +216,20 @@ def create_obo_gateway_role(config: SSMConfig) -> str:
 
     role_name = GATEWAY_ROLE_NAME
 
+    # Only AgentCore, acting for this account and Region, may assume the role.
+    source_arn = f"arn:aws:bedrock-agentcore:{config.region}:{config.account_id}:*"
     trust_policy = {
         "Version": "2012-10-17",
         "Statement": [
-            {"Effect": "Allow", "Principal": {"Service": "bedrock-agentcore.amazonaws.com"}, "Action": "sts:AssumeRole"}
+            {
+                "Effect": "Allow",
+                "Principal": {"Service": "bedrock-agentcore.amazonaws.com"},
+                "Action": "sts:AssumeRole",
+                "Condition": {
+                    "StringEquals": {"aws:SourceAccount": config.account_id},
+                    "ArnLike": {"aws:SourceArn": source_arn},
+                },
+            }
         ],
     }
 

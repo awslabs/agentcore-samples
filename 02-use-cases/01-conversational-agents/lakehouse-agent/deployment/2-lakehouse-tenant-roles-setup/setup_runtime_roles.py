@@ -13,8 +13,8 @@ runtime deploys: `create --role lakehouse-mcp` in notebook 04, `--role
 opensearch-mcp` in 05b, `--role lakehouse-agent` in 06. Notebook 09 runs
 `delete --role <key>` for each, after that runtime's stack delete succeeds.
 
-What each role's inline policy grants (all three also get ECR image pull,
-CloudWatch Logs, X-Ray writes, and ssm:GetParameter(s) on
+What each role's inline policy grants (all three also get CloudWatch Logs
+writes to their own runtime log groups, X-Ray writes, and ssm:GetParameter(s) on
 /app/lakehouse-agent/*):
 
     lakehouse-mcp    Athena query execution, Glue catalog reads, read/write on
@@ -23,8 +23,8 @@ CloudWatch Logs, X-Ray writes, and ssm:GetParameter(s) on
                      actions for model access
     opensearch-mcp   aoss:APIAccessAll on the one OpenSearch Serverless collection
     lakehouse-agent  Bedrock InvokeModel, Marketplace subscription actions,
-                     bedrock-agentcore:InvokeGateway / GetGateway on gateways in
-                     this account and region
+                     bedrock-agentcore:InvokeGateway / GetGateway on the one claims
+                     gateway named in /app/lakehouse-agent/gateway-arn
 
 The role names are fixed on purpose. The runtime deployment imports these roles
 by name instead of generating its own, and the OpenSearch collection's
@@ -37,7 +37,8 @@ Inputs read from SSM Parameter Store (each role reads only its own):
                      written by 3-s3tables-setup/setup_s3tables.py
     opensearch-mcp   /app/lakehouse-agent/opensearch-collection-arn
                      written by 5b-obo-gateway-setup/01_deploy_opensearch_collection.py
-    lakehouse-agent  (none)
+    lakehouse-agent  /app/lakehouse-agent/gateway-arn
+                     written by 5a-gateway-setup/create_gateway.py
 
 Each role this script creates gets an ownership record in SSM
 (/app/lakehouse-agent/role-ids/<role name> = the role's RoleId). Re-running
@@ -80,28 +81,46 @@ INLINE_POLICY_NAME = "AgentCoreRuntimePermissions"
 EXPECTED_INLINE = {INLINE_POLICY_NAME}
 EXPECTED_MANAGED: set[str] = set()
 
-# Trust policy shared by all three roles: only the AgentCore service may assume them.
-TRUST_POLICY: dict[str, Any] = {
-    "Version": "2012-10-17",
-    "Statement": [
+
+def trust_policy(region: str, account_id: str) -> dict[str, Any]:
+    """Trust policy shared by all three roles: only AgentCore, acting for this account and Region.
+
+    The aws:SourceAccount / aws:SourceArn condition is the one documented for
+    AgentCore Runtime execution roles (it stops another account's runtime from
+    using these roles).
+    """
+    return {
+        "Version": "2012-10-17",
+        "Statement": [
+            {
+                "Effect": "Allow",
+                "Principal": {"Service": "bedrock-agentcore.amazonaws.com"},
+                "Action": "sts:AssumeRole",
+                "Condition": {
+                    "StringEquals": {"aws:SourceAccount": account_id},
+                    "ArnLike": {"aws:SourceArn": f"arn:aws:bedrock-agentcore:{region}:{account_id}:*"},
+                },
+            }
+        ],
+    }
+
+
+def logs_statements(region: str, account_id: str) -> list[dict[str, Any]]:
+    """CloudWatch Logs on the runtimes' own log groups only (no container image, so no ECR grants)."""
+    runtime_groups = f"arn:aws:logs:{region}:{account_id}:log-group:/aws/bedrock-agentcore/runtimes/*"
+    return [
+        {"Effect": "Allow", "Action": ["logs:CreateLogGroup", "logs:DescribeLogStreams"], "Resource": runtime_groups},
         {
             "Effect": "Allow",
-            "Principal": {"Service": "bedrock-agentcore.amazonaws.com"},
-            "Action": "sts:AssumeRole",
-        }
-    ],
-}
-
-ECR_PULL_STATEMENT: dict[str, Any] = {
-    "Effect": "Allow",
-    "Action": [
-        "ecr:GetAuthorizationToken",
-        "ecr:BatchCheckLayerAvailability",
-        "ecr:GetDownloadUrlForLayer",
-        "ecr:BatchGetImage",
-    ],
-    "Resource": "*",
-}
+            "Action": ["logs:DescribeLogGroups"],
+            "Resource": f"arn:aws:logs:{region}:{account_id}:log-group:*",
+        },
+        {
+            "Effect": "Allow",
+            "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+            "Resource": f"{runtime_groups}:log-stream:*",
+        },
+    ]
 
 
 def ssm_read_statement(region: str, account_id: str) -> dict[str, Any]:
@@ -169,13 +188,12 @@ def lakehouse_mcp_policy(region: str, account_id: str, inputs: dict[str, str]) -
                 ],
                 "Resource": "*",
             },
-            {"Effect": "Allow", "Action": ["logs:*"], "Resource": "*"},
+            *logs_statements(region, account_id),
             {
                 "Effect": "Allow",
                 "Action": ["xray:PutTraceSegments", "xray:PutTelemetryRecords"],
                 "Resource": "*",
             },
-            ECR_PULL_STATEMENT,
             ssm_read_statement(region, account_id),
         ],
     }
@@ -193,9 +211,8 @@ def opensearch_mcp_policy(region: str, account_id: str, inputs: dict[str, str]) 
         "Version": "2012-10-17",
         "Statement": [
             {"Effect": "Allow", "Action": ["aoss:APIAccessAll"], "Resource": inputs["opensearch-collection-arn"]},
-            {"Effect": "Allow", "Action": ["logs:*"], "Resource": "*"},
+            *logs_statements(region, account_id),
             {"Effect": "Allow", "Action": ["xray:PutTraceSegments", "xray:PutTelemetryRecords"], "Resource": "*"},
-            ECR_PULL_STATEMENT,
             ssm_read_statement(region, account_id),
         ],
     }
@@ -229,10 +246,20 @@ def lakehouse_agent_policy(region: str, account_id: str, inputs: dict[str, str])
                     "bedrock-agentcore:InvokeGateway",
                     "bedrock-agentcore:GetGateway",
                 ],
-                "Resource": f"arn:aws:bedrock-agentcore:{region}:{account_id}:gateway/*",
+                # The exact gateway this sample created; no wildcard fallback.
+                "Resource": inputs["gateway-arn"],
             },
-            {"Effect": "Allow", "Action": ["logs:*", "xray:*"], "Resource": ["*"]},
-            ECR_PULL_STATEMENT,
+            *logs_statements(region, account_id),
+            {
+                "Effect": "Allow",
+                "Action": [
+                    "xray:PutTraceSegments",
+                    "xray:PutTelemetryRecords",
+                    "xray:GetSamplingRules",
+                    "xray:GetSamplingTargets",
+                ],
+                "Resource": "*",
+            },
             ssm_read_statement(region, account_id),
         ],
     }
@@ -258,7 +285,7 @@ ROLES: dict[str, dict[str, Any]] = {
         "name": "AgentCoreRuntimeRole-lakehouse-agent",
         "description": "AgentCore Runtime execution role for lakehouse data agent",
         "purpose": "agent-role",
-        "inputs": {},
+        "inputs": {"gateway-arn": "5a-gateway-setup/create_gateway.py"},
         "policy": lakehouse_agent_policy,
     },
 }
@@ -336,7 +363,7 @@ class RuntimeRoles:
             self.iam,
             self.ssm,
             role_name,
-            TRUST_POLICY,
+            trust_policy(self.region, self.account_id),
             description=spec["description"],
             tags=role_tags(spec["purpose"]),
         )

@@ -88,9 +88,9 @@ Docker is no longer required: the three AgentCore Runtimes are packaged as code 
 >   from `agentcore --version`.
 > - **Each runtime's IAM execution role is created at that runtime's own step**
 >   (`2-lakehouse-tenant-roles-setup/setup_runtime_roles.py create --role …`, just
->   before its deploy): two of the three role policies are scoped to resources that
->   only exist by then (the S3 bucket from Step 3, the OpenSearch collection from
->   Step 7).
+>   before its deploy): each role policy is scoped to a resource that only exists
+>   by then (the S3 bucket from Step 3, the claims gateway from Step 5, the OpenSearch
+>   collection from Step 7).
 > - **`aws-targets.json`** is written by the deploy script into the runtime's
 >   `agentcore/` directory from your caller identity and region. It contains your
 >   account ID; it is gitignored and must not be committed.

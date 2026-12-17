@@ -71,6 +71,7 @@ DEPLOYMENT_DIR = Path(__file__).resolve().parent  # .../lakehouse-agent/deployme
 SAMPLE_DIR = DEPLOYMENT_DIR.parent
 
 sys.path.insert(0, str(SAMPLE_DIR))
+from utils.iam_roles import LEFT, OK
 from utils.idp_config import get_idp_provider
 from utils.notebook_init import wait_for
 
@@ -83,6 +84,9 @@ DEPLOYED_STACK_STATES = ("CREATE_COMPLETE", "UPDATE_COMPLETE", "UPDATE_COMPLETE_
 PLACEHOLDER_ACCOUNT = "000000000000"
 PLACEHOLDER_DISCOVERY_URL = "https://idp.placeholder.invalid/.well-known/openid-configuration"
 ROLE_SCRIPT = "deployment/2-lakehouse-tenant-roles-setup/setup_runtime_roles.py"
+# Ownership record per runtime stack, same style as the role records:
+# /app/lakehouse-agent/stack-ids/<stack name> = the StackId this sample created.
+STACK_RECORD_KEY = "stack-ids/"
 
 NB_IDP = "01-deploy-idp.ipynb"
 NB_S3TABLES = "03-deploy-s3tables.ipynb"
@@ -268,6 +272,73 @@ def check_role_exists(project: Project, aws: AwsContext) -> str:
     return role_name
 
 
+def current_stack_id(cfn, stack_name: str) -> str | None:
+    """StackId of the live stack with this name, or None when there is none."""
+    try:
+        return cfn.describe_stacks(StackName=stack_name)["Stacks"][0]["StackId"]
+    except cfn.exceptions.ClientError as e:
+        error = e.response.get("Error", {})
+        if error.get("Code") == "ValidationError" and "does not exist" in error.get("Message", ""):
+            return None
+        raise
+
+
+def read_stack_record(ssm, stack_name: str) -> str | None:
+    """Recorded StackId for this stack, or None. Only ParameterNotFound means "no record"."""
+    try:
+        return ssm.get_parameter(Name=f"{SSM_PREFIX}{STACK_RECORD_KEY}{stack_name}")["Parameter"]["Value"]
+    except ssm.exceptions.ParameterNotFound:
+        return None
+    except Exception as err:
+        fail(f"Could not read the ownership record for stack {stack_name}: {err}. Nothing was changed.")
+
+
+def runtime_exists(control, runtime_name: str) -> bool:
+    """True if an AgentCore runtime with this name exists in the account and Region."""
+    kwargs: dict[str, str] = {}
+    while True:
+        page = control.list_agent_runtimes(**kwargs)
+        if any(r.get("agentRuntimeName") == runtime_name for r in page.get("agentRuntimes", [])):
+            return True
+        if not page.get("nextToken"):
+            return False
+        kwargs["nextToken"] = page["nextToken"]
+
+
+def check_stack_ownership(project: Project, aws: AwsContext) -> str | None:
+    """Refuse to deploy into a stack or runtime this sample did not create; return the owned StackId or None."""
+    name = project.stack_name()
+    stack_id = current_stack_id(aws.client("cloudformation"), name)
+    if stack_id is None:
+        runtime = project.deployed_runtime_name()
+        if runtime_exists(aws.client("bedrock-agentcore-control"), runtime):
+            fail(
+                f"AgentCore runtime {runtime} already exists and is not in a stack this sample created. "
+                "Nothing was changed. Delete or rename that runtime, then re-run this step."
+            )
+        return None
+    if read_stack_record(aws.ssm, name) != stack_id:
+        fail(
+            f"CloudFormation stack {name} already exists and this sample has no matching ownership record for it. "
+            "Nothing was changed. Delete or rename that stack, then re-run this step."
+        )
+    print(f"✅ Stack {name} was created by this sample (ownership record matches)")
+    return stack_id
+
+
+def record_new_stack(project: Project, aws: AwsContext, stack_before: str | None) -> None:
+    """After a deploy attempt, record the StackId of a stack this run created (even if the deploy failed)."""
+    if stack_before is not None:
+        return
+    name = project.stack_name()
+    stack_id = current_stack_id(aws.client("cloudformation"), name)
+    if stack_id is not None:
+        aws.ssm.put_parameter(
+            Name=f"{SSM_PREFIX}{STACK_RECORD_KEY}{name}", Value=stack_id, Type="String", Overwrite=True
+        )
+        print(f"   ✅ Recorded ownership of stack {name}")
+
+
 def authorizer(project: Project, aws: AwsContext, idp: str) -> dict:
     """customJwtAuthorizer for this runtime, from the same SSM keys the toolkit scripts read."""
     if idp == "okta":
@@ -392,6 +463,7 @@ def deploy(project: Project, cli: str) -> None:
     """Steps 2-6: check, inject, validate and deploy via the CLI, restore, store outputs in SSM."""
     aws = AwsContext()
     check_role_exists(project, aws)
+    stack_before = check_stack_ownership(project, aws)
     idp = get_idp_provider(aws.ssm)
     print(f"✅ IdP: {idp} · region: {aws.region}")
 
@@ -412,6 +484,7 @@ def deploy(project: Project, cli: str) -> None:
         run_cli(cli, project.root, "deploy", "--yes", "--verbose")
     finally:
         project.config_path.write_bytes(original)  # never leave deployment values in a tracked file
+        record_new_stack(project, aws, stack_before)
         print(f"\n↩️  Restored placeholders in {project.config_path.relative_to(SAMPLE_DIR)}")
 
     print("\n💾 Storing runtime ARN/ID in SSM Parameter Store...")
@@ -426,9 +499,12 @@ def deploy(project: Project, cli: str) -> None:
 # ─────────────────────────────────────────────────────────────────────────
 
 
-def destroy(project: Project, assume_yes: bool) -> None:
-    """Delete the runtime's stack and SSM keys; keep the execution role."""
-    session = boto3.Session()
+def destroy(project: Project, assume_yes: bool, session=None) -> int:
+    """Delete the runtime's stack and SSM keys if this sample created the stack; keep the execution role.
+
+    Returns OK (0), or LEFT (3) when the stack exists without a matching ownership record and was left in place.
+    """
+    session = session or boto3.Session()
     region = session.region_name
     if not region:
         fail("No AWS region configured.")
@@ -438,9 +514,17 @@ def destroy(project: Project, assume_yes: bool) -> None:
             fail("Refusing to prompt on a non-terminal stdin; re-run with --destroy --yes.")
         if input(f"Delete stack {name} in {region} and its SSM keys? (yes/no): ").strip().lower() != "yes":
             print("Cancelled.")
-            return
+            return OK
 
     cfn = session.client("cloudformation", region_name=region)
+    ssm = session.client("ssm", region_name=region)
+    stack_id = current_stack_id(cfn, name)
+    if stack_id is not None and read_stack_record(ssm, name) != stack_id:
+        print(
+            f"⚠️  Stack {name} exists but this sample has no ownership record for it, so it and its SSM keys "
+            f"were left in place. If it is yours, delete it with: aws cloudformation delete-stack --stack-name {name}"
+        )
+        return LEFT
     print(f"🗑️  Deleting stack {name} ...")
     cfn.delete_stack(StackName=name)
 
@@ -479,8 +563,7 @@ def destroy(project: Project, assume_yes: bool) -> None:
     wait_for(f"Stack {name} delete", _stack_gone, interval=15, timeout=15 * 80)
     print(f"   ✅ Stack {name} deleted")
 
-    ssm = session.client("ssm", region_name=region)
-    for key in (*project.spec.ssm_runtime_keys, *project.spec.extra_ssm_keys):
+    for key in (*project.spec.ssm_runtime_keys, *project.spec.extra_ssm_keys, f"{STACK_RECORD_KEY}{name}"):
         try:
             ssm.delete_parameter(Name=f"{SSM_PREFIX}{key}")
             print(f"   ✅ Deleted {SSM_PREFIX}{key}")
@@ -495,6 +578,7 @@ def destroy(project: Project, assume_yes: bool) -> None:
         "\nℹ️  The execution role is left in place. Delete it with:\n"
         f"   python {ROLE_SCRIPT} delete --role {project.selector}"
     )
+    return OK
 
 
 def main(argv=None) -> int:
@@ -507,7 +591,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     project = Project(args.runtime)
     if args.destroy:
-        destroy(project, args.yes)
+        return destroy(project, args.yes)
     else:
         deploy(project, resolve_agentcore_cli())
     return 0

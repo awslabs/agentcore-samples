@@ -196,7 +196,8 @@ class GatewaySetup:
 
         role_name = f"agentcore-{gateway_name}-role"
 
-        # Trust policy for AgentCore Gateway
+        source_arn = f"arn:aws:bedrock-agentcore:{self.config.region}:{self.config.account_id}:*"
+        # Trust policy for AgentCore Gateway: only AgentCore, acting for this account and Region
         trust_policy = {
             "Version": "2012-10-17",
             "Statement": [
@@ -204,6 +205,10 @@ class GatewaySetup:
                     "Effect": "Allow",
                     "Principal": {"Service": "bedrock-agentcore.amazonaws.com"},
                     "Action": "sts:AssumeRole",
+                    "Condition": {
+                        "StringEquals": {"aws:SourceAccount": self.config.account_id},
+                        "ArnLike": {"aws:SourceArn": source_arn},
+                    },
                 }
             ],
         }
