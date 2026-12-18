@@ -22,7 +22,7 @@ User ──> AgentCore runtime ──> Strands Travel Agent
 - AWS CLI configured with credentials
 - Amazon Bedrock model access (Claude Haiku 4.5 in your region)
 - **CloudWatch Transaction Search enabled** — see
-  [`05-infrastructure-as-code/01-enable-transaction-search/`](../../../../05-infrastructure-as-code/01-enable-transaction-search/)
+  [AWS CLI steps](../../../../06-observe-evaluate-optimize-your-agent/README.md#before-you-start--enable-observability-infrastructure)
   or enable via the [AWS Console](https://console.aws.amazon.com/cloudwatch/home#xray:settings/transaction-search)
 
 ## Quick Start
