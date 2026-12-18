@@ -521,7 +521,7 @@
         $("workspace").innerHTML = `<div class="empty" style="grid-column:1/-1">
           <strong>${escapeHtml(error.message)}</strong><br><br>
           Serve this folder over HTTP, then reopen the page:<br><br>
-          <code>python -m http.server 8765</code> and browse to <code>http://localhost:8765/review_app.html</code></div>`;
+          <code>python -m http.server 8765 --bind 127.0.0.1</code> and browse to <code>http://127.0.0.1:8765/review_app.html</code></div>`;
       }
     }
 

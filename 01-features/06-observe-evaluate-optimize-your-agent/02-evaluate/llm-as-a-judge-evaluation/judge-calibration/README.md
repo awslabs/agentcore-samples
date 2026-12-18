@@ -99,8 +99,8 @@ Each generated example records its source session in `metadata.source.session_id
 `bundle` locks the workbook into `output/review_cases.json` and records a `bundle_version` that covers both the ground truth and the session evidence. Serve the folder and open the review application:
 
 ```bash
-python -m http.server 8765
-# Browse to http://localhost:8765/review_app.html
+python -m http.server 8765 --bind 127.0.0.1
+# Browse to http://127.0.0.1:8765/review_app.html
 ```
 
 Each reviewer enters a reviewer ID, scores every case from 1 to 5, and records confidence, critical-failure and insufficient-evidence flags, failed rubric dimensions, and a rationale. Judge scores are never shown. **Export review** downloads `review-<reviewer-id>.json`; save each export to `output/reviews/`.
@@ -158,9 +158,9 @@ A run in us-west-2 on 19 November 2026, with three example reviewers in place of
 | Repeatability, within one point | at least 0.90 | 1.00 | 1.00 |
 | **Decision** | | **FAIL** | PASS |
 
-Both judges caught every critical failure. v1 failed in the other direction: it scored correct answers 3 or 4 because they did not restate every detail. v2's rule "score 5 if every assertion is met and the response is grounded in tool results" closes most of that gap. Three held-out cases show the mechanics, not a certified judge: with one failure case and no false pass, the 95% upper bound on the severe false-pass rate is still 0.79.
+Both judges caught every critical failure. v1 failed in the other direction: it scored correct answers 3 or 4 because they did not restate every detail. v2's rule "score 5 if every assertion is met and the response is grounded in tool results" closes most of that gap. Three held-out cases show the mechanics, not a certified judge: with one failure case and no false pass, the 95% Wilson upper bound on the severe false-pass rate is still 0.79.
 
-The built-in judge's triage was useful but not authoritative: one of its three failures was a correct session. On replay, v2 flagged a real slip: the agent got "No coverage rule found" from a tool and still told the claimant the car was covered. A single stored session would not have shown it.
+The built-in judge's triage was useful but not authoritative: one of its three failures was a correct session. On replay, v2 flagged a potential regression: the agent got "No coverage rule found" from a tool and told the claimant the car was covered. A single stored session would not have shown it.
 
 ## Adapting the sample
 
