@@ -44,5 +44,7 @@ Run each script directly with Python:
 
 ```bash
 python 04-quickstart-boto3.py
+# The SDK quickstart needs a memory execution role; the boto3 script creates this one.
+export MEMORY_EXECUTION_ROLE_ARN="arn:aws:iam::$(aws sts get-caller-identity --query Account --output text):role/AgentCoreMemoryExecutionRole"
 python 05-quickstart-agentcore-sdk.py
 ```

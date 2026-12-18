@@ -35,7 +35,7 @@ The travel agent scripts (`custom_span_creation.py`, `span_filters.py`, `attribu
 - AWS CLI configured with credentials
 - Amazon Bedrock model access (Claude Haiku 4.5)
 - **CloudWatch Transaction Search enabled** (required before any traces appear):
-  - Use IaC: [`05-infrastructure-as-code/01-enable-transaction-search/`](../../../05-infrastructure-as-code/01-enable-transaction-search/)
+  - CLI: [AWS CLI steps](../README.md#before-you-start--enable-observability-infrastructure)
   - Or via Console: [CloudWatch > X-Ray settings > Transaction Search](https://console.aws.amazon.com/cloudwatch/home#xray:settings/transaction-search)
 
 ```bash

@@ -23,7 +23,7 @@ code changes.
 - AWS credentials configured
 - Amazon Bedrock model access (Claude Haiku 4.5)
 - **CloudWatch Transaction Search enabled** — required before traces appear:
-  - IaC: [`05-infrastructure-as-code/01-enable-transaction-search/`](../../../../05-infrastructure-as-code/01-enable-transaction-search/)
+  - CLI: [AWS CLI steps](../../../../01-features/06-observe-evaluate-optimize-your-agent/README.md#before-you-start--enable-observability-infrastructure)
   - Console: [CloudWatch > X-Ray settings > Transaction Search](https://console.aws.amazon.com/cloudwatch/home#xray:settings/transaction-search)
 
 ## Quick Start
