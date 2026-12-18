@@ -87,6 +87,33 @@ while time.time() < deadline:
     time.sleep(5)
 print("Status:", status)
 
+# Add the strategy before writing events: long-term extraction only processes
+# events created after a strategy is ACTIVE, so earlier events are never extracted.
+control.update_memory(
+    memoryId=memory_id,
+    clientToken=str(uuid.uuid4()),
+    memoryStrategies={
+        "addMemoryStrategies": [
+            {
+                "semanticMemoryStrategy": {
+                    "name": "UserFacts",
+                    "namespaceTemplates": ["/users/{actorId}/facts/"],
+                }
+            }
+        ]
+    },
+)
+
+# UpdateMemory is asynchronous. Wait for ACTIVE before relying on the new strategy —
+# extraction only runs once it is applied, and DeleteMemory below is rejected while
+# the resource is still UPDATING.
+deadline = time.time() + 300
+while time.time() < deadline:
+    status = control.get_memory(memoryId=memory_id)["memory"]["status"]
+    if status == "ACTIVE":
+        break
+    time.sleep(5)
+
 data.create_event(
     memoryId=memory_id,
     actorId=ACTOR_ID,
@@ -122,43 +149,21 @@ if events:
     )
     print(full["event"]["payload"])
 
-control.update_memory(
-    memoryId=memory_id,
-    clientToken=str(uuid.uuid4()),
-    memoryStrategies={
-        "addMemoryStrategies": [
-            {
-                "semanticMemoryStrategy": {
-                    "name": "UserFacts",
-                    "namespaceTemplates": ["/users/{actorId}/facts/"],
-                }
-            }
-        ]
-    },
-)
+# Extraction is asynchronous and often takes longer than a minute: poll for up to 3 minutes.
+hits = []
+deadline = time.time() + 180
+while not hits and time.time() < deadline:
+    time.sleep(15)
+    hits = data.retrieve_memory_records(
+        memoryId=memory_id,
+        namespace=f"/users/{ACTOR_ID}/facts",
+        searchCriteria={
+            "searchQuery": "What programming language does the user prefer?",
+            "topK": 3,
+        },
+    )["memoryRecordSummaries"]
 
-# UpdateMemory is asynchronous. Wait for ACTIVE before relying on the new strategy —
-# extraction only runs once it is applied, and DeleteMemory below is rejected while
-# the resource is still UPDATING.
-deadline = time.time() + 300
-while time.time() < deadline:
-    status = control.get_memory(memoryId=memory_id)["memory"]["status"]
-    if status == "ACTIVE":
-        break
-    time.sleep(5)
-
-# Extraction is asynchronous — give it ~90s before retrieving.
-time.sleep(90)
-
-hits = data.retrieve_memory_records(
-    memoryId=memory_id,
-    namespace=f"/users/{ACTOR_ID}/facts",
-    searchCriteria={
-        "searchQuery": "What programming language does the user prefer?",
-        "topK": 3,
-    },
-)["memoryRecordSummaries"]
-
+print(f"Retrieved {len(hits)} long-term memory record(s)")
 for h in hits:
     print(h["content"]["text"])
 
