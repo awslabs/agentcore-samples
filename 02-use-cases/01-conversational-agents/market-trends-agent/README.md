@@ -82,7 +82,7 @@ uv run python deploy.py \
 - `--region`: AWS region (default: your AWS profile's region, else us-east-1)
 - `--skip-checks`: Skip prerequisite validation
 
-`deploy.py` uses AgentCore Runtime direct code deployment: it installs the ARM64 Linux dependencies locally with uv, zips them with the agent code, uploads the zip to an S3 bucket it creates (`agentcore-market-trends-<account>-<region>`) and creates or updates the runtime. It also creates the AgentCore Memory and the execution role, and saves the runtime ARN to `.agent_arn`. Re-run it after changing the code to update the runtime in place.
+`deploy.py` uses AgentCore Runtime direct code deployment: it installs the ARM64 Linux dependencies locally with uv, zips them with the agent code, uploads the zip to an S3 bucket it creates (`agentcore-market-trends-<account>-<region>`) and creates or updates the runtime. It also creates the AgentCore Memory and the execution role, and saves the runtime ARN to `.agent_arn` (and to `.agent_arns`, which `cleanup.py` reads). If `.agent_arn` already names a different runtime, `deploy.py` keeps it and only adds the new ARN to `.agent_arns`. Re-run it after changing the code to update the runtime in place.
 
 4. **Test the Agent**
 ```bash
@@ -919,33 +919,97 @@ aws logs tail /aws/bedrock-agentcore/evaluations/results/<config-id> --follow
 
 ## Cleanup
 
-> **Order matters:** Run the [Cleanup Evaluators](#cleanup-evaluators) block above **before** running `cleanup.py`. The top-level `cleanup.py` only handles agent-side resources (runtime, memory, S3 code package, SSM, `MarketTrendsAgentRole`, plus ECR/CodeBuild leftovers from older container-based deploys). It does **not** delete the 5 evaluator Lambdas, the 2 evaluator IAM roles (`MarketTrendsEvalExecutionRole`, `MarketTrendsEvalLambdaRole`), the evaluator registrations, or the online evaluation config.
+Clean up in this order. Each earlier step uses the runtime or its execution role.
 
-### Complete Resource Cleanup
+1. If you ran the optimization workflow, run `uv run python optimization/optimize_agent.py --cleanup --state-file optimization/state.json` first. Its gateway and A/B test point at this runtime and its role.
+2. Run [Cleanup Evaluators](#cleanup-evaluators) if you deployed evaluators.
+3. Remove the agent runtimes as described below.
+
+Use [Clean Up the Skill Runtime](#clean-up-the-skill-runtime) for the separate AgentSkills deployment.
+
+### Remove the agent runtime
+
+From the same checkout and AWS account used for `deploy.py`, preview the targets and confirm the runtime ARNs. Cleanup uses the Region in each recorded ARN, so you don't need `--region`.
 
 ```bash
-# Complete cleanup (removes everything)
-uv run python cleanup.py
-
-# Preview what would be deleted (dry run)
 uv run python cleanup.py --dry-run
-
-# Keep IAM roles (useful if shared with other projects)
-uv run python cleanup.py --skip-iam
-
-# Cleanup in different region
-uv run python cleanup.py --region "<aws_region>"
 ```
 
-**What gets cleaned up:**
-- AgentCore Runtime instances
-- AgentCore Memory instances
-- S3 code package bucket (`agentcore-market-trends-<account>-<region>`)
-- ECR repositories, CodeBuild projects and S3 build artifacts from older container-based deploys
-- SSM parameters
-- IAM roles and policies (unless `--skip-iam`)
-- Local deployment files
+`deploy.py` records every runtime it deploys from this checkout in `.agent_arns`, including the `market_trends_agent_v2` canary from the optimization workflow. `.agent_arn` keeps naming the first runtime. Cleanup removes every recorded runtime and only the exact S3 code package each runtime uses. `deploy.py` records each runtime ARN as soon as AWS creates the runtime, before it waits for `READY`, so a runtime from an interrupted deploy still shows up here. Cleanup waits while a runtime is still `CREATING` or `UPDATING`.
 
+```bash
+uv run python cleanup.py
+```
+
+> **Changed default:** Earlier versions of `cleanup.py` deleted `MarketTrendsAgentRole` by default. `cleanup.py` now never deletes the execution role, and `--skip-iam` is a deprecated option that has no effect. IAM roles are account-wide and `deploy.py` gives every `--agent-name` the same default role, so a runtime in another Region or checkout may still use it. Cleanup prints the role ARN it kept.
+
+If cleanup is interrupted, rerun it before redeploying. `.market-trends-cleanup.json` keeps the exact targets until cleanup finishes, and `deploy.py` refuses to run while that file exists. If you change your mind about a pending cleanup, inspect the saved targets and then remove the file. The runtimes and records are left as they are. Anything the interrupted run already deleted stays deleted.
+
+```bash
+cat .market-trends-cleanup.json   # note the runtime, code package, and role ARNs
+rm .market-trends-cleanup.json
+```
+
+#### Delete the execution role
+
+After the last Market Trends deployment in the account is gone, you can delete the role yourself. First check every enabled Region for a runtime that still uses it. Keep the role if any Region's check fails or returns a runtime.
+
+```bash
+ROLE_ARN=$(aws iam get-role --role-name MarketTrendsAgentRole --query Role.Arn --output text)
+for region in $(aws account list-regions --region-opt-status-contains ENABLED ENABLED_BY_DEFAULT \
+    --query 'Regions[].RegionName' --output text); do
+  for id in $(aws bedrock-agentcore-control list-agent-runtimes --region "$region" \
+      --query 'agentRuntimes[].agentRuntimeId' --output text); do
+    aws bedrock-agentcore-control get-agent-runtime --region "$region" --agent-runtime-id "$id" \
+      --query "[agentRuntimeArn, roleArn]" --output text | grep -F "$ROLE_ARN"
+  done
+done
+```
+
+If the loop prints nothing and reported no errors, delete the role:
+
+```bash
+aws iam delete-role-policy --role-name MarketTrendsAgentRole --policy-name MarketTrendsAgentComprehensivePolicy
+aws iam delete-role --role-name MarketTrendsAgentRole
+```
+
+#### Older container deployments
+
+Earlier versions of this sample deployed a container and created resources that `cleanup.py` no longer deletes. They have fixed names, so the script can't tell whether another checkout still uses them. Check that nothing else uses them, then delete them in the Region of that deployment.
+
+```bash
+REGION=us-east-1  # Set to the Region of the old container deployment.
+aws ecr describe-repositories --region "$REGION" --repository-names bedrock-agentcore-market_trends_agent
+aws codebuild batch-get-projects --region "$REGION" --names bedrock-agentcore-market_trends_agent-builder
+```
+
+```bash
+aws ecr delete-repository --region "$REGION" --repository-name bedrock-agentcore-market_trends_agent --force
+aws codebuild delete-project --region "$REGION" --name bedrock-agentcore-market_trends_agent-builder
+```
+
+If you deployed the container with a custom agent name, replace `market_trends_agent` with that name. The old deploy also created a CodeBuild role whose name starts with `AmazonBedrockAgentCoreSDKCodeBuild-<region>-`. Remove it in the IAM console after you confirm that no other CodeBuild project uses it. If no runtime ARN was saved, verify resources from the original deployment before you remove them manually.
+
+### Remove shared resources after the last deployment
+
+Market Trends deployments in an account and Region can share memory, the SSM parameter that points to it, and the code bucket. After retiring the last deployment that uses them, use its AWS profile and Region to inspect the memory ARN.
+
+```bash
+REGION=us-east-1  # Set to the deployment Region.
+PARAM=/bedrock-agentcore/market-trends-agent/memory-arn
+MEMORY_ARN=$(aws ssm get-parameter --region "$REGION" --name "$PARAM" --query Parameter.Value --output text)
+aws bedrock-agentcore-control get-memory --region "$REGION" --memory-id "${MEMORY_ARN##*/}"
+```
+
+After verifying the memory and its consumers, delete that memory and its pointer. The final command removes the code bucket only if it is empty.
+
+```bash
+aws bedrock-agentcore-control delete-memory --region "$REGION" --memory-id "${MEMORY_ARN##*/}" && \
+  aws ssm delete-parameter --region "$REGION" --name "$PARAM"
+ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+aws s3api delete-bucket --region "$REGION" --expected-bucket-owner "$ACCOUNT" \
+  --bucket "agentcore-market-trends-${ACCOUNT}-${REGION}"
+```
 
 ## Security
 

@@ -1,385 +1,213 @@
 #!/usr/bin/env python3
-"""
-Complete Market Trends Agent Cleanup Script
-Removes all resources created by deploy.py including:
-- AgentCore Runtime instances
-- AgentCore Memory instances
-- ECR repositories
-- IAM roles and policies
-- SSM parameters
-- CodeBuild projects
-- S3 artifacts
-"""
+"""Remove the Market Trends runtimes recorded by deploy.py and their code packages."""
 
 import argparse
-import logging
+import json
+import sys
+import time
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
-# Configure logging
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
-logger = logging.getLogger(__name__)
+ROOT = Path(__file__).resolve().parent
+PRIMARY_RECORD = ".agent_arn"
+RECORDS = ".agent_arns"
+PENDING = ".market-trends-cleanup.json"
+TRANSITIONAL = {"CREATING", "UPDATING", "DELETING"}
+WAIT_ATTEMPTS = 120
+WAIT_SECONDS = 5
+
+EPILOG = """\
+Execution role:
+  This script never deletes the execution role. Earlier versions deleted
+  MarketTrendsAgentRole by default; that default has changed. IAM roles are account-wide
+  and deploy.py gives every --agent-name the same default role, so a runtime in another
+  Region or checkout may still use it. Cleanup prints the role ARN; see the README Cleanup
+  section to check for other users and delete it yourself.
+  --skip-iam is deprecated and has no effect, because the role is always preserved.
+
+Order:
+  Run optimization/optimize_agent.py --cleanup and the evaluator cleanup first. Their
+  gateway, A/B test, and online evaluation use this runtime and its role.
+"""
 
 
-class MarketTrendsAgentCleaner:
-    """Complete cleaner for Market Trends Agent resources"""
+def read_runtime(control, runtime_id):
+    try:
+        return control.get_agent_runtime(agentRuntimeId=runtime_id)
+    except control.exceptions.ResourceNotFoundException:
+        return None
 
-    def __init__(self, region: str = "us-east-1"):
-        self.region = region
-        self.agent_name = "market_trends_agent"
-        self.role_name = "MarketTrendsAgentRole"
 
-        # Initialize AWS clients
-        self.iam_client = boto3.client("iam", region_name=region)
-        self.ecr_client = boto3.client("ecr", region_name=region)
-        self.ssm_client = boto3.client("ssm", region_name=region)
-        self.codebuild_client = boto3.client("codebuild", region_name=region)
-        self.s3_client = boto3.client("s3", region_name=region)
+def parse_arn(arn):
+    prefix, partition, service, region, account, resource = arn.split(":", 5)
+    if (prefix, service) != ("arn", "bedrock-agentcore") or not resource.startswith("runtime/"):
+        raise ValueError(f"Expected an AgentCore runtime ARN, found {arn}.")
+    return partition, region, account, resource.removeprefix("runtime/")
 
-        try:
-            from bedrock_agentcore.memory import MemoryClient
 
-            self.memory_client = MemoryClient(region_name=region)
-            self.agentcore_control = boto3.client("bedrock-agentcore-control", region_name=region)
-            self.agentcore_available = True
-        except ImportError:
-            logger.warning("bedrock-agentcore SDK not available - skipping AgentCore cleanup")
-            self.agentcore_available = False
+def code_package(s3, runtime, account, region):
+    """Only the specific CodeZip object written by deploy.py belongs to this runtime."""
+    location = runtime.get("agentRuntimeArtifact", {}).get("codeConfiguration", {}).get("code", {}).get("s3", {})
+    bucket = f"agentcore-market-trends-{account}-{region}"
+    key = f"{runtime['agentRuntimeName']}/market_trends_agent.zip"
+    if (location.get("bucket"), location.get("prefix")) != (bucket, key):
+        return None
+    target = {"Bucket": bucket, "Key": key, "ExpectedBucketOwner": account}
+    if location.get("versionId"):
+        target["VersionId"] = location["versionId"]
+    try:
+        metadata = s3.head_object(**target)
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] in {"404", "NoSuchKey", "NoSuchVersion", "NoSuchBucket"}:
+            return None
+        raise
+    if metadata.get("VersionId"):
+        target["VersionId"] = metadata["VersionId"]
+    return {**target, "IfMatch": metadata["ETag"]}
 
-    def cleanup_agentcore_runtime(self):
-        """Remove AgentCore Runtime instances"""
-        if not self.agentcore_available:
-            logger.info("Skipping AgentCore Runtime cleanup (SDK not available)")
+
+def delete_runtime(control, runtime_id):
+    """Delete the runtime, waiting through CREATING/UPDATING (ConflictException) and DELETING."""
+    status = None
+    for _ in range(WAIT_ATTEMPTS):
+        runtime = read_runtime(control, runtime_id)
+        if runtime is None:
             return
-
-        logger.info("🗑️  Cleaning up AgentCore Runtime instances...")
-
-        try:
-            # Check if .agent_arn file exists
-            arn_file = Path(".agent_arn")
-            if arn_file.exists():
-                with open(arn_file, "r") as f:
-                    agent_arn = f.read().strip()
-
-                logger.info(f"   Found agent ARN: {agent_arn}")
-
-                # Try to delete the runtime
-                try:
-                    # Extract agent ID from ARN
-                    agent_id = agent_arn.split("/")[-1]
-                    logger.info(f"   Deleting runtime: {agent_id}")
-
-                    # Delete the runtime via bedrock-agentcore-control
-                    self.agentcore_control.delete_agent_runtime(agentRuntimeId=agent_id)
-                    logger.info("   ✅ AgentCore Runtime deleted successfully")
-
-                    # Remove the ARN file
-                    arn_file.unlink()
-                    logger.info("   ✅ Removed .agent_arn file")
-
-                except Exception as e:
-                    logger.warning(f"   ⚠️  Could not delete runtime: {e}")
-                    logger.info("   💡 Runtime may need manual cleanup in AWS Console")
-            else:
-                logger.info("   📋 No .agent_arn file found - no runtime to clean up")
-
-        except Exception as e:
-            logger.error(f"   ❌ Error during AgentCore Runtime cleanup: {e}")
-
-    def cleanup_agentcore_memory(self):
-        """Remove AgentCore Memory instances"""
-        if not self.agentcore_available:
-            logger.info("Skipping AgentCore Memory cleanup (SDK not available)")
-            return
-
-        logger.info("🗑️  Cleaning up AgentCore Memory instances...")
-
-        try:
-            memories = self.memory_client.list_memories()
-            market_memories = [m for m in memories if m.get("id", "").startswith("MarketTrendsAgentMultiStrategy-")]
-
-            if market_memories:
-                logger.info(f"   Found {len(market_memories)} memory instances to delete")
-
-                for memory in market_memories:
-                    memory_id = memory.get("id")
-                    status = memory.get("status")
-
-                    try:
-                        logger.info(f"   Deleting memory: {memory_id} (status: {status})")
-                        self.memory_client.delete_memory(memory_id)
-                        logger.info(f"   ✅ Deleted memory: {memory_id}")
-                    except Exception as e:
-                        logger.warning(f"   ⚠️  Could not delete memory {memory_id}: {e}")
-
-                # Remove local memory ID file
-                memory_id_file = Path(".memory_id")
-                if memory_id_file.exists():
-                    memory_id_file.unlink()
-                    logger.info("   ✅ Removed .memory_id file")
-
-            else:
-                logger.info("   📋 No MarketTrendsAgent memory instances found")
-
-        except Exception as e:
-            logger.error(f"   ❌ Error during AgentCore Memory cleanup: {e}")
-
-    def cleanup_ssm_parameters(self):
-        """Remove SSM parameters"""
-        logger.info("🗑️  Cleaning up SSM parameters...")
-
-        param_name = "/bedrock-agentcore/market-trends-agent/memory-id"
-
-        try:
-            self.ssm_client.delete_parameter(Name=param_name)
-            logger.info(f"   ✅ Deleted SSM parameter: {param_name}")
-        except self.ssm_client.exceptions.ParameterNotFound:
-            logger.info(f"   📋 SSM parameter not found: {param_name}")
-        except Exception as e:
-            logger.warning(f"   ⚠️  Could not delete SSM parameter: {e}")
-
-    def cleanup_ecr_repository(self):
-        """Remove ECR repository"""
-        logger.info("🗑️  Cleaning up ECR repository...")
-
-        repo_name = f"bedrock-agentcore-{self.agent_name}"
-
-        try:
-            # First, delete all images in the repository
+        status = runtime["status"]
+        if status == "DELETE_FAILED":
+            raise RuntimeError(f"Runtime deletion failed: {runtime.get('failureReason', runtime_id)}")
+        if status not in TRANSITIONAL:
             try:
-                images = self.ecr_client.list_images(repositoryName=repo_name)
-                if images["imageIds"]:
-                    logger.info(f"   Deleting {len(images['imageIds'])} images from repository")
-                    self.ecr_client.batch_delete_image(repositoryName=repo_name, imageIds=images["imageIds"])
-                    logger.info("   ✅ Deleted all images from repository")
-            except Exception as e:
-                logger.warning(f"   ⚠️  Could not delete images: {e}")
+                control.delete_agent_runtime(agentRuntimeId=runtime_id)
+            except control.exceptions.ResourceNotFoundException:
+                return
+            except control.exceptions.ConflictException:
+                pass
+        time.sleep(WAIT_SECONDS)
+    raise TimeoutError(f"Runtime {runtime_id} is still {status}. Run cleanup again to finish.")
 
-            # Delete the repository
-            self.ecr_client.delete_repository(repositoryName=repo_name, force=True)
-            logger.info(f"   ✅ Deleted ECR repository: {repo_name}")
 
-        except self.ecr_client.exceptions.RepositoryNotFoundException:
-            logger.info(f"   📋 ECR repository not found: {repo_name}")
-        except Exception as e:
-            logger.warning(f"   ⚠️  Could not delete ECR repository: {e}")
+def recorded_arns(root):
+    arns = []
+    for name in (PRIMARY_RECORD, RECORDS):
+        path = root / name
+        if path.exists():
+            arns += [arn for arn in path.read_text().split() if arn not in arns]
+    return arns
 
-    def cleanup_codebuild_project(self):
-        """Remove CodeBuild project"""
-        logger.info("🗑️  Cleaning up CodeBuild project...")
 
-        project_name = f"bedrock-agentcore-{self.agent_name}-builder"
-
-        try:
-            self.codebuild_client.delete_project(name=project_name)
-            logger.info(f"   ✅ Deleted CodeBuild project: {project_name}")
-        except self.codebuild_client.exceptions.InvalidInputException:
-            logger.info(f"   📋 CodeBuild project not found: {project_name}")
-        except Exception as e:
-            logger.warning(f"   ⚠️  Could not delete CodeBuild project: {e}")
-
-    def cleanup_s3_artifacts(self):
-        """Remove S3 artifacts (best effort)"""
-        logger.info("🗑️  Cleaning up S3 artifacts...")
-
-        # Code package bucket created by deploy.py
-        try:
-            account_id = boto3.client("sts").get_caller_identity()["Account"]
-            code_bucket = f"agentcore-market-trends-{account_id}-{self.region}"
-            objects = self.s3_client.list_objects_v2(Bucket=code_bucket, Prefix=f"{self.agent_name}/")
-            for obj in objects.get("Contents", []):
-                self.s3_client.delete_object(Bucket=code_bucket, Key=obj["Key"])
-            logger.info("   ✅ Deleted code package from %s", code_bucket)
-            if not self.s3_client.list_objects_v2(Bucket=code_bucket).get("KeyCount"):
-                self.s3_client.delete_bucket(Bucket=code_bucket)
-                logger.info("   ✅ Deleted empty bucket %s", code_bucket)
-        except self.s3_client.exceptions.NoSuchBucket:
-            logger.info("   📋 No code package bucket found")
-        except (BotoCoreError, ClientError) as e:
-            logger.warning("   ⚠️  Could not clean code package bucket: %s", e)
-
-        try:
-            # List buckets and look for CodeBuild artifacts (older container-based deploys)
-            buckets = self.s3_client.list_buckets()
-
-            for bucket in buckets["Buckets"]:
-                bucket_name = bucket["Name"]
-
-                # Look for CodeBuild artifact buckets
-                if "codebuild" in bucket_name.lower() and self.region in bucket_name:
-                    try:
-                        # List objects with our agent prefix
-                        objects = self.s3_client.list_objects_v2(Bucket=bucket_name, Prefix=self.agent_name)
-
-                        if "Contents" in objects:
-                            logger.info(f"   Found {len(objects['Contents'])} artifacts in bucket: {bucket_name}")
-
-                            # Delete objects
-                            delete_objects = [{"Key": obj["Key"]} for obj in objects["Contents"]]
-                            if delete_objects:
-                                self.s3_client.delete_objects(
-                                    Bucket=bucket_name,
-                                    Delete={"Objects": delete_objects},
-                                )
-                                logger.info(f"   ✅ Deleted {len(delete_objects)} artifacts from {bucket_name}")
-
-                    except Exception as e:
-                        logger.debug(f"   Could not clean bucket {bucket_name}: {e}")
-
-        except Exception as e:
-            logger.warning(f"   ⚠️  Could not clean S3 artifacts: {e}")
-
-    def cleanup_iam_resources(self):
-        """Remove IAM roles and policies"""
-        logger.info("🗑️  Cleaning up IAM resources...")
-
-        # Clean up main execution role
-        try:
-            # Delete inline policies
-            try:
-                policies = self.iam_client.list_role_policies(RoleName=self.role_name)
-                for policy_name in policies["PolicyNames"]:
-                    self.iam_client.delete_role_policy(RoleName=self.role_name, PolicyName=policy_name)
-                    logger.info(f"   ✅ Deleted inline policy: {policy_name}")
-            except Exception as e:
-                logger.debug(f"   Could not delete inline policies: {e}")
-
-            # Delete the role
-            self.iam_client.delete_role(RoleName=self.role_name)
-            logger.info(f"   ✅ Deleted IAM role: {self.role_name}")
-
-        except self.iam_client.exceptions.NoSuchEntityException:
-            logger.info(f"   📋 IAM role not found: {self.role_name}")
-        except Exception as e:
-            logger.warning(f"   ⚠️  Could not delete IAM role: {e}")
-
-        # Clean up CodeBuild execution role
-        codebuild_role_pattern = f"AmazonBedrockAgentCoreSDKCodeBuild-{self.region}-"
-
-        try:
-            roles = self.iam_client.list_roles()
-            for role in roles["Roles"]:
-                role_name = role["RoleName"]
-                if role_name.startswith(codebuild_role_pattern):
-                    try:
-                        # Delete inline policies
-                        policies = self.iam_client.list_role_policies(RoleName=role_name)
-                        for policy_name in policies["PolicyNames"]:
-                            self.iam_client.delete_role_policy(RoleName=role_name, PolicyName=policy_name)
-
-                        # Delete attached managed policies
-                        attached_policies = self.iam_client.list_attached_role_policies(RoleName=role_name)
-                        for policy in attached_policies["AttachedPolicies"]:
-                            self.iam_client.detach_role_policy(RoleName=role_name, PolicyArn=policy["PolicyArn"])
-
-                        # Delete the role
-                        self.iam_client.delete_role(RoleName=role_name)
-                        logger.info(f"   ✅ Deleted CodeBuild IAM role: {role_name}")
-
-                    except Exception as e:
-                        logger.warning(f"   ⚠️  Could not delete CodeBuild role {role_name}: {e}")
-
-        except Exception as e:
-            logger.warning(f"   ⚠️  Could not clean CodeBuild IAM roles: {e}")
-
-    def cleanup_local_files(self):
-        """Remove local deployment files"""
-        logger.info("🗑️  Cleaning up local files...")
-
-        files_to_remove = [
-            ".agent_arn",
-            ".memory_id",
-            "Dockerfile",
-            ".dockerignore",
-            ".bedrock_agentcore.yaml",
-        ]
-
-        for file_name in files_to_remove:
-            file_path = Path(file_name)
-            if file_path.exists():
-                file_path.unlink()
-                logger.info(f"   ✅ Removed: {file_name}")
-            else:
-                logger.debug(f"   📋 File not found: {file_name}")
-
-    def cleanup_all(self, skip_iam: bool = False):
-        """Clean up all resources"""
-        logger.info("🧹 Starting complete Market Trends Agent cleanup...")
-        logger.info(f"   📍 Region: {self.region}")
-        logger.info(f"   🎯 Agent: {self.agent_name}")
-
-        # Clean up in reverse order of creation
-        self.cleanup_agentcore_runtime()
-        self.cleanup_agentcore_memory()
-        self.cleanup_ssm_parameters()
-        self.cleanup_codebuild_project()
-        self.cleanup_s3_artifacts()
-        self.cleanup_ecr_repository()
-
-        if not skip_iam:
-            self.cleanup_iam_resources()
+def forget(root, done):
+    for name in (PRIMARY_RECORD, RECORDS):
+        path = root / name
+        if not path.exists():
+            continue
+        remaining = [arn for arn in path.read_text().split() if arn not in done]
+        if remaining:
+            path.write_text("\n".join(remaining) + "\n")
         else:
-            logger.info("🔄 Skipping IAM cleanup (--skip-iam flag)")
-
-        self.cleanup_local_files()
-
-        logger.info("✅ Cleanup completed!")
-        logger.info("💡 If any resources couldn't be deleted, check the AWS Console manually")
+            path.unlink()
 
 
-def main():
-    """Main cleanup function"""
-    parser = argparse.ArgumentParser(description="Clean up all Market Trends Agent resources")
-    parser.add_argument(
-        "--region", default=None, help="AWS region (default: your AWS profile's region, else us-east-1)"
-    )
-    parser.add_argument(
-        "--skip-iam",
-        action="store_true",
-        help="Skip IAM role cleanup (useful if roles are shared)",
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Show what would be deleted without actually deleting",
-    )
+def save_plans(pending, plans):
+    with NamedTemporaryFile("w", dir=pending.parent, delete=False) as temp:
+        json.dump({"runtimes": plans}, temp)
+    Path(temp.name).replace(pending)
 
-    args = parser.parse_args()
-    args.region = args.region or boto3.session.Session().region_name or "us-east-1"
 
-    if args.dry_run:
-        logger.info("🔍 DRY RUN MODE - No resources will be deleted")
-        logger.info("   This would clean up:")
-        logger.info("   - AgentCore Runtime instances")
-        logger.info("   - AgentCore Memory instances")
-        logger.info("   - ECR repositories")
-        logger.info("   - CodeBuild projects")
-        logger.info("   - S3 code package and artifacts")
-        logger.info("   - SSM parameters")
-        if not args.skip_iam:
-            logger.info("   - IAM roles and policies")
-        logger.info("   - Local deployment files")
+def build_plan(session, arn):
+    _, region, account, runtime_id = parse_arn(arn)
+    runtime = read_runtime(session.client("bedrock-agentcore-control", region_name=region), runtime_id)
+    plan = {"arn": arn, "package": None, "role_arn": None}
+    if runtime is None:
+        print(f"{arn} is already absent. Only its local record can be removed.")
+        return plan
+    if runtime["agentRuntimeArn"] != arn:
+        raise ValueError(f"The runtime returned by AWS differs from {arn}.")
+    plan["package"] = code_package(session.client("s3", region_name=region), runtime, account, region)
+    plan["role_arn"] = runtime["roleArn"]
+    return plan
+
+
+def cleanup(session, root, *, dry_run):
+    pending = root / PENDING
+    arns = recorded_arns(root)
+    plans = json.loads(pending.read_text())["runtimes"] if pending.exists() else []
+    planned = [plan["arn"] for plan in plans]
+    if plans and set(arns) - set(planned):
+        raise ValueError(f"{PENDING} and the runtime records refer to different deployments.")
+    arns = planned or arns
+    if not arns:
+        print("No recorded Market Trends runtime in this checkout.")
         return
 
-    # Confirm deletion
-    print("⚠️  WARNING: This will delete ALL Market Trends Agent resources!")
-    print(f"   Region: {args.region}")
+    parsed = {arn: parse_arn(arn) for arn in arns}
+    accounts = {account for _, _, account, _ in parsed.values()}
+    caller = session.client("sts").get_caller_identity()["Account"]
+    if accounts != {caller}:
+        raise ValueError(f"Select the AWS account recorded in {', '.join(arns)}.")
+
+    if not plans:
+        plans = [build_plan(session, arn) for arn in arns]
+
+    for plan in plans:
+        print(f"Runtime: {plan['arn']}")
+        package = plan["package"]
+        if package:
+            print(f"  Delete code package: s3://{package['Bucket']}/{package['Key']}")
+        if plan["role_arn"]:
+            print(f"  Preserve execution role: {plan['role_arn']}")
+    if dry_run or input("Type 'yes' to confirm cleanup: ").strip().lower() != "yes":
+        return
+
+    # Keep exact targets for a retry after the runtime metadata disappears.
+    save_plans(pending, plans)
+    for plan in plans:
+        _, region, _, runtime_id = parsed[plan["arn"]]
+        delete_runtime(session.client("bedrock-agentcore-control", region_name=region), runtime_id)
+        if plan["package"]:
+            try:
+                session.client("s3", region_name=region).delete_object(**plan["package"])
+            except ClientError as exc:
+                code = exc.response["Error"]["Code"]
+                if code in {"412", "PreconditionFailed"}:
+                    print("Preserved the replacement code package at the same S3 key.")
+                elif code not in {"404", "NoSuchBucket", "NoSuchKey", "NoSuchVersion"}:
+                    raise
+    forget(root, set(arns))
+    pending.unlink(missing_ok=True)
+    print("Market Trends runtime cleanup complete.")
+    roles = sorted({plan["role_arn"] for plan in plans if plan["role_arn"]})
+    if roles:
+        print(
+            f"Preserved execution role(s): {', '.join(roles)}. To remove one, follow "
+            '"Delete the execution role" in the README Cleanup section.'
+        )
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description=__doc__, epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--region", help="Deprecated and ignored: each runtime's Region comes from its recorded ARN")
+    parser.add_argument("--dry-run", action="store_true", help="Preview the recorded targets")
+    parser.add_argument(
+        "--skip-iam", action="store_true", help="Deprecated no-op: the execution role is always preserved"
+    )
+    args = parser.parse_args(argv)
     if args.skip_iam:
-        print("   IAM resources will be PRESERVED")
-    else:
-        print("   IAM resources will be DELETED")
-
-    confirm = input("\nAre you sure you want to continue? (type 'yes' to confirm): ")
-    if confirm.lower() != "yes":
-        print("❌ Cleanup cancelled")
-        return
-
-    # Create cleaner and run cleanup
-    cleaner = MarketTrendsAgentCleaner(region=args.region)
-    cleaner.cleanup_all(skip_iam=args.skip_iam)
+        print("--skip-iam is deprecated and has no effect: cleanup.py always preserves the execution role.")
+    if args.region:
+        print("--region is deprecated and ignored: cleanup uses the Region in each recorded runtime ARN.")
+    try:
+        cleanup(boto3.Session(), ROOT, dry_run=args.dry_run)
+    except (BotoCoreError, ClientError, OSError, ValueError, RuntimeError) as exc:
+        print(f"Cleanup incomplete: {exc}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

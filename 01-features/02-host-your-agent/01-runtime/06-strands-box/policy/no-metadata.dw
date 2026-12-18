@@ -1,0 +1,24 @@
+// Keeps link-local addresses and the cloud metadata addresses and names below out of the agent's
+// reach, whatever else the Box profile permits. Unique local IPv6 addresses other than
+// fd00:ec2::254 are not forbidden here, such as EKS Pod Identity's fd00:ec2::23. Forbid rules win
+// over permits, and Box applies them locally and on AgentCore Runtime. Based on the metadata rule
+// in the Strands Box policy guide.
+
+@id("sample_no_metadata_addresses")
+@description("Link-local addresses and the cloud metadata addresses this rule lists are never reachable from the agent.")
+forbid (principal, action == Box::Action::"net:connect", resource)
+when {
+  (context.input has ip4 && (
+    context.input.ip4 like "169.254.*" ||
+    context.input.ip4 == "168.63.129.16" ||
+    context.input.ip4 == "100.100.100.200")) ||
+  (context.input has ip6 && (
+    context.input.ip6 == "fd00:ec2::254" ||
+    context.input.ip6 like "fe8*" || context.input.ip6 like "fe9*" ||
+    context.input.ip6 like "fea*" || context.input.ip6 like "feb*"))
+};
+
+@id("sample_no_metadata_hosts")
+@description("Cloud metadata host names are never reachable from the agent.")
+forbid (principal, action == Box::Action::"net:connect", resource)
+when { context.input.host == "metadata.google.internal" || context.input.host == "metadata.azure.internal" };

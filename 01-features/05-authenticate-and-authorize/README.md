@@ -139,8 +139,7 @@ followed by combined multi-flow examples in `03-m2m-3lo/` and `04-entra-obo-mcp-
 - Microsoft Graph → `04-entra-obo-mcp-runtime/`, `obo-training/`
 
 **By deployment method:**
-- AgentCore CLI v1 (`agentcore create/deploy`) → `03-m2m-3lo/`, `06-okta-xaa/`, `07-consent-portal-auth-code-flow-targets/`, `08-okta-xaa-delegation-chain/`
-- AgentCore CLI v0 (`@aws/agentcore@0.30.0`, not yet moved to v1) → `obo-training/3-examples/`
+- AgentCore CLI v1 (`agentcore create/deploy`) → `03-m2m-3lo/`, `06-okta-xaa/`, `07-consent-portal-auth-code-flow-targets/`, `08-okta-xaa-delegation-chain/`, `obo-training/3-examples/`
 - Python SDK (`boto3` `bedrock-agentcore-control`) → all other folders
 - AWS CDK → `01-inbound-auth/04-inbound-auth-pingfederate/`
 
@@ -153,8 +152,7 @@ followed by combined multi-flow examples in `03-m2m-3lo/` and `04-entra-obo-mcp-
 
 - Python 3.10+
 - AWS CLI configured with credentials
-- Node.js 20.12+ and the `@aws/agentcore` npm package, CLI 1.3.0 or later 1.x (for `03-m2m-3lo/`, `06-okta-xaa/`, `07-consent-portal-auth-code-flow-targets/`, and `08-okta-xaa-delegation-chain/`)
-- `obo-training/3-examples/` still uses AgentCore CLI v0 (`@aws/agentcore@0.30.0`); follow the install and version check in its own READMEs
+- Node.js 20.12+ and the `@aws/agentcore` npm package, CLI 1.3.0 or later 1.x (for `03-m2m-3lo/`, `06-okta-xaa/`, `07-consent-portal-auth-code-flow-targets/`, `08-okta-xaa-delegation-chain/`, and `obo-training/3-examples/`)
 - AWS CDK (`npm install -g aws-cdk`) for `04-inbound-auth-pingfederate/`, and for any folder deployed with the AgentCore CLI
 - boto3/botocore **≥ 1.44.17** and `bedrock-agentcore` **≥ 1.30.0** for `09-agent-workload-identity/` — earlier releases have no IAM workload identity APIs, and earlier SDKs don't attach the agent's identity to its credentials
 - boto3/botocore **≥ 1.43.88** for `07-consent-portal-auth-code-flow-targets/` — earlier releases have no consent-portal operations in the `bedrock-agentcore-control` model
@@ -235,7 +233,7 @@ python outbound_private_key_jwt_obo.py
 
 ## AgentCore CLI
 
-The AgentCore CLI supports both inbound and outbound auth configuration. `03-m2m-3lo/`, `06-okta-xaa/`, `07-consent-portal-auth-code-flow-targets/`, `08-okta-xaa-delegation-chain/` and the examples below use CLI v1, version 1.3.0 or later (`obo-training/3-examples/` has not moved yet and still uses CLI v0, `@aws/agentcore@0.30.0`, with commands that v1 does not have). Install it:
+The AgentCore CLI supports both inbound and outbound auth configuration. `03-m2m-3lo/`, `06-okta-xaa/`, `07-consent-portal-auth-code-flow-targets/`, `08-okta-xaa-delegation-chain/`, `obo-training/3-examples/` and the examples below use CLI v1, version 1.3.0 or later. Install it:
 
 ```bash
 npm install -g @aws/agentcore@^1.3.0

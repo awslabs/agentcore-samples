@@ -1,9 +1,10 @@
 """
 Tear down AgentCore resources created by the real-world example.
 
-For the Runtime itself, use the AgentCore CLI:
-    agentcore remove agent <AGENT_RUNTIME_NAME>
-    agentcore deploy
+For the Runtime itself, use the AgentCore CLI first, from inside the
+project folder (real-world/<AGENT_RUNTIME_NAME>/):
+    agentcore remove runtime --name <AGENT_RUNTIME_NAME>
+    agentcore deploy --yes
 
 This script only removes the AgentCore Identity resources (workload + credential
 provider) that were created by deploy/01_create_providers.py.
@@ -58,9 +59,9 @@ def main() -> None:
     print()
     print("✓ AgentCore Identity resources torn down.")
     print(f"\nTo remove the deployed Runtime '{agent_runtime_name}':")
-    print(f"  cd {example_root}")
-    print(f"  agentcore remove agent {agent_runtime_name}")
-    print("  agentcore deploy   # tears down the CloudFormation stack for the removed agent")
+    print(f"  cd {example_root}/{agent_runtime_name}")
+    print(f"  agentcore remove runtime --name {agent_runtime_name}")
+    print("  agentcore deploy --yes   # the project now declares nothing, so this deletes its CloudFormation stack")
     print()
     print("Remember to delete the Entra app registrations by hand if no longer needed.")
 

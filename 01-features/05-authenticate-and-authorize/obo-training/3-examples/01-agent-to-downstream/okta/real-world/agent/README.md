@@ -25,12 +25,12 @@ A minimal Strands agent that performs the Okta OBO exchange inside its request h
 
 Deployment uses the Node.js AgentCore CLI (`@aws/agentcore`), not this folder directly. The workflow (full detail in `../README.md`):
 
-1. `agentcore create --name "$AGENT_RUNTIME_NAME" --framework Strands --model-provider Bedrock --memory none --build CodeZip --defaults` scaffolds a project at `real-world/$AGENT_RUNTIME_NAME/`.
-2. Copy `agent/agent.py` over the scaffold's generated `app/$AGENT_RUNTIME_NAME/main.py`.
-3. `python ../deploy/02_patch_agentcore_json.py` patches `agentcore/agentcore.json` with the Okta `CUSTOM_JWT` inbound auth config and the environment variables the agent reads.
-4. `agentcore validate && agentcore deploy -y -v` builds the zip, pushes to ECR via a CDK-managed stack, and creates/updates the Runtime.
+1. `agentcore create --name "$AGENT_RUNTIME_NAME" --skip-git` creates an empty AgentCore CLI v1 project at `real-world/$AGENT_RUNTIME_NAME/`.
+2. You copy `agent/agent.py` to `app/$AGENT_RUNTIME_NAME/main.py` and `agent/pyproject.toml` (the runtime's dependencies) next to it.
+3. `agentcore add runtime --name "$AGENT_RUNTIME_NAME" --language python --authorizer-type CUSTOM_JWT --authorizer-configuration "$(python ../deploy/02_patch_agentcore_json.py --print-authorizer)" --request-header-allowlist Authorization` declares the runtime with the Okta inbound JWT authorizer, and `python ../deploy/02_patch_agentcore_json.py` adds the environment variables the agent reads.
+4. `agentcore deploy` builds the zip and creates/updates the Runtime through the CDK-managed stack.
 5. `python ../deploy/03_grant_agent_iam_permissions.py` attaches the OBO IAM policy to the auto-created execution role.
-6. `agentcore status` prints the Runtime ARN — the derived invoke URL goes into `real-world/.env` as `AGENT_RUNTIME_INVOKE_URL`.
+6. `agentcore status --json` reports the Runtime ARN — the derived invoke URL goes into `real-world/.env` as `AGENT_RUNTIME_INVOKE_URL`.
 
 ## Running locally (for quick iteration without deploying)
 
