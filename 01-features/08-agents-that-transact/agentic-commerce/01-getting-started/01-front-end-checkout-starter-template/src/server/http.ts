@@ -11,7 +11,13 @@ import { CheckoutSessionStore, parseCookies } from "./checkout-session/index.js"
 import { ReturnStateStore } from "./return-state/index.js";
 import type { AgentCoreClient } from "./agentcore/index.js";
 import { createAgentCoreClient } from "./agentcore/aws.js";
-import { createRouter, type GetOrder, type RouteRequest, type RouteResponse } from "./routes/index.js";
+import {
+  createRouter,
+  type GetExistingIntent,
+  type GetOrder,
+  type RouteRequest,
+  type RouteResponse,
+} from "./routes/index.js";
 import { singleConnectorId } from "./payment-routing/index.js";
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -59,12 +65,13 @@ function readJsonBody(req: IncomingMessage): Promise<BodyResult> {
 /**
  * Build the request handler. `agentCore` is injectable so tests can supply a fake client;
  * production uses the credential-driven client. `options.getOrder` supplies each request's order
- * (see `GetOrder`); without it, every request gets `config.order`.
+ * (see `GetOrder`); without it, every request gets `config.order`. `options.getExistingIntent`
+ * supplies a PaymentIntent the store already created (see `GetExistingIntent`).
  */
 export function createRequestHandler(
   config: AppConfig,
   agentCore: AgentCoreClient = createAgentCoreClient(config),
-  options: { getOrder?: GetOrder } = {},
+  options: { getOrder?: GetOrder; getExistingIntent?: GetExistingIntent } = {},
 ) {
   const router = createRouter({
     config,
@@ -72,6 +79,7 @@ export function createRequestHandler(
     returnStates: new ReturnStateStore(config.returnStateTtlMinutes),
     agentCore,
     getOrder: options.getOrder,
+    getExistingIntent: options.getExistingIntent,
   });
 
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {

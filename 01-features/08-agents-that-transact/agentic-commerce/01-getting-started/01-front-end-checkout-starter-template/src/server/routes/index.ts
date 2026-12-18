@@ -67,6 +67,24 @@ export type RouteResponse = {
  */
 export type GetOrder = (req: RouteRequest) => AppConfig["order"] | Promise<AppConfig["order"]>;
 
+/**
+ * A PaymentIntent the store's backend already created, for example in an agent's checkout tool,
+ * for the buyer to approve and pay on this page. It is looked up on the server, never named by the
+ * browser, and `userId` must be the one the intent was created with.
+ */
+export type ExistingIntent = { paymentIntentId: string; userId: string };
+
+/**
+ * Supplies the existing PaymentIntent for one `POST /api/checkout`, or `undefined` to create a new
+ * one from `getOrder` as usual. It may throw a `RouteResponse` to refuse the request.
+ */
+export type GetExistingIntent = (
+  req: RouteRequest,
+) => ExistingIntent | undefined | Promise<ExistingIntent | undefined>;
+
+// An existing intent can be taken over only before any approval was recorded or payment started.
+const ADOPTABLE_APPROVAL = new Set(["BUYER_APPROVAL_REQUIRED", "BUYER_APPROVAL_IN_PROGRESS", "BUYER_APPROVAL_EXPIRED"]);
+
 export type RouterDeps = {
   config: AppConfig;
   sessions: CheckoutSessionStore;
@@ -74,6 +92,8 @@ export type RouterDeps = {
   agentCore: AgentCoreClient;
   /** Defaults to `config.order` for every request. */
   getOrder?: GetOrder | undefined;
+  /** Optional. Without it, every checkout creates a new PaymentIntent. */
+  getExistingIntent?: GetExistingIntent | undefined;
 };
 
 const NOT_FOUND: RouteResponse = { status: 404, json: { error: "NOT_FOUND" } };
@@ -176,7 +196,7 @@ function withAmazonPayRegion(partnerIntentData: unknown, region: string): unknow
 }
 
 export function createRouter(deps: RouterDeps) {
-  const { config, sessions, returnStates, agentCore, getOrder = () => config.order } = deps;
+  const { config, sessions, returnStates, agentCore, getOrder = () => config.order, getExistingIntent } = deps;
   const { paymentManagerArn } = config;
 
 
@@ -214,11 +234,16 @@ export function createRouter(deps: RouterDeps) {
    * payment window even when Authorize was refused. The session is deleted once the cancel
    * settles, so its CSRF token and one-time return states stop working.
    */
-  async function replacePreviousCheckout(previous: BrowserCheckoutSession | undefined): Promise<void> {
+  async function replacePreviousCheckout(
+    previous: BrowserCheckoutSession | undefined,
+    nextPaymentIntentId?: string,
+  ): Promise<void> {
     if (!previous || previous.replaced) return;
     sessions.bind(previous, { replaced: true });
     const mayHavePaid = previous.authorizeAttempted === true || previous.initiateClientToken !== undefined;
-    if (!previous.paymentIntentId || mayHavePaid || !agentCore.cancelPaymentIntent) {
+    // A new checkout of the same existing intent (for example after a reload) must not cancel it.
+    const sameIntent = previous.paymentIntentId !== undefined && previous.paymentIntentId === nextPaymentIntentId;
+    if (!previous.paymentIntentId || mayHavePaid || sameIntent || !agentCore.cancelPaymentIntent) {
       sessions.delete(previous);
       return;
     }
@@ -267,14 +292,33 @@ export function createRouter(deps: RouterDeps) {
         const site = findMerchantByExactOrigin(config, req.origin);
         if (!site) return NOT_FOUND;
         const method = asObject(req.body)["paymentMethod"];
-        const route = routeForCheckout(config, method);
+        // An intent the store already created: checked, then used instead of a new one. Its
+        // connector was fixed when it was created, so the buyer doesn't pick a method.
+        const existing = getExistingIntent ? await getExistingIntent(req) : undefined;
+        const adopted = existing
+          ? await agentCore.getPaymentIntent({
+              paymentManagerArn,
+              userId: existing.userId,
+              paymentIntentId: existing.paymentIntentId,
+            })
+          : undefined;
+        if (
+          adopted &&
+          (adopted.status !== "CREATED" ||
+            !ADOPTABLE_APPROVAL.has(adopted.buyerApprovalStatus) ||
+            processorForConnectorId(config, adopted.paymentConnectorId) === undefined)
+        ) {
+          fail(409, "INTENT_NOT_PAYABLE");
+        }
+        const route = adopted ? { paymentConnectorId: adopted.paymentConnectorId } : routeForCheckout(config, method);
         if (!route) fail(400, method == null ? "PAYMENT_METHOD_REQUIRED" : "UNSUPPORTED_PAYMENT_METHOD");
         // Copy the order once, so the PaymentIntent and the amount the page shows are the same
-        // cart, even if the store changes it while AgentCore responds.
+        // cart, even if the store changes it while AgentCore responds. For an existing intent,
+        // getOrder must return the cart that intent was created for.
         const order = copyOrder(await getOrder(req));
         if (order.lineItems.length === 0) fail(409, "CART_EMPTY");
 
-        const userId = randomUUID();
+        const userId = existing?.userId ?? randomUUID();
         // Amazon Pay ends by loading returnUrl in the checkout tab, so it gets the return path.
         const returnPath =
           processorForConnectorId(config, route.paymentConnectorId) === "AMAZON_PAY" ? RETURN_PATH : "/";
@@ -293,7 +337,7 @@ export function createRouter(deps: RouterDeps) {
         }
         let intent;
         try {
-          intent = await agentCore.createPaymentIntent({
+          intent = adopted ?? await agentCore.createPaymentIntent({
             paymentManagerArn,
             userId,
             paymentConnectorId: route.paymentConnectorId,
@@ -315,7 +359,7 @@ export function createRouter(deps: RouterDeps) {
           throw err;
         }
         // Only now that the new intent exists: a failed create left the previous checkout usable.
-        await replacePreviousCheckout(previous);
+        await replacePreviousCheckout(previous, intent.paymentIntentId);
         const created = sessions.create(site.id, userId);
         sessions.bind(created.record, {
           ...(route.paymentMethod ? { paymentMethod: route.paymentMethod } : {}),
