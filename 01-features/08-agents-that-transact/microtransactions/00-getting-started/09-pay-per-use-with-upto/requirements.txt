@@ -9,6 +9,6 @@ botocore>=1.43.73
 
 # Strands Agents SDK
 strands-agents>=1.52.0
-strands-agents-tools>=0.8.6
+strands-agents-tools>=0.8.6,<0.9.0
 
 python-dotenv>=1.2.3

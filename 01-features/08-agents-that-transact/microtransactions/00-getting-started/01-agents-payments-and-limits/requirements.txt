@@ -6,7 +6,7 @@ botocore>=1.43.5
 
 # Strands
 strands-agents>=1.0.0
-strands-agents-tools>=0.2.0
+strands-agents-tools>=0.2.0,<0.9.0
 
 # LangGraph
 # langchain 1.x required — create_agent(..., middleware=[...]) and

@@ -19,7 +19,7 @@ bedrock-agentcore>=1.9.0
 
 # Strands Agents framework + http_request tool
 strands-agents>=1.39.0
-strands-agents-tools>=0.5.0
+strands-agents-tools>=0.5.0,<0.9.0
 
 # AWS Distro for OpenTelemetry — auto-instruments FastAPI + boto3 so
 # traces and logs flow to CloudWatch via the ADOT collector that
