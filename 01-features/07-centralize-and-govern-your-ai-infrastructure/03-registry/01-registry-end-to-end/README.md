@@ -57,7 +57,7 @@ AWS Agent registry provides a governance-first approach where every record must 
 * All three record types registered in one pass: MCP server, A2A agent (inline agent card), CUSTOM skill.
 * Semantic search verification via the data plane after approval.
 * Production-readiness checklist and troubleshooting FAQ.
-* Full cleanup of all created resources (records, registry, IAM users).
+* Full cleanup of all created resources (records, registry, IAM users), run automatically at exit even if a step fails. Set `KEEP_REGISTRY_DEMO=1` to keep them.
 
 ## Prerequisites
 
@@ -69,7 +69,7 @@ AWS Agent registry provides a governance-first approach where every record must 
   | **AWS IAM** | `CreateUser`, `DeleteUser`, `PutUserPolicy`, `DeleteUserPolicy`, `CreateAccessKey`, `DeleteAccessKey`, `ListAccessKeys` |
   | **AWS STS** | `GetCallerIdentity` |
 
-- Python 3.8+ with `boto3 >= 1.42.87` installed
+- Python 3.8+ with `boto3 >= 1.43.0` installed (the first release with the `agent-registry` client)
 - AWS CLI configured with a default region (`us-west-2`)
 
 ## AWS Resources Created
@@ -87,6 +87,6 @@ AWS Agent registry provides a governance-first approach where every record must 
 ## Running the Python Scripts
 
 ```bash
-pip install boto3
+pip install "boto3>=1.43.0"
 python getting_started_registry_end_to_end.py
 ```
