@@ -820,7 +820,7 @@ The lakehouse agent enforces per-user row scope via a bound identity SQL predica
 
 #### Why row scope uses a bound predicate, not Lake Formation data-cell filters
 
-**This is a choice of mechanism, not a gap in row isolation.** Row isolation is enforced and verified — the [multi-user isolation test](07-optional-multi-user-isolation-test.ipynb) checks it explicitly, including cross-persona probes through a shared agent session.
+**This is a choice of mechanism, not a gap in row isolation.** Row isolation is enforced and verified — the [multi-user isolation test](07-optional-multi-user-isolation-test.ipynb) checks it explicitly, including cross-persona probes through a shared agent session. Under AgentCore Runtime platform version V2 a session is pinned to the user who created it ([how it works](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-how-it-works.html)), so the test expects the second persona's call into that session to be rejected with AccessDenied, and counts it only when that persona then succeeds on a session of its own.
 
 Lake Formation data-cell filters cannot express per-caller scope. A filter's row expression is a subset of the PartiQL `WHERE` grammar: it compares columns with **constants** and permits **no PartiQL functions at all**, so there is nowhere a caller-derived value could go, and the expression is fixed when the filter is created. Scoping rows per user would mean provisioning one filter *per user*, plus one grant per user.
 
