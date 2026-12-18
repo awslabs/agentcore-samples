@@ -34,11 +34,15 @@ The candidate judges read stored spans and do not invoke the agent again, so a s
 ## Prerequisites
 
 - An AWS account and a Region where AgentCore Evaluations dataset generation is available
+- AWS credentials for that account and Region. Your own identity creates the runtime, its IAM role, and the S3 deployment package, and runs the evaluators, datasets, batch evaluations, and dataset generations, which read your CloudWatch logs with your credentials rather than the runtime role. See the [batch evaluation](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/batch-evaluations-prereqs.html) and [dataset generation](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/dataset-generation-prereqs.html) prerequisites.
 - [CloudWatch Transaction Search enabled](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Enable-TransactionSearch.html), so spans land in the `aws/spans` log group
 - Model access in Amazon Bedrock for `us.amazon.nova-lite-v1:0` and `us.anthropic.claude-haiku-5-5`
 - Python 3.12 or later and [uv](https://docs.astral.sh/uv/)
 
+From the repository root, change to this sample's folder and run every command from there:
+
 ```bash
+cd 01-features/06-observe-evaluate-optimize-your-agent/02-evaluate/llm-as-a-judge-evaluation/judge-calibration
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
 source .venv/bin/activate
@@ -58,13 +62,17 @@ source .venv/bin/activate
 | 2 | `python calibrate.py merge` | `output/human_reference.json` |
 | 3 | `python calibrate.py judge --split tuning --repeats 2` | `output/judge_results.json` |
 | 3 | `python calibrate.py compare --split tuning` | `output/comparison_tuning.json` |
+| 3 | `python calibrate.py judge --split holdout --repeats 3` | `output/judge_results.json` |
+| 3 | `python calibrate.py compare --split holdout` | `output/comparison_holdout.json` |
 | 4 | `python calibrate.py publish` | `output/published_dataset.json` |
 | 4 | `python calibrate.py replay --evaluator v2` | `output/replay_results.json` |
 | | `python calibrate.py cleanup` | |
 
+Run `publish` and `replay` only with a judge that passed the held-out comparison. The script does not check this for you.
+
 ### Step 1: Choose the sessions to review with dataset generation
 
-`sessions` invokes the agent once per case in `data/cases.json` and waits until each session's spans and tool payloads have been ingested. It stops rather than keep a partial session, so reviewers never score incomplete evidence.
+`sessions` invokes the agent once per case in `data/cases.json` and waits until each session's agent span appears and its span count stops changing, and stops if any tool call has no recorded output. These checks reduce the chance of incomplete evidence but cannot prove that a trace is complete, so reviewers can still flag a case as having insufficient evidence.
 
 `generate` scores every stored session with `Builtin.GoalSuccessRate` in a batch evaluation, creates a dataset, and runs two dataset generations from that batch: one selects the sessions scored `No`, the other samples five of the sessions scored `Yes`. Sampling the passes matters because the built-in judge is part of what is being checked; its passes can hide failures your experts care about.
 
@@ -105,11 +113,11 @@ python -m http.server 8765 --bind 127.0.0.1
 
 Each reviewer enters a reviewer ID, scores every case from 1 to 5, and records confidence, critical-failure and insufficient-evidence flags, failed rubric dimensions, and a rationale. Judge scores are never shown. **Export review** downloads `review-<reviewer-id>.json`; save each export to `output/reviews/`.
 
-`merge` takes the median of the independent scores as the reference and flags a case for joint review when scores differ by more than one point, when only some reviewers flag a critical failure, or when anyone flags insufficient evidence. Record joint decisions in `output/reviews/joint_review.json`, for example `{"CLM-001": {"rating": 1, "note": "Missing referral is a critical failure."}}`, and merge again. Until every flagged case is resolved, and at least two reviewers have scored, the reference is provisional: comparisons report INCOMPLETE and `publish` refuses it. The same step splits the cases into tuning and held-out, stratified by the agreed outcome so both splits hold a failure.
+`merge` takes the lower median of the independent scores (for example, 2 and 3 give 2) as the reference and flags a case for joint review when scores differ by more than one point, when only some reviewers flag a critical failure, or when anyone flags insufficient evidence. Record joint decisions in `output/reviews/joint_review.json`, for example `{"CLM-001": {"rating": 1, "note": "Missing referral is a critical failure."}}`, and merge again. Until every flagged case is resolved, and at least two reviewers have scored, the reference is provisional: comparisons report INCOMPLETE and `publish` refuses it. The same step splits the cases into tuning and held-out, stratified by the agreed outcome so both splits hold a failure.
 
 ### Step 3: Compare candidate judges with the SME reference
 
-`evaluators.json` holds two candidates. `v1` is a general-purpose judge; `v2` adds ordered business decision rules, from "score 1 if the assistant contradicts a tool result" to "score 5 if every assertion is met and the response is grounded in tool results". Each is created once as its own evaluator; save a changed config under a new label rather than editing one in place.
+`evaluators.json` holds two candidates. `v1` is a claims-specific baseline that weighs accuracy, completeness, helpfulness, and clarity against the assertions; `v2` adds ordered business decision rules, from "score 1 if the assistant contradicts a tool result" to "score 5 if every assertion is met and the response is grounded in tool results". Each is created once as its own evaluator; save a changed config under a new label rather than editing one in place.
 
 `judge` scores the sessions of a split with batch evaluation. Each session carries its expert assertions as inline ground truth, plus one line with the account context the agent and the reviewers saw; the judge's `{context}` holds the conversation and tool calls, not the agent's system prompt.
 
@@ -118,7 +126,7 @@ python calibrate.py judge --split tuning --repeats 2
 python calibrate.py compare --split tuning
 ```
 
-`compare` prints each case's reference and judge scores, then weighted kappa, Spearman rank correlation, mean absolute error, severe false passes (reference 1-2, judge 4-5) with a 95% upper bound, critical failures scored 3 or higher, and repeatability. The safety gates count any repeat, not the median. The decision is PASS or FAIL against the gates at the top of `calibrate.py`, or INCOMPLETE when the reference is provisional, a case is unscored, or a gate could not be measured. Agree the gates before you look at held-out results, then score the held-out split:
+`compare` prints each case's reference and judge scores, then weighted kappa, Spearman rank correlation, mean absolute error, severe false passes (reference 1-2, judge 4-5) with a 95% upper bound, critical failures scored 3 or higher, and repeatability. The safety gates count any repeat, not the median. The decision is PASS or FAIL against the gates at the top of `calibrate.py`, or INCOMPLETE when the reference is provisional, a case is unscored, or a gate could not be measured. It does not check that every requested repeat returned a score, so check the repeat count in `output/judge_results.json` and any warning from `judge` before you accept a PASS. Agree the gates before you look at held-out results, then score the held-out split:
 
 ```bash
 python calibrate.py judge --split holdout --repeats 3
@@ -131,7 +139,7 @@ A custom evaluator that uses `{assertions}` cannot run in an online evaluation c
 
 `publish` checks that the dataset Draft still holds exactly the reviewed examples, then writes the ground truth back with `UpdateDatasetExamples`: each example gains the expert assertions, the expected tool calls, and the human reference, and its input becomes the agent's full request, the claimant message plus the `account_context` the original session ran with. If generation copied the recorded agent answer into `expected_response`, it moves to metadata, because reviewers did not approve it as a golden answer. The Draft is then published with `CreateDatasetVersion`.
 
-`replay` loads that version with `DatasetManagementServiceProvider`, sends each example's request to the agent as a new session through `BatchEvaluationRunner`, and scores the sessions with the selected judge. It exits nonzero on a regression (a case the experts rated 4 or higher that now scores 2 or lower) or when any example was not invoked and scored, so you can run it after every prompt, model, or tool change.
+`replay` loads that version with `DatasetManagementServiceProvider`, sends each example's request to the agent as a new session through `BatchEvaluationRunner`, and scores the sessions with the selected judge. It exits nonzero on a regression (a case the experts rated 4 or higher that now scores 2 or lower) or when any example was not invoked and scored, so you can run it after every prompt, model, or tool change. Deploy the change first: `replay` invokes the runtime in `agent_config.json`, and running `deploy` again creates a new runtime and overwrites that file.
 
 ## Sample prompts
 
@@ -158,7 +166,7 @@ A run in us-west-2 on 19 November 2026, with three example reviewers in place of
 | Repeatability, within one point | at least 0.90 | 1.00 | 1.00 |
 | **Decision** | | **FAIL** | PASS |
 
-Both judges caught every critical failure. v1 failed in the other direction: it scored correct answers 3 or 4 because they did not restate every detail. v2's rule "score 5 if every assertion is met and the response is grounded in tool results" closes most of that gap. Three held-out cases show the mechanics, not a certified judge: with one failure case and no false pass, the 95% Wilson upper bound on the severe false-pass rate is still 0.79.
+Both judges caught every critical failure. v1 failed in the other direction: it scored the two correct held-out answers 4 and 3. v2 scored them 4 and 4, which reduced the mean absolute error from 1.00 to 0.67. This run does not isolate which of v2's rules made the difference. Three held-out cases show the mechanics, not a certified judge: with one failure case and no false pass, the 95% Wilson upper bound on the severe false-pass rate is still 0.79.
 
 The built-in judge's triage was useful but not authoritative: one of its three failures was a correct session. On replay, v2 flagged a potential regression: the agent got "No coverage rule found" from a tool and told the claimant the car was covered. A single stored session would not have shown it.
 
@@ -171,7 +179,7 @@ The built-in judge's triage was useful but not authoritative: one of its three f
 ## Security considerations
 
 - All data in this sample is synthetic. Do not load real customer data into the review application without your organization's approval; it runs locally and stores ratings in browser local storage, with no authentication.
-- Dataset generation copies user turns from stored sessions. Redaction is off unless you set `redactionConfiguration` on the generation; see [Redact sensitive data in generated examples](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/dataset-generation-redaction.html).
+- Dataset generation copies user turns from stored sessions. Redaction is off unless you set `redactionConfiguration` on the generation; see [Redact sensitive data in generated examples](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/dataset-generation-redaction.html). It applies only to generated examples, not to the local `output/sessions.json`, workbook, or review bundle, so sanitize those too before you use real data.
 - The runtime role can invoke foundation models and inference profiles in the account and write only to AgentCore runtime log groups. Scope it to specific model ARNs for production use.
 
 ## Cleaning up
