@@ -5,6 +5,7 @@ import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as path from 'path';
+import { pythonArm64Bundling } from '../utils/python-arm64-bundling';
 
 export interface AgentCoreRuntimeStackProps extends cdk.StackProps {
   userPool: cognito.IUserPool;
@@ -40,11 +41,21 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       `${paramPrefix}/KnowledgeBaseArn`
     );
 
-    // Create AgentCore Runtime using local asset (Dockerfile)
-    // The agent code is in infrastructure/agent directory
-    const agentRuntimeArtifact = agentcore.AgentRuntimeArtifact.fromAsset(
-      path.join(__dirname, '../../agent')
-    );
+    // Direct code deployment: the agent ships as a zip of its code and its
+    // Linux arm64 dependencies, built on the host with uv. No container image,
+    // no Docker, and AgentCore patches the Python runtime itself.
+    const agentDir = path.join(__dirname, '../../agent');
+    const agentRuntimeArtifact = agentcore.AgentRuntimeArtifact.fromCodeAsset({
+      path: agentDir,
+      runtime: agentcore.AgentCoreRuntime.PYTHON_3_13,
+      // opentelemetry-instrument comes from aws-opentelemetry-distro (ADOT)
+      entrypoint: ['opentelemetry-instrument', 'main.py'],
+      bundling: pythonArm64Bundling({
+        sourceDir: agentDir,
+        pythonVersion: '3.13',
+        include: ['main.py', 'src'],
+      }),
+    });
 
     // Create the AgentCore Runtime
     this.runtime = new agentcore.Runtime(this, 'AgentRuntime', {

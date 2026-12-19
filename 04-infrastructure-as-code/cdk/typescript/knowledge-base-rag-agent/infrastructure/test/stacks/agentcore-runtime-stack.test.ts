@@ -17,7 +17,8 @@ describe('AgentCoreRuntimeStack', () => {
   let template: Template;
 
   beforeAll(() => {
-    const app = new cdk.App();
+    // Skip asset bundling: these tests check the template, not the zip
+    const app = new cdk.App({ context: { 'aws:cdk:bundling-stacks': [] } });
     const env = { account: '111111111111', region: 'us-east-1' };
     const auth = new cdk.Stack(app, 'TestAuthStack', { env });
     const userPool = new cognito.UserPool(auth, 'Pool');
@@ -48,6 +49,23 @@ describe('AgentCoreRuntimeStack', () => {
     const resource = JSON.stringify(retrieve[0].Resource);
     expect(resource).not.toContain('knowledge-base/*');
     expect(resource).toContain('KnowledgeBaseArn');
+  });
+
+  it('deploys the agent as direct code on Python 3.13, not a container', () => {
+    template.hasResourceProperties('AWS::BedrockAgentCore::Runtime', {
+      AgentRuntimeArtifact: {
+        CodeConfiguration: {
+          Runtime: 'PYTHON_3_13',
+          EntryPoint: ['opentelemetry-instrument', 'main.py'],
+        },
+      },
+    });
+    const runtimes = Object.values(template.findResources('AWS::BedrockAgentCore::Runtime'));
+    for (const r of runtimes) {
+      const artifact = (r as { Properties: { AgentRuntimeArtifact: Record<string, unknown> } })
+        .Properties.AgentRuntimeArtifact;
+      expect(artifact).not.toHaveProperty('ContainerConfiguration');
+    }
   });
 
   it('passes no OpenSearch settings to the agent', () => {
