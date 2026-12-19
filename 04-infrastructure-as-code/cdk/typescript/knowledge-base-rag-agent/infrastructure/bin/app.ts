@@ -158,6 +158,9 @@ const webConsoleStack = new WebConsoleStack(app, 'AgentCoreWebConsoleStack', {
 // Foundation layer dependencies
 databaseStack.addDependency(networkStack);
 
+// Cognito's initial-user Lambda uses the common layer
+cognitoStack.addDependency(sharedResourcesStack);
+
 // Knowledge base depends on storage (for the KMS key)
 knowledgeBaseStack.addDependency(storageStack);
 
@@ -176,12 +179,14 @@ agentCoreRuntimeStack.addDependency(agentCoreMemoryStack);
 apiStack.addDependency(networkStack);
 apiStack.addDependency(cognitoStack);
 apiStack.addDependency(sharedResourcesStack);
+apiStack.addDependency(databaseStack);
 apiStack.addDependency(agentCoreRuntimeStack);
 
 // Integration layer dependencies
 monitoringStack.addDependency(apiStack);
 webConsoleStack.addDependency(apiStack);
 webConsoleStack.addDependency(cognitoStack);
+webConsoleStack.addDependency(storageStack);
 
 // ============================================================================
 // Tags
