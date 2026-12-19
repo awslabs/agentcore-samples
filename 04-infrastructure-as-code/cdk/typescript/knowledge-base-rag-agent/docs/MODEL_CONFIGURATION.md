@@ -4,11 +4,11 @@ This guide explains how to configure different foundation models with your Bedro
 
 ## Default Configuration
 
-This template uses **Claude Sonnet 4** with **cross-region inference profile**:
+This template uses **Claude Sonnet 4.5** with **cross-region inference profile**:
 
 ```typescript
 // infrastructure/agent/src/agent.py
-model_id = 'us.anthropic.claude-sonnet-4-20250514-v1:0'
+model_id = 'us.anthropic.claude-sonnet-4-5-20250929-v1:0'
 ```
 
 ### Cross-Region Inference Profiles
@@ -25,10 +25,9 @@ Cross-region inference profiles provide:
 
 | Model | Inference Profile | Description | Use Case |
 |-------|------------------|-------------|----------|
-| Claude Sonnet 4 | `us.anthropic.claude-sonnet-4-20250514-v1:0` | Latest Claude Sonnet (Default) | General purpose, best balance |
-| Claude 3.5 Sonnet v2 | `us.anthropic.claude-3-5-sonnet-20241022-v2:0` | Previous generation | Legacy compatibility |
-| Claude 3 Haiku | `us.anthropic.claude-3-haiku-20240307-v1:0` | Fast, cost-effective | Development, simple queries |
-| Claude 3 Opus | `us.anthropic.claude-3-opus-20240229-v1:0` | Highest quality | Complex reasoning tasks |
+| Claude Sonnet 4.5 | `us.anthropic.claude-sonnet-4-5-20250929-v1:0` | Latest Claude Sonnet 4.5 (Default) | General purpose, best balance |
+| Claude Haiku 4.5 | `us.anthropic.claude-haiku-4-5-20251001-v1:0` | Fast, cost-effective | Development, simple queries |
+| Claude Sonnet 4.6 | `us.anthropic.claude-sonnet-4-6` | Newer Claude Sonnet | Complex reasoning tasks |
 
 ### Amazon Titan Models
 
@@ -47,7 +46,7 @@ Edit `infrastructure/agent/src/agent.py`:
 
 ```python
 # Change the default model
-model_id = os.environ.get('MODEL_ID', 'us.anthropic.claude-3-haiku-20240307-v1:0')
+model_id = os.environ.get('MODEL_ID', 'us.anthropic.claude-haiku-4-5-20251001-v1:0')
 ```
 
 Then redeploy:
@@ -59,7 +58,7 @@ Then redeploy:
 
 Set in `infrastructure/.env`:
 ```bash
-BEDROCK_MODEL_ID=us.anthropic.claude-3-haiku-20240307-v1:0
+BEDROCK_MODEL_ID=us.anthropic.claude-haiku-4-5-20251001-v1:0
 ```
 
 ## Regional Availability
@@ -78,7 +77,7 @@ Before using a model, request access in the Bedrock console:
 
 1. Go to **Amazon Bedrock** → **Model access**
 2. Click **Manage model access**
-3. Select desired models (e.g., Claude 3.5 Sonnet)
+3. Select desired models (e.g., Claude Sonnet 4.5)
 4. Click **Request model access**
 5. Wait for approval (usually instant)
 

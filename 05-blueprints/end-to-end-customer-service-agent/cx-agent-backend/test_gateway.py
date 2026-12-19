@@ -147,7 +147,8 @@ async def test_mcp_gateway():
                 tools = await load_mcp_tools(session)
                 print(f"\nFound {len(tools)} available tools:")
                 model = ChatBedrock(
-                    model_id="anthropic.claude-3-sonnet-20240229-v1:0",
+                    model_id="us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+                    provider="anthropic",
                     region_name="us-west-2",
                 )
 

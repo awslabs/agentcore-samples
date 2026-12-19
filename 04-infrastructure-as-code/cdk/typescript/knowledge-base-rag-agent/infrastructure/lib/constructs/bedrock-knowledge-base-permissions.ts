@@ -2,6 +2,9 @@ import * as cdk from 'aws-cdk-lib';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
 
+const DEFAULT_MODEL_ID = 'us.anthropic.claude-sonnet-4-5-20250929-v1:0';
+const CROSS_REGION_PROFILE_PREFIX = /^(us|us-gov|eu|ap|apac|jp|au|ca|global)\./;
+
 export interface BedrockKnowledgeBasePermissionsProps {
   /**
    * The name of the IAM role used by Bedrock for the knowledge base
@@ -22,6 +25,12 @@ export interface BedrockKnowledgeBasePermissionsProps {
    * The AWS region
    */
   region: string;
+
+  /**
+   * Bedrock model or cross-region inference profile ID
+   * @default 'us.anthropic.claude-sonnet-4-5-20250929-v1:0'
+   */
+  modelId?: string;
 }
 
 /**
@@ -59,6 +68,22 @@ export class BedrockKnowledgeBasePermissions extends Construct {
     // Attach the OpenSearch policy to the role
     opensearchPolicy.attachToRole(role);
 
+    const modelId = props.modelId ?? DEFAULT_MODEL_ID;
+    const isCrossRegionProfile = CROSS_REGION_PROFILE_PREFIX.test(modelId);
+    const foundationModelId = modelId.replace(CROSS_REGION_PROFILE_PREFIX, '');
+
+    const modelResources = [
+      // Titan embedding model for knowledge base
+      `arn:aws:bedrock:${props.region}::foundation-model/amazon.titan-embed-text-v1`,
+      // Foundation model across regions when invoked via a cross-region inference profile
+      `arn:aws:bedrock:${isCrossRegionProfile ? '*' : props.region}::foundation-model/${foundationModelId}`,
+    ];
+    if (isCrossRegionProfile) {
+      modelResources.push(
+        `arn:aws:bedrock:${props.region}:${cdk.Stack.of(this).account}:inference-profile/${modelId}`,
+      );
+    }
+
     // Create a policy for Bedrock model access
     const bedrockPolicy = new iam.Policy(this, 'BedrockModelAccessPolicy', {
       policyName: 'BedrockKnowledgeBaseModelAccess',
@@ -66,12 +91,7 @@ export class BedrockKnowledgeBasePermissions extends Construct {
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
           actions: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
-          resources: [
-            // Titan embedding model for knowledge base
-            `arn:aws:bedrock:${props.region}::foundation-model/amazon.titan-embed-text-v1`,
-            // Claude Sonnet 4 model for agent responses
-            `arn:aws:bedrock:${props.region}::foundation-model/anthropic.claude-sonnet-4-20250514-v1:0`,
-          ],
+          resources: modelResources,
         }),
       ],
     });

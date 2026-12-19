@@ -176,7 +176,8 @@ class LangGraphAgentService(AgentService):
         """Create agent with specific model."""
         # Use ChatBedrock directly
         llm = ChatBedrock(
-            model_id="anthropic.claude-3-sonnet-20240229-v1:0",
+            model_id="us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+            provider="anthropic",
             region_name=os.getenv("AWS_REGION", "us-east-1"),
             temperature=0.7,
         )

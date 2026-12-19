@@ -12,7 +12,7 @@ from typing import Dict
 class ResponseQualityEvaluator:
     def __init__(self, region_name="us-east-1"):
         self.bedrock = boto3.client("bedrock-runtime", region_name=region_name)
-        self.model_id = "anthropic.claude-3-sonnet-20240229-v1:0"
+        self.model_id = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
 
     def evaluate_response(self, query: str, response: str, context: str = "") -> Dict[str, float]:
         """Evaluate response quality on faithfulness, correctness, and helpfulness"""

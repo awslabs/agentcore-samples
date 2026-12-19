@@ -11,7 +11,7 @@ Demonstrates a Strands agent that uses the Web Search Tool via AgentCore gateway
 Prerequisites:
     pip install -r ../requirements.txt
     Export environment variables from 01-setup-gateway/setup_gateway.py
-    Access to Claude Sonnet 4 in us-east-1
+    Access to Claude Sonnet 4.6 in us-east-1
 
 Environment variables required:
     AGENTCORE_GATEWAY_URL  — Gateway MCP endpoint
@@ -21,7 +21,7 @@ Environment variables required:
     COGNITO_SCOPE          — OAuth scope string
 
 IAM permissions required:
-    bedrock:InvokeModel (for Claude Sonnet 4)
+    bedrock:InvokeModel (for Claude Sonnet 4.6)
 
 Usage:
     python web_search_strands.py
