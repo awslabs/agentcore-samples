@@ -71,8 +71,8 @@ npx cdk deploy AgentCoreNetworkStack AgentCoreStorageStack AgentCoreCognitoStack
 echo -e "${YELLOW}🗄️  Deploying database layer...${NC}"
 npx cdk deploy AgentCoreDatabaseStack --require-approval never
 
-echo -e "${YELLOW}🔍 Deploying OpenSearch...${NC}"
-npx cdk deploy AgentCoreOpenSearchStack --require-approval never
+echo -e "${YELLOW}📚 Deploying knowledge base...${NC}"
+npx cdk deploy AgentCoreKnowledgeBaseStack --require-approval never
 
 echo -e "${YELLOW}🧠 Deploying AgentCore Memory...${NC}"
 npx cdk deploy AgentCoreMemoryStack --require-approval never

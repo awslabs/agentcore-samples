@@ -1,9 +1,9 @@
 /**
  * ApiStack Tests
- * 
+ *
  * Note: ApiStack requires VPC and Cognito dependencies which make full synthesis
  * tests slow and complex. For open-source templates, we focus on simpler stacks.
- * 
+ *
  * Full integration testing should be done with deployed resources.
  * See README for manual testing instructions.
  */

@@ -1,0 +1,64 @@
+/**
+ * AgentCoreRuntimeStack Tests
+ *
+ * Checks the runtime role's grants: knowledge base search is limited to the
+ * template's own knowledge base, and nothing reaches OpenSearch Serverless.
+ */
+
+import * as cdk from 'aws-cdk-lib';
+import * as cognito from 'aws-cdk-lib/aws-cognito';
+import { Template } from 'aws-cdk-lib/assertions';
+import { AgentCoreRuntimeStack } from '../../lib/stacks/agentcore-runtime-stack';
+
+type Statement = { Action: string | string[]; Resource: unknown };
+
+describe('AgentCoreRuntimeStack', () => {
+  let statements: Statement[];
+  let template: Template;
+
+  beforeAll(() => {
+    const app = new cdk.App();
+    const env = { account: '111111111111', region: 'us-east-1' };
+    const auth = new cdk.Stack(app, 'TestAuthStack', { env });
+    const userPool = new cognito.UserPool(auth, 'Pool');
+    const userPoolClient = userPool.addClient('Client');
+    const stack = new AgentCoreRuntimeStack(app, 'TestRuntimeStack', {
+      env,
+      userPool,
+      userPoolClient,
+    });
+    template = Template.fromStack(stack);
+    statements = Object.values(template.findResources('AWS::IAM::Policy')).flatMap(
+      p =>
+        (p as { Properties: { PolicyDocument: { Statement: Statement[] } } }).Properties
+          .PolicyDocument.Statement
+    );
+  });
+
+  const actionsOf = (s: Statement) => (Array.isArray(s.Action) ? s.Action : [s.Action]);
+
+  it('grants no OpenSearch Serverless access', () => {
+    expect(statements.flatMap(actionsOf).filter(a => a.startsWith('aoss:'))).toEqual([]);
+  });
+
+  it('scopes Retrieve to the knowledge base ARN from SSM, not a wildcard', () => {
+    const retrieve = statements.filter(s => actionsOf(s).includes('bedrock:Retrieve'));
+    expect(retrieve).toHaveLength(1);
+    expect(actionsOf(retrieve[0])).toEqual(['bedrock:Retrieve']);
+    const resource = JSON.stringify(retrieve[0].Resource);
+    expect(resource).not.toContain('knowledge-base/*');
+    expect(resource).toContain('KnowledgeBaseArn');
+  });
+
+  it('passes no OpenSearch settings to the agent', () => {
+    const runtimes = template.findResources('AWS::BedrockAgentCore::Runtime');
+    const env = JSON.stringify(
+      Object.values(runtimes).map(
+        r =>
+          (r as { Properties: { EnvironmentVariables?: unknown } }).Properties.EnvironmentVariables
+      )
+    );
+    expect(env).not.toMatch(/OPENSEARCH/);
+    expect(env).toContain('KNOWLEDGE_BASE_ID');
+  });
+});

@@ -24,17 +24,6 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
     // Use cross-region inference profile for Claude Sonnet 4 (latest model)
     const modelId = props.modelId || 'us.anthropic.claude-sonnet-4-20250514-v1:0';
 
-    // Get OpenSearch collection endpoint for RAG
-    const collectionEndpoint = ssm.StringParameter.valueForStringParameter(
-      this,
-      `${paramPrefix}/OpenSearch/CollectionEndpoint`
-    );
-
-    const vectorIndexName = ssm.StringParameter.valueForStringParameter(
-      this,
-      `${paramPrefix}/OpenSearch/VectorIndexName`
-    );
-
     // Get Memory ID for agent memory integration
     const memoryId = ssm.StringParameter.valueForStringParameter(
       this,
@@ -45,6 +34,10 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
     const knowledgeBaseId = ssm.StringParameter.valueForStringParameter(
       this,
       `${paramPrefix}/KnowledgeBaseId`
+    );
+    const knowledgeBaseArn = ssm.StringParameter.valueForStringParameter(
+      this,
+      `${paramPrefix}/KnowledgeBaseArn`
     );
 
     // Create AgentCore Runtime using local asset (Dockerfile)
@@ -65,8 +58,6 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       // Environment variables for the agent
       environmentVariables: {
         MODEL_ID: modelId,
-        OPENSEARCH_ENDPOINT: collectionEndpoint,
-        OPENSEARCH_INDEX: vectorIndexName,
         KNOWLEDGE_BASE_ID: knowledgeBaseId,
         MEMORY_ID: memoryId,
         AWS_REGION: this.region,
@@ -94,21 +85,12 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       })
     );
 
-    // Grant permissions to access OpenSearch Serverless
+    // Grant permission to search this template's knowledge base, and only it
     this.runtime.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
-        actions: ['aoss:APIAccessAll'],
-        resources: [`arn:aws:aoss:${this.region}:${this.account}:collection/*`],
-      })
-    );
-
-    // Grant permissions to use Bedrock Knowledge Base Retrieve API
-    this.runtime.addToRolePolicy(
-      new iam.PolicyStatement({
-        effect: iam.Effect.ALLOW,
-        actions: ['bedrock:Retrieve', 'bedrock:RetrieveAndGenerate'],
-        resources: [`arn:aws:bedrock:${this.region}:${this.account}:knowledge-base/*`],
+        actions: ['bedrock:Retrieve'],
+        resources: [knowledgeBaseArn],
       })
     );
 

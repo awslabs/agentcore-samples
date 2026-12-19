@@ -9,6 +9,7 @@ import logging
 import os
 
 import boto3
+from botocore.exceptions import BotoCoreError, ClientError
 from strands.tools import tool
 
 logger = logging.getLogger(__name__)
@@ -59,11 +60,12 @@ def search_knowledge_base(query: str, max_results: int = 5) -> str:
     client = get_bedrock_agent_client()
 
     try:
-        # Use Bedrock KB Retrieve API for semantic search
+        # Managed knowledge bases take managedSearchConfiguration, not
+        # vectorSearchConfiguration: Bedrock picks the search strategy.
         response = client.retrieve(
             knowledgeBaseId=knowledge_base_id,
             retrievalQuery={"text": query},
-            retrievalConfiguration={"vectorSearchConfiguration": {"numberOfResults": max_results}},
+            retrievalConfiguration={"managedSearchConfiguration": {"numberOfResults": max_results}},
         )
 
         results = response.get("retrievalResults", [])
@@ -105,8 +107,8 @@ def search_knowledge_base(query: str, max_results: int = 5) -> str:
 
     except client.exceptions.ValidationException as e:
         logger.error(f"Validation error searching knowledge base: {e}")
-        return f"Error: Invalid search request - {str(e)}"
+        return f"Error: Invalid search request - {e!s}"
 
-    except Exception as e:
+    except (BotoCoreError, ClientError) as e:
         logger.error(f"Error searching knowledge base: {e}")
-        return f"Error searching knowledge base: {str(e)}"
+        return f"Error searching knowledge base: {e!s}"

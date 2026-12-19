@@ -10,7 +10,7 @@ import { NetworkStack } from '../lib/stacks/network-stack';
 import { StorageStack } from '../lib/stacks/storage-stack';
 import { CognitoStack } from '../lib/stacks/cognito-stack';
 import { DatabaseStack } from '../lib/stacks/database-stack';
-import { OpenSearchStack } from '../lib/stacks/opensearch-stack';
+import { KnowledgeBaseStack } from '../lib/stacks/knowledge-base-stack';
 import { AgentCoreMemoryStack } from '../lib/stacks/agentcore-memory-stack';
 import { AgentCoreRuntimeStack } from '../lib/stacks/agentcore-runtime-stack';
 import { ApiStack } from '../lib/stacks/api-stack';
@@ -47,23 +47,19 @@ const env = { account, region };
 const config = {
   // AgentCore settings
   agentCoreModelId: process.env.AGENTCORE_MODEL_ID || 'us.anthropic.claude-sonnet-4-20250514-v1:0',
-  
+
   // Lambda settings
   lambdaTimeoutSeconds: parseInt(process.env.LAMBDA_TIMEOUT_SECONDS || '300'),
   lambdaMemoryMB: parseInt(process.env.LAMBDA_MEMORY_MB || '1024'),
-  
+
   // Network settings
   vpcCidr: process.env.VPC_CIDR || '10.0.0.0/18',
   vpcMaxAzs: parseInt(process.env.VPC_MAX_AZS || '2'),
-  
+
   // Monitoring settings
   alertEmail: process.env.ALERT_EMAIL || 'admin@example.com',
   enableMonitoring: process.env.ENABLE_MONITORING === 'true',
-  
-  // OpenSearch settings
-  openSearchCollectionName: process.env.OPENSEARCH_COLLECTION_NAME || 'bedrock-agentcore-vectors',
-  openSearchIndexName: process.env.OPENSEARCH_INDEX_NAME || 'bedrock-knowledge-base-index',
-  
+
   // API settings
   corsEnabled: process.env.CORS_ENABLED === 'true',
   corsOrigins: process.env.CORS_ORIGINS?.split(',') || ['*'],
@@ -109,12 +105,10 @@ const databaseStack = new DatabaseStack(app, 'AgentCoreDatabaseStack', {
   description: 'Database infrastructure for AgentCore Template',
 });
 
-const openSearchStack = new OpenSearchStack(app, 'AgentCoreOpenSearchStack', {
+const knowledgeBaseStack = new KnowledgeBaseStack(app, 'AgentCoreKnowledgeBaseStack', {
   env,
-  collectionName: config.openSearchCollectionName,
-  vectorIndexName: config.openSearchIndexName,
   bedrockRoleName: 'AgentCoreKnowledgeBaseRole',
-  description: 'Vector database for AgentCore Template',
+  description: 'Managed Bedrock knowledge base for AgentCore Template',
 });
 
 // 3. AgentCore Layer
@@ -164,18 +158,18 @@ const webConsoleStack = new WebConsoleStack(app, 'AgentCoreWebConsoleStack', {
 // Foundation layer dependencies
 databaseStack.addDependency(networkStack);
 
-// OpenSearch depends on shared resources for the common layer
-openSearchStack.addDependency(sharedResourcesStack);
+// Knowledge base depends on storage (for the KMS key)
+knowledgeBaseStack.addDependency(storageStack);
 
 // AgentCore Memory depends on storage (for KMS key)
 agentCoreMemoryStack.addDependency(storageStack);
 
 // AgentCore Runtime depends on:
 // - Cognito (for authentication)
-// - OpenSearch (for RAG)
+// - Knowledge base (for RAG)
 // - Memory (for conversation context)
 agentCoreRuntimeStack.addDependency(cognitoStack);
-agentCoreRuntimeStack.addDependency(openSearchStack);
+agentCoreRuntimeStack.addDependency(knowledgeBaseStack);
 agentCoreRuntimeStack.addDependency(agentCoreMemoryStack);
 
 // API layer dependencies
@@ -207,13 +201,13 @@ if (process.env.CDK_NAG_ENABLED === 'true') {
     storageStack,
     cognitoStack,
     databaseStack,
-    openSearchStack,
+    knowledgeBaseStack,
     agentCoreMemoryStack,
     agentCoreRuntimeStack,
     apiStack,
     monitoringStack,
     webConsoleStack,
-  ].forEach((stack) => {
+  ].forEach(stack => {
     applyNagSuppressions(stack);
   });
 
