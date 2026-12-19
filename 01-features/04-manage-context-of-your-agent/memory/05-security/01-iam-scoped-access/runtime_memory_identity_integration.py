@@ -57,6 +57,7 @@
 import os
 import uuid
 import logging
+from urllib.parse import quote
 import boto3
 from botocore.exceptions import ClientError
 from bedrock_agentcore.memory import MemoryClient
@@ -287,6 +288,7 @@ runtime_response = control.create_agent_runtime(
     requestHeaderConfiguration={"requestHeaderAllowlist": ["Authorization"]},
 )
 runtime_id = runtime_response["agentRuntimeId"]
+runtime_arn = runtime_response["agentRuntimeArn"]
 logger.info(f"  ✅ Runtime created: {runtime_id}")
 
 # Wait for READY
@@ -309,21 +311,28 @@ else:
 ep_resp = control.create_agent_runtime_endpoint(agentRuntimeId=runtime_id, name="default")
 logger.info(f"  Endpoint created: {ep_resp['agentRuntimeEndpointArn']}")
 logger.info("  Waiting for endpoint to be ready...")
-endpoint_url = None
+endpoint_ready = False
 _ep_wait_start = time.time()
-while time.time() - _ep_wait_start < 120:
+while time.time() - _ep_wait_start < 300:
     eps = control.list_agent_runtime_endpoints(agentRuntimeId=runtime_id)
     for ep in eps.get("runtimeEndpoints", []):
-        if ep["name"] == "default" and ep["status"] == "READY":
-            endpoint_url = ep.get("liveEndpointUri")
-            break
-        elif ep["name"] == "default" and "FAILED" in ep.get("status", ""):
-            raise RuntimeError(f"Endpoint creation failed: {ep['status']}")
-    if endpoint_url:
+        if ep["name"] == "default":
+            ep_status = ep.get("status", "")
+            if ep_status == "READY":
+                endpoint_ready = True
+                break
+            elif "FAILED" in ep_status:
+                raise RuntimeError(f"Endpoint creation failed: {ep_status}")
+    if endpoint_ready:
         break
     time.sleep(10)
-if not endpoint_url:
-    raise RuntimeError("Endpoint did not become READY within 120 seconds")
+if not endpoint_ready:
+    raise RuntimeError("Endpoint did not become READY within 300 seconds")
+
+endpoint_url = (
+    f"https://bedrock-agentcore.{REGION}.amazonaws.com/runtimes/"
+    f"{quote(runtime_arn, safe='')}/invocations?qualifier=default"
+)
 logger.info(f"✅ Endpoint ready: {endpoint_url}")
 
 print(f"Account ID is {account_id}")
@@ -332,18 +341,21 @@ print(f"Role name is {role_name}")
 
 
 def invoke_agent(payload, session_id, bearer_token=None):
-    """Invoke the deployed AgentCore Runtime agent with SigV4 signing."""
-    aws_req = AWSRequest(
-        method="POST",
-        url=f"{endpoint_url}?sessionId={session_id}",
-        data=json.dumps(payload),
-        headers={"Content-Type": "application/json"},
-    )
-    SigV4Auth(boto3.Session().get_credentials(), "bedrock-agentcore", REGION).add_auth(aws_req)
-    headers = dict(aws_req.headers)
+    """Invoke the deployed AgentCore Runtime agent with Bearer token or SigV4 signing."""
+    headers = {
+        "Content-Type": "application/json",
+        "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": session_id,
+    }
+    body = json.dumps(payload)
     if bearer_token:
         headers["Authorization"] = f"Bearer {bearer_token}"
-    return requests.post(aws_req.url, data=aws_req.body, headers=headers, timeout=30).json()  # nosec B113
+        resp = requests.post(endpoint_url, data=body, headers=headers, timeout=30)  # nosec B113
+    else:
+        aws_req = AWSRequest(method="POST", url=endpoint_url, data=body, headers=headers)
+        SigV4Auth(boto3.Session().get_credentials(), "bedrock-agentcore", REGION).add_auth(aws_req)
+        resp = requests.post(aws_req.url, data=aws_req.body, headers=dict(aws_req.headers), timeout=30)  # nosec B113
+    resp.raise_for_status()
+    return resp.json()
 
 
 # ## 5. Testing Your Agent
