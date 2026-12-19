@@ -28,9 +28,10 @@ export const sanitizeInput = (input: string): string => {
   if (!input) return '';
 
   // Encode HTML entities - this prevents XSS by making all HTML inert
-  let sanitized = input.replace(/[&<>"'`=/]/g, (char) => HTML_ENTITIES[char] || char);
+  let sanitized = input.replace(/[&<>"'`=/]/g, char => HTML_ENTITIES[char] || char);
 
   // Remove control characters (non-printable)
+  // eslint-disable-next-line no-control-regex -- stripping control characters is the intent
   sanitized = sanitized.replace(/[\u0000-\u001F\u007F-\u009F]/g, '');
 
   return sanitized.trim();
@@ -110,7 +111,10 @@ export const validateUsername = (username: string): { valid: boolean; error?: st
   // Only allow alphanumeric, underscore, hyphen, and period
   const validPattern = /^[a-zA-Z0-9._-]+$/;
   if (!validPattern.test(username)) {
-    return { valid: false, error: 'Username can only contain letters, numbers, dots, underscores, and hyphens' };
+    return {
+      valid: false,
+      error: 'Username can only contain letters, numbers, dots, underscores, and hyphens',
+    };
   }
 
   return { valid: true };

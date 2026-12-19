@@ -201,16 +201,6 @@ function makeRequest(url, method, headers, body) {
 
     this.proxyFunction.addToRolePolicy(policy);
 
-    // Create a role for API Gateway CloudWatch logging
-    const apiGatewayLoggingRole = new iam.Role(this, 'ApiGatewayLoggingRole', {
-      assumedBy: new iam.ServicePrincipal('apigateway.amazonaws.com'),
-      managedPolicies: [
-        iam.ManagedPolicy.fromAwsManagedPolicyName(
-          'service-role/AmazonAPIGatewayPushToCloudWatchLogs'
-        ),
-      ],
-    });
-
     // Create the API Gateway
     this.api = new apigateway.RestApi(this, 'ProxyApi', {
       restApiName: props.apiName || 'API Proxy',

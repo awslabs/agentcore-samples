@@ -3,9 +3,7 @@ import { Construct } from 'constructs';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import * as subscriptions from 'aws-cdk-lib/aws-sns-subscriptions';
-import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
-import * as apigateway from 'aws-cdk-lib/aws-apigateway';
 import * as actions from 'aws-cdk-lib/aws-cloudwatch-actions';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 
@@ -31,10 +29,6 @@ export class MonitoringStack extends cdk.Stack {
       chatFunctionName
     );
 
-    const apiId = ssm.StringParameter.valueForStringParameter(
-      this,
-      `${paramPrefix}/ApiId`
-    );
     const apiName = 'Bedrock Agent Core API'; // Known API name from ApiStack
 
     // Create SNS topic for alerts

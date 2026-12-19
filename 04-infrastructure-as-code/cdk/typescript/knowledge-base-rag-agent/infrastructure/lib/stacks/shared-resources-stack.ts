@@ -8,9 +8,8 @@ import * as path from 'path';
 /**
  * Properties for the Shared Resources Stack
  */
-export interface SharedResourcesStackProps extends cdk.StackProps {
-  // No specific props needed for now, but keeping interface for future extensibility
-}
+// No specific props needed for now; kept as a named type for future extensibility
+export type SharedResourcesStackProps = cdk.StackProps;
 
 /**
  * AWS CDK Stack for Shared Resources
@@ -19,7 +18,7 @@ export interface SharedResourcesStackProps extends cdk.StackProps {
  * - Lambda layers for shared dependencies
  * - Common utilities and configurations
  * - Shared IAM policies and roles
- * 
+ *
  * This stack is deployed first to avoid circular dependencies between other stacks.
  */
 export class SharedResourcesStack extends cdk.Stack {
@@ -60,7 +59,7 @@ export class SharedResourcesStack extends cdk.Stack {
     });
 
     // Create common IAM policies for reuse across stacks
-    
+
     // Common Bedrock access policy for Lambda functions
     this.bedrockAccessPolicy = new iam.ManagedPolicy(this, 'BedrockAccessPolicy', {
       managedPolicyName: 'AgentCoreTemplate-BedrockAccess',

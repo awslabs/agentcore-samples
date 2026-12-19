@@ -48,21 +48,21 @@ const dynamoClient = new DynamoDBClient({ region: process.env.AWS_REGION });
 function extractUserContext(event: APIGatewayProxyEvent): AuthContext {
   const userId = event.requestContext.authorizer?.claims?.sub;
   const email = event.requestContext.authorizer?.claims?.email;
-  
+
   if (!userId) {
     logger.error('Missing user ID in JWT claims', {
       requestId: event.requestContext.requestId,
-      claims: event.requestContext.authorizer?.claims
+      claims: event.requestContext.authorizer?.claims,
     });
     throw new AuthorizationError('Invalid authentication token - missing user ID');
   }
-  
+
   logger.info('User authenticated', {
     userId: userId.substring(0, 8) + '...',
     email: email ? email.replace(/(.{2}).*(@.*)/, '$1***$2') : undefined,
-    requestId: event.requestContext.requestId
+    requestId: event.requestContext.requestId,
   });
-  
+
   return { userId, email };
 }
 
@@ -78,18 +78,18 @@ async function validateSessionOwnership(sessionId: string, userId: string): Prom
         FilterExpression: 'userId = :userId',
         ExpressionAttributeValues: {
           ':sessionId': { S: sessionId },
-          ':userId': { S: userId }
+          ':userId': { S: userId },
         },
-        Limit: 1
+        Limit: 1,
       })
     );
-    
+
     return !!(result.Items && result.Items.length > 0);
   } catch (error) {
     logger.error('Error validating session ownership', {
       sessionId: sessionId.substring(0, 8) + '...',
       userId: userId.substring(0, 8) + '...',
-      error: error instanceof Error ? error.message : 'Unknown error'
+      error: error instanceof Error ? error.message : 'Unknown error',
     });
     return false;
   }
@@ -100,18 +100,21 @@ async function validateSessionOwnership(sessionId: string, userId: string): Prom
  */
 function sanitizeInput(input: string): string {
   // Remove control characters, mask PII patterns
-  return input
-    .replace(/[\u0000-\u001F\u007F]/g, '') // Control characters
-    .replace(/\b\d{3}-\d{2}-\d{4}\b/g, '[SSN]')
-    .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g, '[EMAIL]')
-    .replace(/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, '[CARD]')
-    .trim();
+  return (
+    input
+      // eslint-disable-next-line no-control-regex -- stripping control characters is the intent
+      .replace(/[\u0000-\u001F\u007F]/g, '') // Control characters
+      .replace(/\b\d{3}-\d{2}-\d{4}\b/g, '[SSN]')
+      .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g, '[EMAIL]')
+      .replace(/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, '[CARD]')
+      .trim()
+  );
 }
 
 /**
  * Invoke AgentCore Runtime using Bearer token authentication
  * Based on AWS documentation: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-oauth.html
- * 
+ *
  * When AgentCore Runtime is configured with Cognito authentication, we pass the
  * user's Cognito access token as a Bearer token instead of using SigV4 signing.
  */
@@ -122,28 +125,28 @@ async function invokeAgentCoreRuntime(
   bearerToken: string
 ): Promise<string> {
   const region = process.env.AWS_REGION || 'us-east-1';
-  
+
   // Build the request URL for AgentCore Runtime
   // Format: https://bedrock-agentcore.{region}.amazonaws.com/runtimes/{runtimeArn}/invocations
   // See: https://docs.aws.amazon.com/bedrock-agentcore/latest/APIReference/API_InvokeAgentRuntime.html
   const host = `bedrock-agentcore.${region}.amazonaws.com`;
   const path = `/runtimes/${encodeURIComponent(runtimeArn)}/invocations`;
-  
+
   const body = JSON.stringify(payload);
-  
+
   // Make the HTTP request with Bearer token authentication
   // AgentCore Runtime configured with Cognito expects the user's access token
   const response = await fetch(`https://${host}${path}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Accept': 'application/json',
-      'Authorization': `Bearer ${bearerToken}`,
+      Accept: 'application/json',
+      Authorization: `Bearer ${bearerToken}`,
       'X-Amzn-Bedrock-AgentCore-Runtime-Session-Id': sessionId,
     },
     body: body,
   });
-  
+
   if (!response.ok) {
     const errorText = await response.text();
     logger.error('AgentCore Runtime invocation failed', {
@@ -151,29 +154,31 @@ async function invokeAgentCoreRuntime(
       statusText: response.statusText,
       error: errorText,
     });
-    throw new Error(`AgentCore Runtime invocation failed: ${response.status} ${response.statusText}`);
+    throw new Error(
+      `AgentCore Runtime invocation failed: ${response.status} ${response.statusText}`
+    );
   }
-  
+
   // Handle streaming response
   const contentType = response.headers.get('content-type') || '';
-  
+
   if (contentType.includes('text/event-stream')) {
     // Handle Server-Sent Events (SSE) streaming response
     const reader = response.body?.getReader();
     if (!reader) {
       throw new Error('No response body');
     }
-    
+
     const decoder = new TextDecoder();
     let fullResponse = '';
-    
+
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      
+
       const chunk = decoder.decode(value, { stream: true });
       const lines = chunk.split('\n');
-      
+
       for (const line of lines) {
         if (line.startsWith('data: ')) {
           const data = line.substring(6);
@@ -193,7 +198,7 @@ async function invokeAgentCoreRuntime(
         }
       }
     }
-    
+
     return fullResponse;
   } else {
     // Handle standard JSON response
@@ -208,21 +213,21 @@ async function invokeAgentCoreRuntime(
 async function getChatHistory(userId: string, sessionId?: string): Promise<unknown[]> {
   try {
     let queryParams;
-    
+
     if (sessionId) {
       const isValidSession = await validateSessionOwnership(sessionId, userId);
       if (!isValidSession) {
         throw new AuthorizationError('Access denied - session not found or unauthorized');
       }
-      
+
       queryParams = {
         TableName: process.env.CHAT_HISTORY_TABLE || 'AgentCore-ChatHistory',
         KeyConditionExpression: 'sessionId = :sessionId',
         ExpressionAttributeValues: {
-          ':sessionId': { S: sessionId }
+          ':sessionId': { S: sessionId },
         },
         ScanIndexForward: true,
-        Limit: 50
+        Limit: 50,
       };
     } else {
       queryParams = {
@@ -230,20 +235,20 @@ async function getChatHistory(userId: string, sessionId?: string): Promise<unkno
         IndexName: 'UserIdIndex',
         KeyConditionExpression: 'userId = :userId',
         ExpressionAttributeValues: {
-          ':userId': { S: userId }
+          ':userId': { S: userId },
         },
         ScanIndexForward: false,
-        Limit: 20
+        Limit: 20,
       };
     }
-    
+
     const result = await dynamoClient.send(new QueryCommand(queryParams));
     return result.Items || [];
   } catch (error) {
     logger.error('Error retrieving chat history', {
       userId: userId.substring(0, 8) + '...',
       sessionId: sessionId ? sessionId.substring(0, 8) + '...' : undefined,
-      error: error instanceof Error ? error.message : 'Unknown error'
+      error: error instanceof Error ? error.message : 'Unknown error',
     });
     throw error;
   }
@@ -251,69 +256,69 @@ async function getChatHistory(userId: string, sessionId?: string): Promise<unkno
 
 export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> => {
   const requestId = event.requestContext.requestId;
-  
+
   try {
     const userContext = extractUserContext(event);
-    
+
     // Handle GET requests for chat history
     if (event.httpMethod === 'GET') {
       const sessionId = event.queryStringParameters?.sessionId;
-      
+
       logger.info('Retrieving chat history', {
         userId: userContext.userId.substring(0, 8) + '...',
         sessionId: sessionId ? sessionId.substring(0, 8) + '...' : 'all',
-        requestId
+        requestId,
       });
-      
+
       const history = await getChatHistory(userContext.userId, sessionId);
-      
+
       return {
         statusCode: 200,
         headers: {
           'Content-Type': 'application/json',
           'Access-Control-Allow-Origin': '*',
           'Access-Control-Allow-Methods': 'OPTIONS,POST,GET',
-          'Access-Control-Allow-Headers': 'Content-Type'
+          'Access-Control-Allow-Headers': 'Content-Type',
         },
         body: JSON.stringify({ history }),
       };
     }
-    
+
     // Handle POST requests for chat
     if (event.httpMethod !== 'POST') {
       throw new ValidationError('Method not allowed');
     }
-    
+
     const body: ChatRequest = JSON.parse(event.body || '{}');
     const { message, sessionId } = body;
-    
+
     if (!message || typeof message !== 'string') {
       throw new ValidationError('Message is required and must be a string');
     }
-    
+
     if (message.length > 4000) {
       throw new ValidationError('Message too long (max 4000 characters)');
     }
-    
+
     const sanitizedMessage = sanitizeInput(message);
-    
+
     logger.info('Processing chat request', {
       userId: userContext.userId.substring(0, 8) + '...',
       messageLength: sanitizedMessage.length,
       sessionId: sessionId ? sessionId.substring(0, 8) + '...' : 'new',
-      requestId
+      requestId,
     });
 
     // Generate user-scoped session ID if not provided
     let currentSessionId: string;
-    
+
     if (sessionId) {
       const isValidSession = await validateSessionOwnership(sessionId, userContext.userId);
       if (!isValidSession) {
         logger.warn('Unauthorized session access attempt', {
           userId: userContext.userId.substring(0, 8) + '...',
           sessionId: sessionId.substring(0, 8) + '...',
-          requestId
+          requestId,
         });
         throw new AuthorizationError('Access denied - session not found or unauthorized');
       }
@@ -326,9 +331,9 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
     logger.info('Invoking AgentCore Runtime', {
       userId: userContext.userId.substring(0, 8) + '...',
       sessionId: currentSessionId.substring(0, 8) + '...',
-      requestId
+      requestId,
     });
-    
+
     // Invoke AgentCore Runtime with Bearer token authentication
     // Frontend sends two tokens:
     // - Authorization header: ID token (validated by API Gateway Cognito authorizer)
@@ -337,10 +342,10 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
     if (!accessToken) {
       throw new AuthorizationError('Missing X-AgentCore-Token header');
     }
-    
+
     // Use the access token for AgentCore Runtime (it validates 'client_id' claim)
     const bearerToken = accessToken;
-    
+
     // Debug: decode and log token claims (without signature verification)
     try {
       const tokenParts = bearerToken.split('.');
@@ -351,20 +356,25 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
           client_id: payload.client_id,
           aud: payload.aud,
           iss: payload.iss,
-          requestId
+          requestId,
         });
       }
     } catch (e) {
       logger.warn('Could not decode token for debugging', { error: (e as Error).message });
     }
-    
+
     const runtimeArn = process.env.AGENTCORE_RUNTIME_ARN!;
-    
-    const responseText = await invokeAgentCoreRuntime(runtimeArn, currentSessionId, {
-      prompt: message,
-      session_id: currentSessionId,
-      user_id: userContext.userId,
-    }, bearerToken);
+
+    const responseText = await invokeAgentCoreRuntime(
+      runtimeArn,
+      currentSessionId,
+      {
+        prompt: message,
+        session_id: currentSessionId,
+        user_id: userContext.userId,
+      },
+      bearerToken
+    );
 
     // Store session information in DynamoDB
     await dynamoClient.send(
@@ -385,11 +395,13 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       userId: userContext.userId.substring(0, 8) + '...',
       sessionId: currentSessionId.substring(0, 8) + '...',
       responseLength: responseText.length,
-      requestId
+      requestId,
     });
-    
-    const finalResponse = responseText || 'I received your message but was unable to generate a response. Please try again.';
-    
+
+    const finalResponse =
+      responseText ||
+      'I received your message but was unable to generate a response. Please try again.';
+
     const response: ChatResponse = {
       response: finalResponse,
       conversationId: currentSessionId,
@@ -402,61 +414,60 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
         'Content-Type': 'application/json',
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'OPTIONS,POST,GET',
-        'Access-Control-Allow-Headers': 'Content-Type'
+        'Access-Control-Allow-Headers': 'Content-Type',
       },
       body: JSON.stringify(response),
     };
-
   } catch (error) {
     logger.error('Error processing chat request', {
       error: error instanceof Error ? error.message : 'Unknown error',
       errorType: error instanceof Error ? error.constructor.name : 'Unknown',
       requestId,
     });
-    
+
     if (error instanceof AuthorizationError) {
       return {
         statusCode: 403,
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'Access-Control-Allow-Origin': '*',
           'Access-Control-Allow-Methods': 'OPTIONS,POST,GET',
-          'Access-Control-Allow-Headers': 'Content-Type'
+          'Access-Control-Allow-Headers': 'Content-Type',
         },
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           error: 'Access denied',
-          message: error.message
+          message: error.message,
         }),
       };
     }
-    
+
     if (error instanceof ValidationError) {
       return {
         statusCode: 400,
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'Access-Control-Allow-Origin': '*',
           'Access-Control-Allow-Methods': 'OPTIONS,POST,GET',
-          'Access-Control-Allow-Headers': 'Content-Type'
+          'Access-Control-Allow-Headers': 'Content-Type',
         },
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           error: 'Invalid request',
-          message: error.message
+          message: error.message,
         }),
       };
     }
-    
+
     return {
       statusCode: 500,
-      headers: { 
+      headers: {
         'Content-Type': 'application/json',
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'OPTIONS,POST,GET',
-        'Access-Control-Allow-Headers': 'Content-Type'
+        'Access-Control-Allow-Headers': 'Content-Type',
       },
-      body: JSON.stringify({ 
+      body: JSON.stringify({
         error: 'Internal server error',
-        message: 'An unexpected error occurred while processing your request'
+        message: 'An unexpected error occurred while processing your request',
       }),
     };
   }

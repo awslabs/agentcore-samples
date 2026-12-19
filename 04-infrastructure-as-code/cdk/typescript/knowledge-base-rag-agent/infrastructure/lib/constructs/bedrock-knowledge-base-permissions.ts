@@ -82,7 +82,7 @@ export class BedrockKnowledgeBasePermissions extends Construct {
     // Create an OpenSearch data access policy
     const provider = this.createOpenSearchPolicyLambda();
 
-    const dataAccessPolicy = new cdk.CustomResource(this, 'OpenSearchDataAccessPolicy', {
+    new cdk.CustomResource(this, 'OpenSearchDataAccessPolicy', {
       serviceToken: provider.serviceToken,
       properties: {
         PolicyName: 'BedrockOpenSearchDataAccess',
