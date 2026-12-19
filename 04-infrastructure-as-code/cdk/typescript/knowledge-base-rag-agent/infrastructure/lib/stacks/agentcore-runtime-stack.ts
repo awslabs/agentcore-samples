@@ -1,6 +1,6 @@
 import * as cdk from 'aws-cdk-lib';
 import { Construct } from 'constructs';
-import * as agentcore from '@aws-cdk/aws-bedrock-agentcore-alpha';
+import * as agentcore from 'aws-cdk-lib/aws-bedrockagentcore';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
@@ -84,10 +84,7 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
     this.runtime.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
-        actions: [
-          'bedrock:InvokeModel',
-          'bedrock:InvokeModelWithResponseStream',
-        ],
+        actions: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
         resources: [
           // Allow all regions for foundation models (cross-region inference)
           'arn:aws:bedrock:*::foundation-model/*',
@@ -110,10 +107,7 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
     this.runtime.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
-        actions: [
-          'bedrock:Retrieve',
-          'bedrock:RetrieveAndGenerate',
-        ],
+        actions: ['bedrock:Retrieve', 'bedrock:RetrieveAndGenerate'],
         resources: [`arn:aws:bedrock:${this.region}:${this.account}:knowledge-base/*`],
       })
     );
@@ -136,11 +130,7 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
     this.runtime.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
-        actions: [
-          'kms:Encrypt',
-          'kms:Decrypt',
-          'kms:GenerateDataKey',
-        ],
+        actions: ['kms:Encrypt', 'kms:Decrypt', 'kms:GenerateDataKey'],
         resources: ['*'],
         conditions: {
           StringEquals: {

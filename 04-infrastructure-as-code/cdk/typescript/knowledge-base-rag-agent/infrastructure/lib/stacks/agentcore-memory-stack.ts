@@ -1,6 +1,6 @@
 import * as cdk from 'aws-cdk-lib';
 import { Construct } from 'constructs';
-import * as agentcore from '@aws-cdk/aws-bedrock-agentcore-alpha';
+import * as agentcore from 'aws-cdk-lib/aws-bedrockagentcore';
 import * as kms from 'aws-cdk-lib/aws-kms';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 
@@ -30,7 +30,8 @@ export class AgentCoreMemoryStack extends cdk.Stack {
     // Create AgentCore Memory with built-in strategies for long-term memory
     this.memory = new agentcore.Memory(this, 'AgentMemory', {
       memoryName: 'knowledge_base_rag_agent_memory',
-      description: 'Memory store for Knowledge Base RAG Agent - supports conversation context and long-term recall',
+      description:
+        'Memory store for Knowledge Base RAG Agent - supports conversation context and long-term recall',
       expirationDuration: cdk.Duration.days(90), // Short-term memory expires after 90 days
       kmsKey: encryptionKey,
       memoryStrategies: [
