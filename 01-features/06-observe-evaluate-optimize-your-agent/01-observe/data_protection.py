@@ -298,13 +298,22 @@ def deploy_agent(guardrail_id: str, guardrail_version: str) -> dict:
             sys.exit(1)
         time.sleep(15)
 
-    control.create_agent_runtime_endpoint(agentRuntimeId=runtime_id, name="default")
-    while True:
+    # Use the auto-created DEFAULT endpoint (matching apply_cw_data_protection
+    # and test_invocation) instead of creating a redundant lowercase "default"
+    # endpoint that strands an empty log group and blocks DeleteAgentRuntime.
+    default_ep_wait_start = time.time()
+    while time.time() - default_ep_wait_start < 300:
         eps = control.list_agent_runtime_endpoints(agentRuntimeId=runtime_id)
-        ep = next((e for e in eps.get("runtimeEndpoints", []) if e["name"] == "default"), None)
-        if ep and ep["status"] == "READY":
-            break
-        time.sleep(15)
+        ep = next((e for e in eps.get("runtimeEndpoints", []) if e.get("name") == "DEFAULT"), None)
+        if ep:
+            ep_status = ep.get("status", "")
+            if ep_status == "READY":
+                break
+            if "FAILED" in ep_status:
+                raise RuntimeError(f"DEFAULT endpoint failed: {ep_status}")
+        time.sleep(10)
+    else:
+        raise RuntimeError("DEFAULT endpoint did not become READY within 300 seconds")
 
     return {
         "runtime_id": runtime_id,
@@ -388,6 +397,45 @@ def test_invocation(runtime_arn: str, label: str):
 # ── Cleanup ────────────────────────────────────────────────────────────────────
 
 
+def _delete_non_default_endpoints(control, runtime_id: str, timeout_s: int = 180) -> None:
+    """Delete any non-DEFAULT runtime endpoints and wait until they are removed.
+
+    AgentCore rejects DeleteAgentRuntime with ConflictException while any custom
+    endpoint still exists. Older runs of this script created a lowercase
+    ``default`` endpoint, so cleaning those up keeps ``--cleanup`` reliable.
+    """
+    try:
+        eps = control.list_agent_runtime_endpoints(agentRuntimeId=runtime_id).get("runtimeEndpoints", [])
+    except control.exceptions.ResourceNotFoundException:
+        return
+
+    custom_names = [ep["name"] for ep in eps if ep.get("name") and ep.get("name") != "DEFAULT"]
+    if not custom_names:
+        return
+
+    for ep_name in custom_names:
+        try:
+            control.delete_agent_runtime_endpoint(agentRuntimeId=runtime_id, endpointName=ep_name)
+            print(f"Deleted endpoint {ep_name}")
+        except control.exceptions.ResourceNotFoundException:
+            continue
+
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        try:
+            remaining = [
+                ep["name"]
+                for ep in control.list_agent_runtime_endpoints(agentRuntimeId=runtime_id).get("runtimeEndpoints", [])
+                if ep.get("name") and ep.get("name") != "DEFAULT"
+            ]
+        except control.exceptions.ResourceNotFoundException:
+            return
+        if not remaining:
+            return
+        time.sleep(5)
+    raise RuntimeError(f"Custom endpoints did not finish deleting within {timeout_s}s: {remaining}")
+
+
 def cleanup(state: dict):
     bedrock = boto3.client("bedrock", region_name=REGION)
     control = boto3.client("bedrock-agentcore-control", region_name=REGION)
@@ -402,6 +450,7 @@ def cleanup(state: dict):
 
     if state.get("runtime_id"):
         try:
+            _delete_non_default_endpoints(control, state["runtime_id"])
             control.delete_agent_runtime(agentRuntimeId=state["runtime_id"])
             print(f"Deleted runtime {state['runtime_id']}")
         except Exception as e:
