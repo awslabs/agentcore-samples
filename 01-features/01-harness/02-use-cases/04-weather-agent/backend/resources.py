@@ -10,8 +10,8 @@ from pathlib import Path
 import boto3
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
-from utils.iam import create_harness_role, delete_harness_role
 from utils.client import get_agentcore_control_client
+from utils.iam import create_harness_role, delete_harness_role
 
 STATE_FILE = Path(__file__).parent.parent / "resource_info.json"
 REGION = os.environ.get("AWS_DEFAULT_REGION") or boto3.session.Session().region_name or "us-east-1"
@@ -49,10 +49,8 @@ def _resources_alive(state: dict) -> bool:
             return False
         gw = boto3.client("bedrock-agentcore-control", region_name=REGION)
         g = gw.get_gateway(gatewayIdentifier=state["gateway_id"])
-        if g["status"] != "READY":
-            return False
-        return True
-    except Exception:
+        return g["status"] == "READY"
+    except Exception:  # noqa: BLE001 - treat unreachable resources as not alive
         return False
 
 
@@ -70,13 +68,12 @@ def ensure_resources() -> dict:
 
     # IAM role
     role_arn, created_role = create_harness_role()
-    time.sleep(10)
+    if created_role:
+        time.sleep(10)
 
     # Gateway
     gateway_name = f"WeatherGW-{uuid.uuid4().hex[:8]}"
-    resp = gw_control.create_gateway(
-        name=gateway_name, roleArn=role_arn, protocolType="MCP", authorizerType="NONE"
-    )
+    resp = gw_control.create_gateway(name=gateway_name, roleArn=role_arn, protocolType="MCP", authorizerType="NONE")
     gateway_id = resp["gatewayId"]
     gateway_arn = resp["gatewayArn"]
     _poll(
@@ -147,7 +144,7 @@ def ensure_resources() -> dict:
         guardrail_id = gr["guardrailId"]
         gv = bedrock.create_guardrail_version(guardrailIdentifier=guardrail_id, description="v1")
         guardrail_version = gv["version"]
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - guardrail setup is optional
         print(f"[resources] Guardrail creation failed (non-critical): {e}")
 
     state = {
@@ -185,31 +182,29 @@ def destroy_resources():
         try:
             control.delete_harness(harnessId=state["harness_id"])
             print(f"  Deleted harness: {state['harness_id']}")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - best-effort cleanup
             print(f"  Warning: {e}")
 
     if state.get("gateway_id") and state.get("target_id"):
         try:
-            gw_control.delete_gateway_target(
-                gatewayIdentifier=state["gateway_id"], targetId=state["target_id"]
-            )
+            gw_control.delete_gateway_target(gatewayIdentifier=state["gateway_id"], targetId=state["target_id"])
             print(f"  Deleted target: {state['target_id']}")
             time.sleep(10)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - best-effort cleanup
             print(f"  Warning: {e}")
 
     if state.get("gateway_id"):
         try:
             gw_control.delete_gateway(gatewayIdentifier=state["gateway_id"])
             print(f"  Deleted gateway: {state['gateway_id']}")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - best-effort cleanup
             print(f"  Warning: {e}")
 
     if state.get("guardrail_id"):
         try:
             bedrock.delete_guardrail(guardrailIdentifier=state["guardrail_id"])
             print(f"  Deleted guardrail: {state['guardrail_id']}")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - best-effort cleanup
             print(f"  Warning: {e}")
 
     # Delete batch evaluations created by this app
@@ -223,9 +218,9 @@ def destroy_resources():
                 try:
                     dp_client.delete_batch_evaluation(batchEvaluationId=ev_id)
                     print(f"  Deleted batch evaluation: {ev_name}")
-                except Exception:
-                    pass
-    except Exception as e:
+                except Exception as e:  # noqa: BLE001 - best-effort cleanup
+                    print(f"  Warning (batch eval {ev_name}): {e}")
+    except Exception as e:  # noqa: BLE001 - best-effort cleanup
         print(f"  Warning (batch evals): {e}")
 
     # Delete recommendations created by this app
@@ -238,9 +233,9 @@ def destroy_resources():
                 try:
                     dp_client.delete_recommendation(recommendationId=rec_id)
                     print(f"  Deleted recommendation: {rec_name}")
-                except Exception:
-                    pass
-    except Exception as e:
+                except Exception as e:  # noqa: BLE001 - best-effort cleanup
+                    print(f"  Warning (recommendation {rec_name}): {e}")
+    except Exception as e:  # noqa: BLE001 - best-effort cleanup
         print(f"  Warning (recommendations): {e}")
 
     if state.get("created_role", False):

@@ -43,25 +43,24 @@ client = get_agentcore_client()
 account_id = boto3.client("sts").get_caller_identity()["Account"]
 print(f"Account: {account_id}")
 
-# ── Create IAM Role ────────────────────────────────────────────────────────────
-print("\n=== Step 1: IAM Execution Role ===")
-role_arn, created_role = create_harness_role()
-print(f"Execution Role ARN: {role_arn}")
-print("Waiting for IAM role to propagate...")
-time.sleep(10)
-print("Ready!")
-
-# ── Create Harness ─────────────────────────────────────────────────────────────
-# Everything from here on runs under try/finally so the cleanup in Step 6 also
-# happens when a step in between fails. The role is created above but deleted in
-# that finally block, so the harness creation belongs inside the block too —
-# otherwise a CreateHarness failure (an unavailable model, a role that has not
-# finished propagating) would exit leaving the role behind.
-print("\n=== Step 2: Create Harness ===")
+# ── Create IAM Role & Harness ──────────────────────────────────────────────────
+# Everything runs under try/finally so cleanup in Step 6 also happens when role
+# propagation or CreateHarness fails. Only roles created by this run are deleted.
 HARNESS_NAME = f"GettingStarted_{uuid.uuid4().hex[:8]}"
 harness_id = None
+created_role = False
 
 try:
+    print("\n=== Step 1: IAM Execution Role ===")
+    role_arn, created_role = create_harness_role()
+    print(f"Execution Role ARN: {role_arn}")
+    if created_role:
+        print("Waiting for IAM role to propagate...")
+        time.sleep(10)
+    print("Ready!")
+
+    # ── Create Harness ─────────────────────────────────────────────────────────
+    print("\n=== Step 2: Create Harness ===")
     resp = control.create_harness(
         harnessName=HARNESS_NAME,
         executionRoleArn=role_arn,

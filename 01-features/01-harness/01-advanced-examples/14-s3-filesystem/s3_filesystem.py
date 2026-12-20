@@ -287,9 +287,12 @@ def main(args=None):
             print("  (ensure it can access the S3 Files access point)")
         else:
             role_arn, created_role = create_harness_role()
-            attach_s3_files_policy(ROLE_NAME, args.access_point_arn)
-            print("  Waiting for IAM propagation...")
-            time.sleep(10)
+            if created_role:
+                attach_s3_files_policy(ROLE_NAME, args.access_point_arn)
+                print("  Waiting for IAM propagation...")
+                time.sleep(10)
+            else:
+                print("  (ensure the existing role can access the S3 Files access point)")
 
         # ── Step 1: Create Harness with S3 mount (VPC network mode) ───
         print("\n" + "=" * 60)
