@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -49,7 +50,7 @@ class LocalStoreBasics(unittest.TestCase):
     def test_location_is_a_usable_path(self):
         location = self.store.location("reports/run_id=r1/summary.json")
         self.assertTrue(location.startswith(str(Path(self.temp.name).resolve())))
-        self.assertTrue(location.endswith("reports/run_id=r1/summary.json"))
+        self.assertTrue(location.endswith(str(Path("reports/run_id=r1/summary.json"))))
         self.assertEqual(self.store.location(), str(Path(self.temp.name).resolve()))
 
     def test_a_key_cannot_escape_the_staging_directory(self):
@@ -189,6 +190,7 @@ class WindowsExtendedLengthPaths(unittest.TestCase):
     def test_lock_and_round_trip_work_beyond_260_characters(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
+        self.addCleanup(shutil.rmtree, _to_fs_path(Path(temp.name)), ignore_errors=True)
         store = LocalStore(temp.name)
         deep_segments = "/".join([f"segment_{i:02d}_abcdefghijklmnop" for i in range(8)])
         lock_key = f"state/locks/{deep_segments}/transform-load-attempt=63d5b70a-8484-49c0-86a4-fcbf0020ce2a.json"
@@ -202,6 +204,18 @@ class WindowsExtendedLengthPaths(unittest.TestCase):
         manifest = store.put_json_lines(jsonl_key, [{"recordId": "rec-1"}])
         inspected = store.inspect_json_lines_object(manifest)
         self.assertEqual(inspected["sha256"], manifest["sha256"])
+
+    def test_store_root_itself_beyond_260_characters(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.addCleanup(shutil.rmtree, _to_fs_path(Path(temp.name)), ignore_errors=True)
+        deep_root = Path(temp.name).joinpath(*[f"root_{i:02d}_{'x' * 32}" for i in range(7)])
+        self.assertGreaterEqual(len(str(deep_root)), 260)
+
+        store = LocalStore(deep_root)
+        store.put_json_if_absent("state/locks/deep-root.json", {"ok": True})
+        self.assertEqual(store.get_json("state/locks/deep-root.json"), {"ok": True})
+        self.assertEqual(store.list_keys("state/"), ["state/locks/deep-root.json"])
 
 
 if __name__ == "__main__":
