@@ -15,7 +15,6 @@ import sys
 import uuid
 
 import boto3
-
 from utils.provenance import extract_urls, verify_source_urls
 
 # ── Load Config ────────────────────────────────────────────────────────────────
@@ -77,9 +76,33 @@ SAMPLE_PROMPTS = [
 ]
 
 
-SOURCE_VERIFICATION_PROMPT = (
-    "Find the British Museum's official visitor-information page and return the exact URL."
-)
+SOURCE_VERIFICATION_PROMPT = "Find the British Museum's official visitor-information page and return the exact URL."
+
+
+def _fetch_correlated_log_evidence(region: str, log_group: str, correlation_id: str) -> tuple[list[str], list[str]]:
+    """Query CloudWatch Logs for ``source_url_evidence`` records matching ``correlation_id``."""
+    logs_client = boto3.client("logs", region_name=region)
+    resp = logs_client.filter_log_events(
+        logGroupName=log_group,
+        filterPattern=f'"{correlation_id}"',
+    )
+    log_records: list[str] = []
+    retrieved_urls: list[str] = []
+    for event in resp.get("events", []):
+        message = event.get("message", "")
+        log_records.append(message)
+        try:
+            payload = json.loads(message)
+        except json.JSONDecodeError:
+            continue
+        if (
+            isinstance(payload, dict)
+            and payload.get("event") == "source_url_evidence"
+            and payload.get("correlation_id") == correlation_id
+            and payload.get("search_backend") != "response"
+        ):
+            retrieved_urls.extend(payload.get("retrieved_urls", []))
+    return log_records, retrieved_urls
 
 
 def parse_args():
@@ -89,6 +112,16 @@ def parse_args():
         "--verify-sources",
         action="store_true",
         help="Send a public source-verification prompt with a correlation_id and verify URLs in the response.",
+    )
+    parser.add_argument(
+        "--check-logs",
+        action="store_true",
+        help="With --verify-sources, cross-check response URLs against CloudWatch source_url_evidence logs.",
+    )
+    parser.add_argument(
+        "--log-group",
+        default="",
+        help="CloudWatch log group override for --check-logs (defaults to runtime_id from runtime_config.json).",
     )
     return parser.parse_args()
 
@@ -121,7 +154,27 @@ def main():
         )
         print(response)
         if args.verify_sources:
-            verdict = verify_source_urls(extract_urls(response), response, correlation_id=correlation_id)
+            if args.check_logs:
+                runtime_id = config.get("runtime_id", "")
+                log_group = args.log_group or (
+                    f"/aws/bedrock-agentcore/runtimes/{runtime_id}-DEFAULT" if runtime_id else ""
+                )
+                if not log_group:
+                    raise SystemExit("Cannot determine CloudWatch log group; pass --log-group explicitly.")
+                log_records, logged_retrieved_urls = _fetch_correlated_log_evidence(region, log_group, correlation_id)
+                verdict = verify_source_urls(
+                    logged_retrieved_urls,
+                    response,
+                    log_records=log_records,
+                    correlation_id=correlation_id,
+                )
+            else:
+                response_urls = extract_urls(response)
+                verdict = {
+                    "correlation_id": correlation_id,
+                    "response_urls": response_urls,
+                    "has_source_urls": bool(response_urls),
+                }
             print("\nSource URL check:", json.dumps(verdict, indent=2))
         print()
 

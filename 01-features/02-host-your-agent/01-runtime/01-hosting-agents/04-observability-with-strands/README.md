@@ -135,6 +135,8 @@ By default, the agent uses its built-in DuckDuckGo search tool. To opt in to Par
 ```bash
 python deploy.py --enable-public-mcp-search
 python invoke.py --verify-sources
+# Cross-check response URLs against CloudWatch source_url_evidence logs:
+python invoke.py --verify-sources --check-logs
 ```
 
 Every invocation preserves **all** text content blocks in the agent response (via `utils/provenance.py`) so source URLs appearing in later blocks are not truncated, and logs structured `source_url_evidence` metadata containing the `correlation_id` and retrieved URLs (without credentials or raw request payloads).

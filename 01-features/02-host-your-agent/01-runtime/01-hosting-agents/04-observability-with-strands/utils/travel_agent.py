@@ -10,20 +10,21 @@ tool invocations and sends them to CloudWatch GenAI Observability.
 """
 
 import json
-import os
 import logging
+import os
 import uuid
+from contextvars import ContextVar
 
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
+from ddgs import DDGS
 from strands import Agent, tool
 from strands.models import BedrockModel
-from ddgs import DDGS
 
 try:
-    from utils.provenance import extract_response_text, extract_urls
+    from utils.provenance import extract_response_text, extract_tool_result_urls, extract_urls
 except ImportError:
     # Packaged zip uses `zip -j`, placing provenance.py beside travel_agent.py.
-    from provenance import extract_response_text, extract_urls
+    from provenance import extract_response_text, extract_tool_result_urls, extract_urls
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -88,18 +89,16 @@ def web_search(query: str) -> str:
             if href:
                 retrieved_urls.append(href)
             formatted.append(
-                f"{i}. {r.get('title', 'No title')}\n"
-                f"   {r.get('body', 'No summary')}\n"
-                f"   Source: {href or 'No URL'}\n"
+                f"{i}. {r.get('title', 'No title')}\n   {r.get('body', 'No summary')}\n   Source: {href or 'No URL'}\n"
             )
         if retrieved_urls:
-            _log_source_evidence(_current_correlation_id, "duckduckgo", extract_urls(" ".join(retrieved_urls)))
+            _log_source_evidence(_correlation_id_var.get(), "duckduckgo", extract_urls(" ".join(retrieved_urls)))
         return "\n".join(formatted) if formatted else "No results found."
-    except Exception as e:
-        return f"Search error: {str(e)}"
+    except Exception as e:  # noqa: BLE001 - tool errors are returned to the model
+        return f"Search error: {e}"
 
 
-_current_correlation_id = ""
+_correlation_id_var: ContextVar[str] = ContextVar("correlation_id", default="")
 
 
 @tool
@@ -146,27 +145,32 @@ def create_agent(extra_tools: list | None = None) -> Agent:
 @app.entrypoint
 def invoke_travel_agent(payload):
     """Process a travel query via AgentCore Runtime."""
-    global _current_correlation_id
     user_input = payload.get("prompt", "")
     correlation_id = payload.get("correlation_id") or str(uuid.uuid4())
-    _current_correlation_id = correlation_id
+    token = _correlation_id_var.set(correlation_id)
     logger.info("Processing travel query correlation_id=%s", correlation_id)
 
-    if _is_public_mcp_search_enabled():
-        try:
-            mcp_client = _build_public_mcp_client()
-            with mcp_client:
-                discovered = mcp_client.list_tools_sync()
-                public_tools = _select_search_fetch_tools(discovered) + [get_weather]
-                agent = create_agent(extra_tools=public_tools)
+    try:
+        if _is_public_mcp_search_enabled():
+            try:
+                mcp_client = _build_public_mcp_client()
+                with mcp_client:
+                    discovered = mcp_client.list_tools_sync()
+                    public_tools = _select_search_fetch_tools(discovered) + [get_weather]
+                    agent = create_agent(extra_tools=public_tools)
+                    response = agent(user_input)
+                mcp_urls = extract_tool_result_urls(getattr(agent, "messages", ()))
+                if mcp_urls:
+                    _log_source_evidence(correlation_id, "public_mcp", mcp_urls)
+            except Exception as exc:  # noqa: BLE001 - gracefully fall back to default search
+                logger.warning("Public MCP search failed (%s); falling back to default search.", exc)
+                agent = create_agent()
                 response = agent(user_input)
-        except Exception as exc:
-            logger.warning("Public MCP search failed (%s); falling back to default search.", exc)
+        else:
             agent = create_agent()
             response = agent(user_input)
-    else:
-        agent = create_agent()
-        response = agent(user_input)
+    finally:
+        _correlation_id_var.reset(token)
 
     text = extract_response_text(response.message)
     response_urls = extract_urls(text)

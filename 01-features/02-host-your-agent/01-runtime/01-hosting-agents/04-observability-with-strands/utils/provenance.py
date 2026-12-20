@@ -6,8 +6,9 @@ in ``invoke.py``, and in offline unit tests with no AWS or LLM dependencies.
 
 from __future__ import annotations
 
+import json
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 URL_PATTERN = re.compile(r"https?://[^\s<>'\"\)\]]+")
@@ -20,12 +21,14 @@ def extract_response_text(message: dict[str, Any] | str) -> str:
     Reading only ``message["content"][0]["text"]`` drops URLs and citations that
     arrive in later content blocks (for example, after a tool summary block).
     """
+    if message is None:
+        return ""
     if isinstance(message, str):
         return message
     if not isinstance(message, dict):
         return str(message)
 
-    content = message.get("content", [])
+    content = message.get("content") or []
     if isinstance(content, str):
         return content
 
@@ -49,6 +52,39 @@ def extract_urls(text: str) -> list[str]:
         if cleaned and cleaned not in seen:
             seen.add(cleaned)
             urls.append(cleaned)
+    return urls
+
+
+def extract_tool_result_urls(messages: Iterable[Mapping[str, Any]]) -> list[str]:
+    """Extract unique HTTP/HTTPS URLs from Strands ``toolResult`` content blocks."""
+    seen: set[str] = set()
+    urls: list[str] = []
+
+    def _collect(text: str) -> None:
+        for url in extract_urls(text):
+            if url not in seen:
+                seen.add(url)
+                urls.append(url)
+
+    for message in messages or ():
+        if not isinstance(message, Mapping):
+            continue
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if not isinstance(block, Mapping) or "toolResult" not in block:
+                continue
+            tool_result = block["toolResult"]
+            if not isinstance(tool_result, Mapping):
+                continue
+            for item in tool_result.get("content") or ():
+                if not isinstance(item, Mapping):
+                    continue
+                if isinstance(item.get("text"), str):
+                    _collect(item["text"])
+                if "json" in item:
+                    _collect(json.dumps(item["json"]))
     return urls
 
 

@@ -8,7 +8,12 @@ import unittest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from utils.provenance import extract_response_text, extract_urls, verify_source_urls
+from utils.provenance import (
+    extract_response_text,
+    extract_tool_result_urls,
+    extract_urls,
+    verify_source_urls,
+)
 
 
 class ResponseTextPreservationTests(unittest.TestCase):
@@ -34,6 +39,11 @@ class ResponseTextPreservationTests(unittest.TestCase):
             ]
         }
         self.assertEqual(extract_response_text(message), "Answer text")
+
+    def test_handles_empty_and_none_messages(self):
+        self.assertEqual(extract_response_text({"content": []}), "")
+        self.assertEqual(extract_response_text({"content": None}), "")
+        self.assertEqual(extract_response_text(None), "")
 
 
 class SourceUrlVerificationTests(unittest.TestCase):
@@ -80,6 +90,39 @@ class SourceUrlVerificationTests(unittest.TestCase):
         verdict = verify_source_urls(retrieved_urls=[url], response_text="No links here.")
         self.assertFalse(verdict["passed"])
         self.assertEqual(verdict["matched_in_response"], [])
+
+    def test_fails_closed_when_retrieved_urls_empty(self):
+        verdict = verify_source_urls(retrieved_urls=[], response_text="See https://example.org")
+        self.assertFalse(verdict["passed"])
+        self.assertEqual(verdict["matched_in_response"], [])
+
+    def test_extracts_urls_only_from_tool_result_blocks(self):
+        messages = [
+            {"role": "user", "content": [{"text": "Ignore https://user.example/prompt"}]},
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "toolResult": {
+                            "content": [
+                                {"text": "Found https://www.britishmuseum.org/visit."},
+                                {
+                                    "json": {
+                                        "url": "https://api.example.org/info",
+                                        "dup": "https://www.britishmuseum.org/visit",
+                                    }
+                                },
+                            ]
+                        }
+                    }
+                ],
+            },
+            {"role": "assistant", "content": [{"text": "Ignore https://assistant.example/final"}]},
+        ]
+        self.assertEqual(
+            extract_tool_result_urls(messages),
+            ["https://www.britishmuseum.org/visit", "https://api.example.org/info"],
+        )
 
 
 if __name__ == "__main__":
