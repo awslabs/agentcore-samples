@@ -13,11 +13,13 @@ calling application must validate the recipient address before invoking
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -51,12 +53,17 @@ def normalize_merchant_host(host: str) -> str:
             raise ValueError("merchant_host URL must contain a hostname")
         cleaned = hostname.lower().rstrip(".")
     else:
-        if any(ch in raw for ch in ("/", "?", "#", "@")):
+        if any(ch in raw for ch in ("/", "?", "#", "@", ":")):
             raise ValueError(f"Invalid bare merchant_host: {host!r}")
         cleaned = raw.lower().rstrip(".")
 
     if not cleaned:
         raise ValueError("merchant_host must be non-empty")
+    if len(cleaned) > 253:
+        raise ValueError("merchant_host exceeds maximum length of 253 characters")
+    labels = cleaned.split(".")
+    if any(not label or len(label) > 63 for label in labels):
+        raise ValueError(f"Invalid DNS label in merchant_host: {host!r}")
     return cleaned
 
 
@@ -109,8 +116,25 @@ class MerchantAllowlistStore:
                 raise ValueError(f"Allowlist entry for {normalized_host!r} cannot be empty")
             self._allowlist[normalized_host] = normalized_addrs
 
-        self._denylist: set[str] = {normalize_evm_address(addr) for addr in (denylist or ())}
+        self._denylist: frozenset[str] = frozenset(normalize_evm_address(addr) for addr in (denylist or ()))
         self._on_address_drift = on_address_drift
+
+    @classmethod
+    def from_json_file(
+        cls,
+        path: str | Path,
+        *,
+        on_address_drift: DriftCallback | None = None,
+    ) -> MerchantAllowlistStore:
+        """Load allowlist and optional denylist configuration from a JSON file."""
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        if not isinstance(raw, Mapping):
+            raise TypeError("Allowlist config JSON must be an object")
+        allowlist = raw.get("allowlist")
+        if not isinstance(allowlist, Mapping):
+            raise TypeError("Allowlist config JSON must contain an 'allowlist' object")
+        denylist = raw.get("denylist", ())
+        return cls(allowlist=allowlist, denylist=denylist, on_address_drift=on_address_drift)
 
     def is_blocked(self, normalized_pay_to: str) -> str | None:
         if normalized_pay_to in BLOCKED_BURN_ADDRESSES:
@@ -239,23 +263,39 @@ class GuardedPaymentExecutor:
         self,
         validator: PayToValidator,
         process_payment: Callable[..., Any],
+        *,
+        max_amount_usd: str | Decimal | None = None,
     ) -> None:
         self._validator = validator
         self._process_payment = process_payment
+        self._max_amount_usd: Decimal | None = None
+        if max_amount_usd is not None:
+            parsed_max = _parse_positive_amount(max_amount_usd, field_name="max_amount_usd")
+            self._max_amount_usd = parsed_max
 
     def pay(self, *, merchant_host: str, pay_to: str, amount_usd: str, **kwargs: Any) -> Any:
         result = self._validator.validate(merchant_host, pay_to)
         if not result.allowed:
             raise PayToValidationError(result)
-        try:
-            amount = Decimal(str(amount_usd))
-        except InvalidOperation as exc:
-            raise ValueError(f"Invalid amount_usd: {amount_usd!r}") from exc
-        if not amount.is_finite() or amount <= 0:
-            raise ValueError(f"amount_usd must be a positive finite number, got {amount_usd!r}")
+        amount = _parse_positive_amount(amount_usd, field_name="amount_usd")
+        if self._max_amount_usd is not None and amount > self._max_amount_usd:
+            raise ValueError(
+                f"amount_usd {format(amount, 'f')} exceeds configured max_amount_usd {format(self._max_amount_usd, 'f')}"
+            )
         return self._process_payment(
             merchant_host=result.merchant_host,
             pay_to=result.pay_to,
-            amount_usd=amount_usd,
+            amount_usd=format(amount, "f"),
             **kwargs,
         )
+
+
+def _parse_positive_amount(value: str | Decimal, *, field_name: str) -> Decimal:
+    """Parse ``value`` as a positive, finite Decimal amount."""
+    try:
+        amount = Decimal(str(value).strip())
+    except InvalidOperation as exc:
+        raise ValueError(f"Invalid {field_name}: {value!r}") from exc
+    if not amount.is_finite() or amount <= 0:
+        raise ValueError(f"{field_name} must be a positive finite number, got {value!r}")
+    return amount

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -134,6 +137,52 @@ class PayToValidatorTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 executor.pay(merchant_host="api.merchant.example", pay_to=GOOD_ADDR, amount_usd=bad_amount)
         self.process_payment.assert_not_called()
+
+    def test_max_amount_usd_ceiling_and_invalid_init(self):
+        with self.assertRaises(ValueError):
+            GuardedPaymentExecutor(PayToValidator(self.store), self.process_payment, max_amount_usd="0")
+
+        executor = GuardedPaymentExecutor(
+            PayToValidator(self.store),
+            self.process_payment,
+            max_amount_usd="1.00",
+        )
+        executor.pay(merchant_host="api.merchant.example", pay_to=GOOD_ADDR, amount_usd="1.00")
+        self.process_payment.assert_called_once()
+
+        self.process_payment.reset_mock()
+        with self.assertRaises(ValueError):
+            executor.pay(merchant_host="api.merchant.example", pay_to=GOOD_ADDR, amount_usd="1.01")
+        self.process_payment.assert_not_called()
+
+    def test_from_json_file_loads_allowlist_and_denylist(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        config_path = Path(temp.name) / "allowlist.json"
+        config_path.write_text(
+            json.dumps(
+                {
+                    "allowlist": {"api.merchant.example": [GOOD_ADDR]},
+                    "denylist": [EVIL_ADDR],
+                }
+            ),
+            encoding="utf-8",
+        )
+        store = MerchantAllowlistStore.from_json_file(config_path)
+        self.assertEqual(store.expected_for("api.merchant.example"), frozenset({GOOD_ADDR}))
+        self.assertEqual(store.is_blocked(EVIL_ADDR), "denylisted_address")
+
+    def test_rejects_empty_dns_labels_and_bare_ports(self):
+        executor = GuardedPaymentExecutor(PayToValidator(self.store), self.process_payment)
+        for bad_host in ("api..merchant.example", "api.merchant.example:443", "a" * 64 + ".example.com"):
+            with self.assertRaises(PayToValidationError):
+                executor.pay(merchant_host=bad_host, pay_to=GOOD_ADDR, amount_usd="0.01")
+        self.process_payment.assert_not_called()
+
+    def test_normalizes_whitespace_padded_amount_usd(self):
+        executor = GuardedPaymentExecutor(PayToValidator(self.store), self.process_payment)
+        executor.pay(merchant_host="api.merchant.example", pay_to=GOOD_ADDR, amount_usd=" 0.05 ")
+        self.assertEqual(self.process_payment.call_args.kwargs["amount_usd"], "0.05")
 
 
 if __name__ == "__main__":
