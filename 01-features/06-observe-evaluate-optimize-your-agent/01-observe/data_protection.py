@@ -301,8 +301,8 @@ def deploy_agent(guardrail_id: str, guardrail_version: str) -> dict:
     # Use the auto-created DEFAULT endpoint (matching apply_cw_data_protection
     # and test_invocation) instead of creating a redundant lowercase "default"
     # endpoint that strands an empty log group and blocks DeleteAgentRuntime.
-    default_ep_wait_start = time.time()
-    while time.time() - default_ep_wait_start < 300:
+    default_ep_deadline = time.monotonic() + 300
+    while time.monotonic() < default_ep_deadline:
         eps = _list_all_endpoints(control, runtime_id)
         ep = next((e for e in eps if e.get("name") == "DEFAULT"), None)
         if ep:
@@ -432,11 +432,11 @@ def _delete_non_default_endpoints(control, runtime_id: str, timeout_s: int = 180
         try:
             control.delete_agent_runtime_endpoint(agentRuntimeId=runtime_id, endpointName=ep_name)
             print(f"Deleted endpoint {ep_name}")
-        except control.exceptions.ResourceNotFoundException:
+        except (control.exceptions.ResourceNotFoundException, control.exceptions.ConflictException):
             continue
 
-    deadline = time.time() + timeout_s
-    while time.time() < deadline:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
         try:
             remaining = [
                 ep["name"]
