@@ -20,6 +20,7 @@ Usage:
     python deploy.py
 """
 
+import argparse
 import json
 import os
 import shutil
@@ -36,7 +37,7 @@ AGENT_NAME = f"travel_obs_{int(time.time()) % 100000}"
 PROTOCOL = "HTTP"
 PYTHON_RUNTIME = "PYTHON_3_13"
 ENTRY_POINT = "travel_agent.py"
-AGENT_FILES = ["utils/travel_agent.py"]
+AGENT_FILES = ["utils/travel_agent.py", "utils/provenance.py"]
 
 # ── AWS Setup ──────────────────────────────────────────────────────────────────
 
@@ -217,24 +218,32 @@ def build_and_upload_package():
 # ── Step 3: Create Runtime ─────────────────────────────────────────────────────
 
 
-def create_runtime(role_arn: str) -> dict:
+def create_runtime(role_arn: str, *, enable_public_mcp_search: bool = False) -> dict:
     control = boto3.client("bedrock-agentcore-control", region_name=REGION)
 
+    env_vars = {}
+    if enable_public_mcp_search:
+        env_vars["ENABLE_PUBLIC_MCP_SEARCH"] = "1"
+        print("  Public MCP search opted in (queries leave AWS for the configured MCP server).")
+
     print(f"\n  Creating AgentCore Runtime '{AGENT_NAME}'...")
-    response = control.create_agent_runtime(
-        agentRuntimeName=AGENT_NAME,
-        agentRuntimeArtifact={
+    create_kwargs = {
+        "agentRuntimeName": AGENT_NAME,
+        "agentRuntimeArtifact": {
             "codeConfiguration": {
                 "code": {"s3": {"bucket": S3_BUCKET, "prefix": S3_PREFIX}},
                 "runtime": PYTHON_RUNTIME,
                 "entryPoint": [ENTRY_POINT],
             }
         },
-        roleArn=role_arn,
-        networkConfiguration={"networkMode": "PUBLIC"},
-        protocolConfiguration={"serverProtocol": PROTOCOL},
-        description="Travel agent with CloudWatch GenAI Observability",
-    )
+        "roleArn": role_arn,
+        "networkConfiguration": {"networkMode": "PUBLIC"},
+        "protocolConfiguration": {"serverProtocol": PROTOCOL},
+        "description": "Travel agent with CloudWatch GenAI Observability",
+    }
+    if env_vars:
+        create_kwargs["environmentVariables"] = env_vars
+    response = control.create_agent_runtime(**create_kwargs)
 
     runtime_id = response["agentRuntimeId"]
     runtime_arn = response["agentRuntimeArn"]
@@ -282,7 +291,18 @@ def create_endpoint(runtime_id: str) -> dict:
 # ── Main ───────────────────────────────────────────────────────────────────────
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="Deploy the Strands observability travel agent.")
+    parser.add_argument(
+        "--enable-public-mcp-search",
+        action="store_true",
+        help="Opt in to Parallel's public MCP search endpoint (queries leave AWS when enabled).",
+    )
+    return parser.parse_args()
+
+
 def main():
+    args = parse_args()
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
     print("=" * 60)
     print("Deploying Travel Agent with CloudWatch Observability")
@@ -290,7 +310,7 @@ def main():
 
     role_arn = create_execution_role()
     build_and_upload_package()
-    runtime = create_runtime(role_arn)
+    runtime = create_runtime(role_arn, enable_public_mcp_search=args.enable_public_mcp_search)
     create_endpoint(runtime["runtime_id"])
 
     config = {

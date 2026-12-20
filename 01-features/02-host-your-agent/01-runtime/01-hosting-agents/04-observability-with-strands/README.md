@@ -128,15 +128,28 @@ agent = Agent(
 )
 ```
 
+### Opt-in Public MCP Search & Source URL Verification
+
+By default, the agent uses its built-in DuckDuckGo search tool. To opt in to Parallel's public MCP search server (`https://mcp.parallel.ai/mcp`) with a sample-specific `User-Agent`, pass `--enable-public-mcp-search` when deploying (only search/fetch tools are exposed, and opted-in queries **leave AWS** for that public service):
+
+```bash
+python deploy.py --enable-public-mcp-search
+python invoke.py --verify-sources
+```
+
+Every invocation preserves **all** text content blocks in the agent response (via `utils/provenance.py`) so source URLs appearing in later blocks are not truncated, and logs structured `source_url_evidence` metadata containing the `correlation_id` and retrieved URLs (without credentials or raw request payloads).
+
 ## Files
 
 | File | Description |
 |:-----|:------------|
 | `deploy.py` | Deploys the travel agent to AgentCore runtime (IAM, S3, runtime, endpoint) |
-| `invoke.py` | Sends travel queries to the deployed agent |
+| `invoke.py` | Sends travel queries and optional `--verify-sources` provenance checks |
 | `cleanup.py` | Deletes all AWS resources created by deploy.py |
 | `requirements.txt` | Python dependencies including `aws-opentelemetry-distro` |
-| `utils/travel_agent.py` | Strands travel agent with web_search and get_weather tools |
+| `utils/travel_agent.py` | Strands travel agent with default search, opt-in public MCP search, and `get_weather` |
+| `utils/provenance.py` | Multi-block response extraction and source URL provenance checks |
+| `tests/test_provenance.py` | Offline unit tests for response preservation and provenance verification |
 
 ## Sample Prompts
 
