@@ -1,0 +1,82 @@
+"""Offline unit tests for pre-ProcessPayment ``payTo`` validation."""
+
+from __future__ import annotations
+
+import os
+import sys
+import unittest
+from unittest.mock import MagicMock
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+from payto_validator import (
+    GuardedPaymentExecutor,
+    MerchantAllowlistStore,
+    PayToValidationError,
+    PayToValidator,
+)
+
+GOOD_ADDR = "0x1111111111111111111111111111111111111111"
+NEW_ADDR = "0x2222222222222222222222222222222222222222"
+EVIL_ADDR = "0x9999999999999999999999999999999999999999"
+ZERO_ADDR = "0x0000000000000000000000000000000000000000"
+DEAD_ADDR = "0x000000000000000000000000000000000000dEaD"
+
+
+class PayToValidatorTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.alarms: list[tuple[str, frozenset[str], str]] = []
+        self.store = MerchantAllowlistStore(
+            allowlist={"api.merchant.example": [GOOD_ADDR]},
+            denylist=[EVIL_ADDR],
+            on_address_drift=lambda host, exp, act: self.alarms.append((host, exp, act)),
+        )
+        self.process_payment = MagicMock(return_value={"status": "OK"})
+
+    def test_allowlisted_merchant_and_address_passes(self):
+        executor = GuardedPaymentExecutor(PayToValidator(self.store), self.process_payment)
+        receipt = executor.pay(merchant_host="API.Merchant.Example.", pay_to=GOOD_ADDR.upper().replace("0X", "0x"), amount_usd="0.01")
+        self.assertEqual(receipt, {"status": "OK"})
+        self.process_payment.assert_called_once()
+        self.assertEqual(self.alarms, [])
+
+    def test_known_merchant_address_drift_blocks_and_fires_alarm(self):
+        executor = GuardedPaymentExecutor(PayToValidator(self.store), self.process_payment)
+        with self.assertRaises(PayToValidationError) as caught:
+            executor.pay(merchant_host="api.merchant.example", pay_to=NEW_ADDR, amount_usd="0.01")
+        self.assertTrue(caught.exception.result.drift_detected)
+        self.assertEqual(len(self.alarms), 1)
+        self.assertEqual(self.alarms[0][0], "api.merchant.example")
+        self.process_payment.assert_not_called()
+
+    def test_blocks_zero_burn_denylisted_and_malformed_addresses(self):
+        executor = GuardedPaymentExecutor(PayToValidator(self.store), self.process_payment)
+        for bad_addr in (ZERO_ADDR, DEAD_ADDR, EVIL_ADDR, "not-an-address"):
+            with self.assertRaises(PayToValidationError):
+                executor.pay(merchant_host="api.merchant.example", pay_to=bad_addr, amount_usd="0.01")
+        self.process_payment.assert_not_called()
+
+    def test_unknown_merchant_fails_closed_without_directory(self):
+        executor = GuardedPaymentExecutor(PayToValidator(self.store), self.process_payment)
+        with self.assertRaises(PayToValidationError) as caught:
+            executor.pay(merchant_host="unseen.example", pay_to=NEW_ADDR, amount_usd="0.01")
+        self.assertEqual(caught.exception.result.reason, "unknown_merchant_no_directory_configured")
+        self.process_payment.assert_not_called()
+
+    def test_unknown_merchant_uses_directory_and_fails_closed_on_error(self):
+        ok_validator = PayToValidator(self.store, directory_lookup=lambda h, a: h == "new.example" and a == NEW_ADDR)
+        ok_exec = GuardedPaymentExecutor(ok_validator, self.process_payment)
+        ok_exec.pay(merchant_host="new.example", pay_to=NEW_ADDR, amount_usd="0.01")
+        self.process_payment.assert_called_once()
+
+        self.process_payment.reset_mock()
+        err_validator = PayToValidator(self.store, directory_lookup=lambda h, a: (_ for _ in ()).throw(TimeoutError("down")))
+        err_exec = GuardedPaymentExecutor(err_validator, self.process_payment)
+        with self.assertRaises(PayToValidationError) as caught:
+            err_exec.pay(merchant_host="new.example", pay_to=NEW_ADDR, amount_usd="0.01")
+        self.assertIn("directory_lookup_error", caught.exception.result.reason)
+        self.process_payment.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

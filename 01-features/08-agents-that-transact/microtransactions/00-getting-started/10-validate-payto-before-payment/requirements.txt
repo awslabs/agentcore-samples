@@ -1,0 +1,2 @@
+# No external packages required for the offline validator and demo.
+# Wire GuardedPaymentExecutor around boto3.client("bedrock-agentcore").process_payment in production.
