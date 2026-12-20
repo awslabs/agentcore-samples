@@ -26,6 +26,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
+import uuid
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
@@ -80,12 +82,31 @@ class LocalStore:
         path = self._path(key)
         fs_path = _to_fs_path(path)
         fs_path.parent.mkdir(parents=True, exist_ok=True)
-        # Write to a sibling temp file and replace, so a reader never sees a half-written report and
-        # an interrupted run leaves the previous content intact.
-        temporary = _to_fs_path(path.with_name(f".{path.name}.partial"))
-        temporary.write_bytes(body)
-        os.replace(temporary, fs_path)
+        # Write to a unique sibling temp file and replace, so concurrent writers cannot collide
+        # on the temp path, a reader never sees a half-written report, and failures leave no partial file.
+        temporary = _to_fs_path(path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.partial"))
+        try:
+            temporary.write_bytes(body)
+            self._replace_atomic(temporary, fs_path)
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
         return path
+
+    @staticmethod
+    def _replace_atomic(source: Path, destination: Path) -> None:
+        """Atomically replace ``destination`` with ``source``, tolerating transient Windows locks."""
+        attempts = 8 if os.name == "nt" else 1
+        delay_s = 0.005
+        for attempt in range(attempts):
+            try:
+                os.replace(source, destination)
+                return
+            except PermissionError:
+                if attempt + 1 >= attempts:
+                    raise
+                time.sleep(delay_s)
+                delay_s *= 2
 
     # -- writes ------------------------------------------------------------------------------
     def put_json(self, key: str, value: Any) -> None:
@@ -98,6 +119,7 @@ class LocalStore:
 
     def put_json_if_absent(self, key: str, value: Any) -> None:
         """Write JSON only if ``key`` does not exist yet (the run/attempt lock)."""
+        payload = json_dumps(value, indent=2)
         path = self._path(key)
         fs_path = _to_fs_path(path)
         fs_path.parent.mkdir(parents=True, exist_ok=True)
@@ -105,8 +127,12 @@ class LocalStore:
             descriptor = os.open(fs_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError as error:
             raise RuntimeError(f"Immutable local file already exists: {path}") from error
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(json_dumps(value, indent=2))
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                handle.write(payload)
+        except BaseException:
+            fs_path.unlink(missing_ok=True)
+            raise
 
     def put_json_lines(self, key: str, values: Iterable[Any]) -> dict[str, Any]:
         """Write ``values`` as JSONL; return key, count, hash, size, and the hash as ``versionId``."""

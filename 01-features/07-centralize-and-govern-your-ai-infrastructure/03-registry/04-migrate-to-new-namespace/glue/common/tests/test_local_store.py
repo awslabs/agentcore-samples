@@ -17,6 +17,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -216,6 +217,42 @@ class WindowsExtendedLengthPaths(unittest.TestCase):
         store.put_json_if_absent("state/locks/deep-root.json", {"ok": True})
         self.assertEqual(store.get_json("state/locks/deep-root.json"), {"ok": True})
         self.assertEqual(store.list_keys("state/"), ["state/locks/deep-root.json"])
+
+    def test_put_json_if_absent_serializes_before_creating_lock_file(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        store = LocalStore(temp.name)
+        key = "state/locks/unserializable.json"
+        with self.assertRaises(TypeError):
+            store.put_json_if_absent(key, {"bad": object()})
+        self.assertIsNone(store.get_json_if_present(key))
+        store.put_json_if_absent(key, {"ok": True})
+        self.assertEqual(store.get_json(key), {"ok": True})
+
+    def test_concurrent_put_json_leaves_no_partial_files(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        store = LocalStore(temp.name)
+        key = "reports/run_id=r1/concurrent.json"
+        errors: list[BaseException] = []
+
+        def writer(worker_id: int) -> None:
+            try:
+                for step in range(15):
+                    store.put_json(key, {"worker": worker_id, "step": step})
+            except BaseException as exc:  # noqa: BLE001 - capture worker failures
+                errors.append(exc)
+
+        threads = [threading.Thread(target=writer, args=(i,)) for i in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        self.assertEqual(errors, [])
+        self.assertIn("worker", store.get_json(key))
+        partials = [p.name for p in (Path(temp.name) / "reports/run_id=r1").iterdir() if p.name.endswith(".partial")]
+        self.assertEqual(partials, [])
 
 
 if __name__ == "__main__":
