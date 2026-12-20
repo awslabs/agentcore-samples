@@ -46,16 +46,16 @@ Build your first production-ready AI agent with Amazon Bedrock AgentCore. We’l
 
 ## 📁 Repository Structure
 
-### 🚀 [`getting-started/`](./getting-started/)
+### 🚀 [`00-getting-started/`](./00-getting-started/)
 
 **Your First Agent in Minutes**
 
 Get up and running with the [AgentCore CLI](https://github.com/aws/agentcore-cli) — the fastest way to create, develop, and deploy agents on Amazon Bedrock AgentCore.
 
-- **[`python/`](./getting-started/python/)** — Python agent samples (Code Interpreter, Gateway, Memory, Identity, and more)
-- **[`typescript/`](./getting-started/typescript/)** — TypeScript agent samples
+- **[`00-getting-started/`](./00-getting-started/)** — End-to-end starter project (local run, offline tests, deploy, and cleanup)
+- **[`01-features/02-host-your-agent/01-runtime/01-hosting-agents/`](./01-features/02-host-your-agent/01-runtime/01-hosting-agents/)** — Python and TypeScript Runtime hosting samples
 
-### 🧩 [`features/`](./features/)
+### 🧩 [`01-features/`](./01-features/)
 
 **AgentCore Capabilities Deep Dives**
 
@@ -70,28 +70,28 @@ Focused examples for individual AgentCore capabilities:
 - **[Evaluation](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/evaluations.html)** — Built-in and custom evaluators for on-demand and online evaluation
 - **[Policy](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy.html)** — Fine-grained access control with Cedar policies
 
-### 💡 [`end-to-end/`](./end-to-end/)
+### 💡 [`02-use-cases/`](./02-use-cases/)
 
 **Complete Applications**
 
 Production-ready use cases that combine multiple AgentCore capabilities to solve real business problems. Each includes deployment instructions, architecture diagrams, and testing guides.
 
-### 🔌 [`integrations/`](./integrations/)
+### 🔌 [`03-integrations/`](./03-integrations/)
 
 **Connect AgentCore to Your Stack**
 
-- **[`identity-providers/`](./integrations/identity-providers/)** — Okta, Entra, Cognito, and other IdP integrations
-- **[`observability/`](./integrations/observability/)** — Grafana, Datadog, Dynatrace, and other monitoring platforms
-- **[`data-platforms/`](./integrations/data-platforms/)** — Data lake, warehouse, and analytics integrations
-- **[`ux-examples/`](./integrations/ux-examples/)** — Streamlit, AG-UI, and other frontend patterns
+- **[`01-features/05-authenticate-and-authorize/`](./01-features/05-authenticate-and-authorize/)** — Okta, Entra, Cognito, and other IdP integrations
+- **[`3p-observability/`](./03-integrations/3p-observability/)** — Grafana, Datadog, Dynatrace, and other monitoring platforms
+- **[`data-platforms/`](./03-integrations/data-platforms/)** — Data lake, warehouse, and analytics integrations
+- **[`ux-examples/`](./03-integrations/ux-examples/)** — Streamlit, AG-UI, and other frontend patterns
 
-### 🏗️ [`infrastructure-as-code/`](./infrastructure-as-code/)
+### 🏗️ [`04-infrastructure-as-code/`](./04-infrastructure-as-code/)
 
 **Deployment Automation**
 
 Production-ready templates for provisioning AgentCore resources with CloudFormation, AWS CDK, or Terraform.
 
-### 🚀 [`blueprints/`](./blueprints/)
+### 🚀 [`05-blueprints/`](./05-blueprints/)
 
 **Full-Stack Reference Applications**
 
