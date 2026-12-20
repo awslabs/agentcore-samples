@@ -237,8 +237,9 @@ def main(args=None):
             print(f"  Using provided role: {role_arn}")
         else:
             role_arn, created_role = create_harness_role()
-            print("  Waiting for IAM propagation...")
-            time.sleep(10)
+            if created_role:
+                print("  Waiting for IAM propagation...")
+                time.sleep(10)
 
         # ── Step 1: Create Harness with AWS Skills ────────────────────
         print("\n" + "=" * 60)

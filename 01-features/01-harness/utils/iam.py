@@ -153,19 +153,33 @@ def create_harness_role(role_name: str = ROLE_NAME) -> tuple[str, bool]:
         pass
 
     trust_policy = json.dumps(_build_trust_policy())
-    resp = iam.create_role(
-        RoleName=role_name,
-        AssumeRolePolicyDocument=trust_policy,
-        Description="Execution role for Amazon Bedrock AgentCore Harness",
-    )
+    try:
+        resp = iam.create_role(
+            RoleName=role_name,
+            AssumeRolePolicyDocument=trust_policy,
+            Description="Execution role for Amazon Bedrock AgentCore Harness",
+        )
+    except iam.exceptions.EntityAlreadyExistsException:
+        existing = iam.get_role(RoleName=role_name)
+        arn = existing["Role"]["Arn"]
+        print(f"Reusing concurrently created role {role_name}: {arn}")
+        return arn, False
+
     arn = resp["Role"]["Arn"]
     print(f"Created role: {arn}")
 
-    iam.put_role_policy(
-        RoleName=role_name,
-        PolicyName=POLICY_NAME,
-        PolicyDocument=json.dumps(PERMISSIONS_POLICY),
-    )
+    try:
+        iam.put_role_policy(
+            RoleName=role_name,
+            PolicyName=POLICY_NAME,
+            PolicyDocument=json.dumps(PERMISSIONS_POLICY),
+        )
+    except Exception:
+        try:
+            iam.delete_role(RoleName=role_name)
+        except Exception as cleanup_exc:  # noqa: BLE001 - best-effort rollback before re-raising
+            print(f"Warning: could not roll back partially created role {role_name}: {cleanup_exc}")
+        raise
     print(f"Attached policy: {POLICY_NAME}")
 
     return arn, True

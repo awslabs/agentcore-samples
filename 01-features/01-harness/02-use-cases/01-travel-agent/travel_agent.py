@@ -165,8 +165,9 @@ try:
     print("\n=== Part 1: Create Harness ===")
     role_arn, created_role = create_harness_role()
     print(f"Role ARN: {role_arn}")
-    print("Waiting for IAM propagation...")
-    time.sleep(10)
+    if created_role:
+        print("Waiting for IAM propagation...")
+        time.sleep(10)
 
     HARNESS_NAME = f"TravelGuideAgent_{uuid.uuid4().hex[:8]}"
     resp = control.create_harness(harnessName=HARNESS_NAME, executionRoleArn=role_arn)
