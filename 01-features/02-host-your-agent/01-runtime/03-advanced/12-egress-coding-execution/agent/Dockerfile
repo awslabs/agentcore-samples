@@ -1,7 +1,11 @@
 FROM python:3.12-slim
 
+ENV PYTHONUNBUFFERED=1
+
 RUN groupadd --gid 1000 sandbox \
-    && useradd --uid 1000 --gid 1000 --create-home --shell /bin/sh sandbox
+    && useradd --uid 1000 --gid 1000 --create-home --shell /bin/sh sandbox \
+    && mkdir -p /tmp/ipc /tmp/workspace \
+    && chown sandbox:sandbox /tmp/ipc /tmp/workspace
 
 WORKDIR /app
 
