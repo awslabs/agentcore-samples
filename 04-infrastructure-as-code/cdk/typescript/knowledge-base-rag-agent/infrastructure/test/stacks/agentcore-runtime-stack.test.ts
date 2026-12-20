@@ -51,6 +51,19 @@ describe('AgentCoreRuntimeStack', () => {
     expect(resource).toContain('KnowledgeBaseArn');
   });
 
+  it('can decrypt the knowledge base key, only through Bedrock', () => {
+    const decrypt = statements.filter(
+      s =>
+        actionsOf(s).includes('kms:Decrypt') &&
+        JSON.stringify(s.Resource).includes('EncryptionKeyArn')
+    );
+    expect(decrypt).toHaveLength(1);
+    expect(actionsOf(decrypt[0])).toEqual(['kms:Decrypt']);
+    expect((decrypt[0] as unknown as { Condition: unknown }).Condition).toEqual({
+      StringEquals: { 'kms:ViaService': 'bedrock.us-east-1.amazonaws.com' },
+    });
+  });
+
   it('deploys the agent as direct code on Python 3.13, not a container', () => {
     template.hasResourceProperties('AWS::BedrockAgentCore::Runtime', {
       AgentRuntimeArtifact: {

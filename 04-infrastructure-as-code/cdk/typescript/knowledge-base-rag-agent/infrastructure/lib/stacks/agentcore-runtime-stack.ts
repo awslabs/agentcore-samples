@@ -41,6 +41,12 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       `${paramPrefix}/KnowledgeBaseArn`
     );
 
+    // Customer managed key that encrypts the knowledge base's vector store
+    const encryptionKeyArn = ssm.StringParameter.valueForStringParameter(
+      this,
+      `${paramPrefix}/EncryptionKeyArn`
+    );
+
     // Direct code deployment: the agent ships as a zip of its code and its
     // Linux arm64 dependencies, built on the host with uv. No container image,
     // no Docker, and AgentCore patches the Python runtime itself.
@@ -102,6 +108,19 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
         effect: iam.Effect.ALLOW,
         actions: ['bedrock:Retrieve'],
         resources: [knowledgeBaseArn],
+      })
+    );
+
+    // Retrieve on a knowledge base encrypted with a customer managed key needs
+    // kms:Decrypt on that key for the caller. Allow it through Bedrock only.
+    this.runtime.addToRolePolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.ALLOW,
+        actions: ['kms:Decrypt'],
+        resources: [encryptionKeyArn],
+        conditions: {
+          StringEquals: { 'kms:ViaService': `bedrock.${this.region}.amazonaws.com` },
+        },
       })
     );
 
