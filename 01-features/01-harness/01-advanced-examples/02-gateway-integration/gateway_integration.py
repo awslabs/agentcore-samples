@@ -266,8 +266,7 @@ def main(args=None):
             role_arn = args.role_arn
             print(f"  Using provided role: {role_arn}")
         else:
-            role_arn = create_harness_role()
-            created_role = True
+            role_arn, created_role = create_harness_role()
             print("  Waiting for IAM propagation...")
             time.sleep(10)
 

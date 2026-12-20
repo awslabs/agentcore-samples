@@ -69,7 +69,7 @@ def ensure_resources() -> dict:
     bedrock = boto3.client("bedrock", region_name=REGION)
 
     # IAM role
-    role_arn = create_harness_role()
+    role_arn, created_role = create_harness_role()
     time.sleep(10)
 
     # Gateway
@@ -162,6 +162,7 @@ def ensure_resources() -> dict:
         "guardrail_name": guardrail_name,
         "guardrail_version": guardrail_version,
         "role_arn": role_arn,
+        "created_role": created_role,
         "region": REGION,
     }
     _save_state(state)
@@ -242,6 +243,9 @@ def destroy_resources():
     except Exception as e:
         print(f"  Warning (recommendations): {e}")
 
-    delete_harness_role()
+    if state.get("created_role", False):
+        delete_harness_role()
+    else:
+        print("  Skipping deletion of pre-existing HarnessExecutionRole")
     STATE_FILE.unlink(missing_ok=True)
     print("[resources] Cleanup complete")

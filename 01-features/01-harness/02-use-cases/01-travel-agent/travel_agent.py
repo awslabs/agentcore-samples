@@ -158,11 +158,12 @@ def poll_memory_status(memory_id, timeout=MEMORY_POLL_TIMEOUT):
 
 harness_id = None
 memory_id = None
+created_role = False
 
 try:
     # ── Part 1: Create Harness ────────────────────────────────────────────────
     print("\n=== Part 1: Create Harness ===")
-    role_arn = create_harness_role()
+    role_arn, created_role = create_harness_role()
     print(f"Role ARN: {role_arn}")
     print("Waiting for IAM propagation...")
     time.sleep(10)
@@ -377,7 +378,8 @@ finally:
                 print(f"Deleted memory: {memory_id}")
             except Exception as e:  # noqa: BLE001 - cleanup must continue regardless
                 print(f"Warning: could not delete memory {memory_id}: {e}")
-        delete_harness_role()
+        if created_role:
+            delete_harness_role()
         print("Done.")
     else:
         print("\n=== Skipping cleanup (--skip-cleanup) ===")

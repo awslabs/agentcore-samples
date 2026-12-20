@@ -122,6 +122,7 @@ gateway_id = None
 target_id = None
 guardrail_id = None
 eval_config_id = None
+created_role = False
 
 try:
     # ==========================================================================
@@ -132,7 +133,7 @@ try:
     print("=" * 65)
 
     # IAM role
-    role_arn = create_harness_role()
+    role_arn, created_role = create_harness_role()
     print(f"  Role ARN: {role_arn}")
     print("  Waiting for IAM propagation...")
     time.sleep(10)
@@ -503,7 +504,8 @@ finally:
         except Exception as e:
             print(f"  Warning (batch evals): {e}")
 
-        delete_harness_role()
+        if created_role:
+            delete_harness_role()
         print("  Done.")
     else:
         print("\n=== Skipping cleanup (--skip-cleanup) ===")

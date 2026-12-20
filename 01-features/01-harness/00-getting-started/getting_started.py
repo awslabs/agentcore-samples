@@ -45,7 +45,7 @@ print(f"Account: {account_id}")
 
 # ── Create IAM Role ────────────────────────────────────────────────────────────
 print("\n=== Step 1: IAM Execution Role ===")
-role_arn = create_harness_role()
+role_arn, created_role = create_harness_role()
 print(f"Execution Role ARN: {role_arn}")
 print("Waiting for IAM role to propagate...")
 time.sleep(10)
@@ -189,5 +189,6 @@ finally:
         except Exception as e:  # noqa: BLE001 - cleanup must continue regardless
             print(f"Warning: could not delete harness {harness_id}: {e}")
 
-    delete_harness_role()
+    if created_role:
+        delete_harness_role()
     print("Done.")

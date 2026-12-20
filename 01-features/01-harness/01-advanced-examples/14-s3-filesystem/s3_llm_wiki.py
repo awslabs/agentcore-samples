@@ -327,8 +327,7 @@ def main(args=None):
             print(f"  Using provided role: {role_arn}")
             print("  (ensure it can access the S3 Files access point)")
         else:
-            role_arn = create_harness_role()
-            created_role = True
+            role_arn, created_role = create_harness_role()
             attach_s3_files_policy(ROLE_NAME, args.access_point_arn)
             print("  Waiting for IAM propagation...")
             time.sleep(10)
