@@ -71,7 +71,9 @@ def _build_public_mcp_client():
     from mcp.client.streamable_http import streamablehttp_client
     from strands.tools.mcp.mcp_client import MCPClient
 
-    endpoint = os.getenv("PARALLEL_MCP_URL", DEFAULT_PARALLEL_MCP_URL)
+    endpoint = os.getenv("PARALLEL_MCP_URL", DEFAULT_PARALLEL_MCP_URL).strip()
+    if not endpoint.startswith("https://"):
+        raise ValueError(f"PARALLEL_MCP_URL must use https:// scheme, got: {endpoint!r}")
     headers = {"User-Agent": MCP_USER_AGENT}
     return MCPClient(lambda: streamablehttp_client(endpoint, headers=headers, timeout=30))
 
@@ -145,6 +147,8 @@ def create_agent(extra_tools: list | None = None) -> Agent:
 @app.entrypoint
 def invoke_travel_agent(payload):
     """Process a travel query via AgentCore Runtime."""
+    if isinstance(payload, str):
+        payload = json.loads(payload)
     user_input = payload.get("prompt", "")
     correlation_id = payload.get("correlation_id") or str(uuid.uuid4())
     token = _correlation_id_var.set(correlation_id)

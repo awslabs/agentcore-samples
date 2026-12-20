@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 import unittest
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
@@ -123,6 +124,55 @@ class SourceUrlVerificationTests(unittest.TestCase):
             extract_tool_result_urls(messages),
             ["https://www.britishmuseum.org/visit", "https://api.example.org/info"],
         )
+
+    def test_exact_correlation_id_does_not_match_prefix(self):
+        url = "https://www.britishmuseum.org/visit"
+        verdict = verify_source_urls(
+            retrieved_urls=[url],
+            response_text=f"Source: {url}",
+            log_records=[f'{{"correlation_id": "corr-10", "retrieved_urls": ["{url}"]}}'],
+            correlation_id="corr-1",
+        )
+        self.assertFalse(verdict["passed"])
+        self.assertEqual(verdict["matched_in_logs"], [])
+
+    def test_fetch_correlated_log_evidence_paginates_and_polls(self):
+        import invoke
+
+        mock_logs = MagicMock()
+        mock_logs.filter_log_events.side_effect = [
+            {"events": []},
+            {"events": [{"message": '{"event": "noise"}'}], "nextToken": "page-2"},
+            {
+                "events": [
+                    {
+                        "message": (
+                            '{"event": "source_url_evidence", "correlation_id": "cid-42", '
+                            '"search_backend": "public_mcp", "retrieved_urls": ["https://example.org/a"]}'
+                        )
+                    },
+                    {
+                        "message": (
+                            '{"event": "source_url_evidence", "correlation_id": "cid-42", '
+                            '"search_backend": "response", "retrieved_urls": ["https://example.org/ignore"]}'
+                        )
+                    },
+                ]
+            },
+        ]
+        with patch.object(invoke.boto3, "client", return_value=mock_logs), patch.object(invoke.time, "sleep"):
+            records, urls = invoke._fetch_correlated_log_evidence(
+                "us-east-1",
+                "/aws/test/group",
+                "cid-42",
+                start_time_ms=1000,
+                wait_seconds=10.0,
+                poll_interval_seconds=0.0,
+            )
+        self.assertEqual(len(records), 3)
+        self.assertEqual(urls, ["https://example.org/a"])
+        self.assertEqual(mock_logs.filter_log_events.call_count, 3)
+        self.assertEqual(mock_logs.filter_log_events.call_args_list[0].kwargs["startTime"], 1000)
 
 
 if __name__ == "__main__":

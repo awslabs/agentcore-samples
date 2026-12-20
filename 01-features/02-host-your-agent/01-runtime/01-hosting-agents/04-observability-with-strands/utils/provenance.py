@@ -88,6 +88,17 @@ def extract_tool_result_urls(messages: Iterable[Mapping[str, Any]]) -> list[str]
     return urls
 
 
+def _record_matches_correlation_id(record: str, correlation_id: str) -> bool:
+    """Match ``correlation_id`` exactly for JSON log records, falling back to substring match."""
+    try:
+        parsed = json.loads(record)
+    except json.JSONDecodeError:
+        return correlation_id in record
+    if isinstance(parsed, dict) and "correlation_id" in parsed:
+        return parsed.get("correlation_id") == correlation_id
+    return correlation_id in record
+
+
 def verify_source_urls(
     retrieved_urls: Iterable[str],
     response_text: str,
@@ -103,7 +114,7 @@ def verify_source_urls(
     if log_records is not None:
         log_urls: set[str] = set()
         for record in log_records:
-            if correlation_id and correlation_id not in record:
+            if correlation_id and not _record_matches_correlation_id(record, correlation_id):
                 continue
             log_urls.update(extract_urls(record))
         matched_in_logs = [url for url in unique_retrieved if url in log_urls]

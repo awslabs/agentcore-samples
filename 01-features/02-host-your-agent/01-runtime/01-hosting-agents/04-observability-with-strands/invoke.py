@@ -12,6 +12,7 @@ Usage:
 import argparse
 import json
 import sys
+import time
 import uuid
 
 import boto3
@@ -79,30 +80,54 @@ SAMPLE_PROMPTS = [
 SOURCE_VERIFICATION_PROMPT = "Find the British Museum's official visitor-information page and return the exact URL."
 
 
-def _fetch_correlated_log_evidence(region: str, log_group: str, correlation_id: str) -> tuple[list[str], list[str]]:
-    """Query CloudWatch Logs for ``source_url_evidence`` records matching ``correlation_id``."""
+def _fetch_correlated_log_evidence(
+    region: str,
+    log_group: str,
+    correlation_id: str,
+    *,
+    start_time_ms: int | None = None,
+    wait_seconds: float = 15.0,
+    poll_interval_seconds: float = 3.0,
+) -> tuple[list[str], list[str]]:
+    """Query CloudWatch Logs (paginated + polled) for ``source_url_evidence`` matching ``correlation_id``."""
     logs_client = boto3.client("logs", region_name=region)
-    resp = logs_client.filter_log_events(
-        logGroupName=log_group,
-        filterPattern=f'"{correlation_id}"',
-    )
-    log_records: list[str] = []
-    retrieved_urls: list[str] = []
-    for event in resp.get("events", []):
-        message = event.get("message", "")
-        log_records.append(message)
-        try:
-            payload = json.loads(message)
-        except json.JSONDecodeError:
-            continue
-        if (
-            isinstance(payload, dict)
-            and payload.get("event") == "source_url_evidence"
-            and payload.get("correlation_id") == correlation_id
-            and payload.get("search_backend") != "response"
-        ):
-            retrieved_urls.extend(payload.get("retrieved_urls", []))
-    return log_records, retrieved_urls
+    deadline = time.monotonic() + max(wait_seconds, 0.0)
+
+    while True:
+        log_records: list[str] = []
+        retrieved_urls: list[str] = []
+        next_token = None
+        while True:
+            kwargs: dict = {
+                "logGroupName": log_group,
+                "filterPattern": f'"{correlation_id}"',
+            }
+            if start_time_ms is not None:
+                kwargs["startTime"] = start_time_ms
+            if next_token:
+                kwargs["nextToken"] = next_token
+            resp = logs_client.filter_log_events(**kwargs)
+            for event in resp.get("events", []):
+                message = event.get("message", "")
+                log_records.append(message)
+                try:
+                    payload = json.loads(message)
+                except json.JSONDecodeError:
+                    continue
+                if (
+                    isinstance(payload, dict)
+                    and payload.get("event") == "source_url_evidence"
+                    and payload.get("correlation_id") == correlation_id
+                    and payload.get("search_backend") != "response"
+                ):
+                    retrieved_urls.extend(payload.get("retrieved_urls", []))
+            next_token = resp.get("nextToken")
+            if not next_token:
+                break
+
+        if retrieved_urls or time.monotonic() >= deadline:
+            return log_records, retrieved_urls
+        time.sleep(poll_interval_seconds)
 
 
 def parse_args():
@@ -143,6 +168,7 @@ def main():
 
     for i, prompt in enumerate(prompts, 1):
         correlation_id = str(uuid.uuid4())
+        start_time_ms = int((time.time() - 5) * 1000)
         print(f"[Query {i}] {prompt} (correlation_id={correlation_id})")
         print("-" * 60)
         response = invoke_agent(
@@ -161,7 +187,12 @@ def main():
                 )
                 if not log_group:
                     raise SystemExit("Cannot determine CloudWatch log group; pass --log-group explicitly.")
-                log_records, logged_retrieved_urls = _fetch_correlated_log_evidence(region, log_group, correlation_id)
+                log_records, logged_retrieved_urls = _fetch_correlated_log_evidence(
+                    region,
+                    log_group,
+                    correlation_id,
+                    start_time_ms=start_time_ms,
+                )
                 verdict = verify_source_urls(
                     logged_retrieved_urls,
                     response,
