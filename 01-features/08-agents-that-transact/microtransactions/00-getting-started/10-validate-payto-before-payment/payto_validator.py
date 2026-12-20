@@ -13,10 +13,15 @@ calling application must validate the recipient address before invoking
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Any
+from urllib.parse import urlparse
+
+logger = logging.getLogger(__name__)
 
 EVM_ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 
@@ -30,8 +35,26 @@ BLOCKED_BURN_ADDRESSES = frozenset(
 
 
 def normalize_merchant_host(host: str) -> str:
-    """Normalize a merchant hostname for case-insensitive allowlist lookups."""
-    cleaned = (host or "").strip().lower().rstrip(".")
+    """Normalize a merchant hostname or HTTP(S) URL for case-insensitive allowlist lookups."""
+    raw = (host or "").strip()
+    if not raw or any(ch.isspace() or ord(ch) < 0x20 for ch in raw):
+        raise ValueError("merchant_host must be non-empty and contain no whitespace or control characters")
+
+    if "://" in raw:
+        parsed = urlparse(raw)
+        if parsed.scheme.lower() not in ("http", "https"):
+            raise ValueError(f"Unsupported merchant_host scheme: {parsed.scheme!r}")
+        if parsed.username or parsed.password:
+            raise ValueError("merchant_host URL must not contain embedded credentials")
+        hostname = parsed.hostname
+        if not hostname:
+            raise ValueError("merchant_host URL must contain a hostname")
+        cleaned = hostname.lower().rstrip(".")
+    else:
+        if any(ch in raw for ch in ("/", "?", "#", "@")):
+            raise ValueError(f"Invalid bare merchant_host: {host!r}")
+        cleaned = raw.lower().rstrip(".")
+
     if not cleaned:
         raise ValueError("merchant_host must be non-empty")
     return cleaned
@@ -101,7 +124,10 @@ class MerchantAllowlistStore:
 
     def notify_drift(self, normalized_host: str, expected: frozenset[str], actual: str) -> None:
         if self._on_address_drift is not None:
-            self._on_address_drift(normalized_host, expected, actual)
+            try:
+                self._on_address_drift(normalized_host, expected, actual)
+            except Exception:
+                logger.exception("on_address_drift callback failed for merchant %s", normalized_host)
 
 
 class PayToValidator:
@@ -221,6 +247,12 @@ class GuardedPaymentExecutor:
         result = self._validator.validate(merchant_host, pay_to)
         if not result.allowed:
             raise PayToValidationError(result)
+        try:
+            amount = Decimal(str(amount_usd))
+        except InvalidOperation as exc:
+            raise ValueError(f"Invalid amount_usd: {amount_usd!r}") from exc
+        if not amount.is_finite() or amount <= 0:
+            raise ValueError(f"amount_usd must be a positive finite number, got {amount_usd!r}")
         return self._process_payment(
             merchant_host=result.merchant_host,
             pay_to=result.pay_to,

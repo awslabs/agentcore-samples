@@ -35,7 +35,9 @@ class PayToValidatorTests(unittest.TestCase):
 
     def test_allowlisted_merchant_and_address_passes(self):
         executor = GuardedPaymentExecutor(PayToValidator(self.store), self.process_payment)
-        receipt = executor.pay(merchant_host="API.Merchant.Example.", pay_to=GOOD_ADDR.upper().replace("0X", "0x"), amount_usd="0.01")
+        receipt = executor.pay(
+            merchant_host="API.Merchant.Example.", pay_to=GOOD_ADDR.upper().replace("0X", "0x"), amount_usd="0.01"
+        )
         self.assertEqual(receipt, {"status": "OK"})
         self.process_payment.assert_called_once()
         self.assertEqual(self.alarms, [])
@@ -70,11 +72,67 @@ class PayToValidatorTests(unittest.TestCase):
         self.process_payment.assert_called_once()
 
         self.process_payment.reset_mock()
-        err_validator = PayToValidator(self.store, directory_lookup=lambda h, a: (_ for _ in ()).throw(TimeoutError("down")))
+        err_validator = PayToValidator(
+            self.store, directory_lookup=lambda h, a: (_ for _ in ()).throw(TimeoutError("down"))
+        )
         err_exec = GuardedPaymentExecutor(err_validator, self.process_payment)
         with self.assertRaises(PayToValidationError) as caught:
             err_exec.pay(merchant_host="new.example", pay_to=NEW_ADDR, amount_usd="0.01")
         self.assertIn("directory_lookup_error", caught.exception.result.reason)
+        self.process_payment.assert_not_called()
+
+    def test_full_https_url_normalizes_and_rejects_bad_hosts(self):
+        executor = GuardedPaymentExecutor(PayToValidator(self.store), self.process_payment)
+        receipt = executor.pay(
+            merchant_host="https://API.Merchant.Example/v1/paid",
+            pay_to=GOOD_ADDR,
+            amount_usd="0.01",
+        )
+        self.assertEqual(receipt, {"status": "OK"})
+        self.process_payment.assert_called_once()
+        self.assertEqual(self.process_payment.call_args.kwargs["merchant_host"], "api.merchant.example")
+
+        self.process_payment.reset_mock()
+        for bad_host in (
+            "https://user:pass@api.merchant.example",
+            "api.merchant.example/evil",
+            "ftp://api.merchant.example",
+            "api.merchant.example?x=1",
+        ):
+            with self.assertRaises(PayToValidationError):
+                executor.pay(merchant_host=bad_host, pay_to=GOOD_ADDR, amount_usd="0.01")
+        self.process_payment.assert_not_called()
+
+    def test_denylist_takes_precedence_over_allowlist(self):
+        store = MerchantAllowlistStore(
+            allowlist={"api.merchant.example": [GOOD_ADDR]},
+            denylist=[GOOD_ADDR],
+        )
+        executor = GuardedPaymentExecutor(PayToValidator(store), self.process_payment)
+        with self.assertRaises(PayToValidationError) as caught:
+            executor.pay(merchant_host="api.merchant.example", pay_to=GOOD_ADDR, amount_usd="0.01")
+        self.assertEqual(caught.exception.result.reason, "denylisted_address")
+        self.process_payment.assert_not_called()
+
+    def test_drift_callback_exception_does_not_mask_block(self):
+        def failing_alarm(host, expected, actual):
+            raise RuntimeError("SNS unavailable")
+
+        store = MerchantAllowlistStore(
+            allowlist={"api.merchant.example": [GOOD_ADDR]},
+            on_address_drift=failing_alarm,
+        )
+        executor = GuardedPaymentExecutor(PayToValidator(store), self.process_payment)
+        with self.assertRaises(PayToValidationError) as caught:
+            executor.pay(merchant_host="api.merchant.example", pay_to=NEW_ADDR, amount_usd="0.01")
+        self.assertTrue(caught.exception.result.drift_detected)
+        self.process_payment.assert_not_called()
+
+    def test_rejects_non_positive_or_invalid_amount_usd(self):
+        executor = GuardedPaymentExecutor(PayToValidator(self.store), self.process_payment)
+        for bad_amount in ("0", "-0.01", "NaN", "Infinity", "abc"):
+            with self.assertRaises(ValueError):
+                executor.pay(merchant_host="api.merchant.example", pay_to=GOOD_ADDR, amount_usd=bad_amount)
         self.process_payment.assert_not_called()
 
 
