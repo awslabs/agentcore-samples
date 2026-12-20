@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from migration_common.local_store import LocalStore
+from migration_common.local_store import LocalStore, _to_fs_path
 from migration_common.storage import JsonArrayWriter
 from migration_common.util import json_dumps
 
@@ -170,6 +170,38 @@ class ReportWritersWorkAgainstTheLocalStore(unittest.TestCase):
         # Each part is a self-contained JSON array, as the reports promise.
         first = json.loads((Path(temp.name) / keys[0]).read_text(encoding="utf-8"))
         self.assertIsInstance(first, list)
+
+
+class WindowsExtendedLengthPaths(unittest.TestCase):
+    """Deeply nested staging paths (>260 chars) must work on Windows without FileNotFoundError."""
+
+    def test_to_fs_path_prefixes_drive_and_unc_paths_idempotently(self):
+        drive = Path(r"C:\some\deep\workspace\file.json")
+        if os.name == "nt":
+            prefixed = str(_to_fs_path(drive, is_windows=True))
+            self.assertEqual(prefixed, r"\\?\C:\some\deep\workspace\file.json")
+            self.assertEqual(str(_to_fs_path(Path(prefixed), is_windows=True)), prefixed)
+            unc = Path(r"\\server\share\dir\file.json")
+            self.assertEqual(str(_to_fs_path(unc, is_windows=True)), r"\\?\UNC\server\share\dir\file.json")
+        else:
+            self.assertEqual(_to_fs_path(drive, is_windows=False), drive)
+
+    def test_lock_and_round_trip_work_beyond_260_characters(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        store = LocalStore(temp.name)
+        deep_segments = "/".join([f"segment_{i:02d}_abcdefghijklmnop" for i in range(8)])
+        lock_key = f"state/locks/{deep_segments}/transform-load-attempt=63d5b70a-8484-49c0-86a4-fcbf0020ce2a.json"
+        self.assertGreaterEqual(len(store.location(lock_key)), 260)
+
+        store.put_json_if_absent(lock_key, {"runId": "deep-run", "dryRun": True})
+        self.assertEqual(store.get_json(lock_key), {"runId": "deep-run", "dryRun": True})
+        self.assertIn(lock_key, store.list_keys("state/locks/"))
+
+        jsonl_key = f"runs/{deep_segments}/part-00000.jsonl"
+        manifest = store.put_json_lines(jsonl_key, [{"recordId": "rec-1"}])
+        inspected = store.inspect_json_lines_object(manifest)
+        self.assertEqual(inspected["sha256"], manifest["sha256"])
 
 
 if __name__ == "__main__":
