@@ -2,6 +2,7 @@ import { APIGatewayProxyEvent, APIGatewayProxyResult } from 'aws-lambda';
 import { DynamoDBClient, PutItemCommand, QueryCommand } from '@aws-sdk/client-dynamodb';
 import { Logger } from '@aws-lambda-powertools/logger';
 import { randomBytes } from 'crypto';
+import { getHeader } from './headers';
 
 // Initialize logger for security audit trails
 const logger = new Logger({ serviceName: 'chat-service' });
@@ -338,7 +339,7 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
     // Frontend sends two tokens:
     // - Authorization header: ID token (validated by API Gateway Cognito authorizer)
     // - X-AgentCore-Token header: Access token (validated by AgentCore Runtime)
-    const accessToken = event.headers['X-AgentCore-Token'] || event.headers['x-agentcore-token'];
+    const accessToken = getHeader(event.headers, 'X-AgentCore-Token');
     if (!accessToken) {
       throw new AuthorizationError('Missing X-AgentCore-Token header');
     }
