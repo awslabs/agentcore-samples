@@ -11,8 +11,8 @@ The new managed agent harness feature in AgentCore replaces all that upfront bui
 | Folder | What's inside |
 |:-------|:--------------|
 | `00-getting-started/` | Core workflow: create harness, invoke, ExecuteCommand |
-| `01-advanced-examples/` | Custom containers, gateway, execution limits, MCP, skills, VPC, OAuth, AWS Skills, S3 filesystem |
-| `02-use-cases/` | End-to-end applications (travel agent, webapp visual testing, AWS builder agent) |
+| `01-advanced-examples/` | Custom containers, gateway, execution limits, MCP, skills, async Step Functions, OAuth, Gemini and OpenAI model providers, Agent Inspector, Mantle, LiteLLM, AWS Skills, S3 filesystem (VPC mode) |
+| `02-use-cases/` | End-to-end applications (travel agent, webapp visual testing, AWS builder agent, weather agent, refund desk hooks, agent orchestration and context management) |
 | `utils/` | Shared IAM and boto3 client helpers used by all scripts |
 
 ## How this tree is organized
