@@ -112,6 +112,9 @@ Docker is no longer required: the three AgentCore Runtimes are packaged as code 
 > ```bash
 > OKTA_ORG_URL=dev-12345678.okta.com   # your tenant org URL, no scheme
 > OKTA_API_TOKEN=00abC...              # Okta management API token
+> # Only if setup_okta.py asks for them (its two apps already exist from an earlier run):
+> # OKTA_APP_CLIENT_SECRET=           # lakehouse-agent-app
+> # OKTA_OBO_CLIENT_SECRET=           # lakehouse-obo-exchange-client
 > ```
 >
 > Copy `../.env.example` to `../.env` (the sample root). `deployment/.env` also
@@ -277,7 +280,9 @@ See [POST_AUTH_SETUP.md](1-cognito-setup/POST_AUTH_SETUP.md) for details.
 Creates the Okta OIDC application, the dedicated OBO token-exchange service app
 (`lakehouse-obo-exchange-client`), a custom authorization server, groups
 (policyholders, adjusters, administrators), and test users. Requires
-`OKTA_ORG_URL` and `OKTA_API_TOKEN` in `.env` (see Prerequisites).
+`OKTA_ORG_URL` and `OKTA_API_TOKEN` in `.env` (see Prerequisites). If its two apps
+already exist from an earlier run, it may also ask for `OKTA_APP_CLIENT_SECRET` and
+`OKTA_OBO_CLIENT_SECRET`; see [`1-okta-setup/README.md`](1-okta-setup/README.md#if-the-apps-already-exist).
 
 ```bash
 cd deployment/1-okta-setup

@@ -19,7 +19,7 @@ For the end-to-end concepts (the two identity-propagation patterns, the access-c
 | | |
 |---|---|
 | **You bring** | An Okta tenant — the free **Okta Integrator Free Plan** ([developer.okta.com/signup](https://developer.okta.com/signup), formerly "Developer Edition") is enough — and an **admin API token**. |
-| **You set** | `OKTA_ORG_URL` and `OKTA_API_TOKEN` in `.env`. Copy [`../../.env.example`](../../.env.example) to `.env` at the sample root; `deployment/.env` works too, and the loader prints which file it read. |
+| **You set** | `OKTA_ORG_URL` and `OKTA_API_TOKEN` in `.env`, plus `OKTA_APP_CLIENT_SECRET` and `OKTA_OBO_CLIENT_SECRET` only if the two apps already exist (see [If the apps already exist](#if-the-apps-already-exist)). Copy [`../../.env.example`](../../.env.example) to `.env` at the sample root; `deployment/.env` works too, and the loader prints which file it read. |
 | **The sample builds** | Everything else: 1 custom authorization server, 2 OIDC apps, 5 scopes, a `groups` claim, an access policy + rule, 3 groups, 5 test users. Enumerated under [What `setup_okta.py` builds](#what-setup_oktapy-builds). |
 | **The sample removes** | Everything it built, on teardown — plus the `okta-*` SSM keys. See [what survives](#what-teardown-removes-and-what-survives). |
 
