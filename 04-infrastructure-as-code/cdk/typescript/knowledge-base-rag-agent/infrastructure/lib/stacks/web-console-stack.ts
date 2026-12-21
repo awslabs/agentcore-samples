@@ -88,41 +88,23 @@ export class WebConsoleStack extends cdk.Stack {
       NEXT_PUBLIC_REGION: this.region,
     };
 
-    // Deploy all static website files in a single deployment
-    // S3 automatically detects content types based on file extensions
+    // Deploy the site and its config.json in one deployment. Pruning removes
+    // anything not in the sources, so a separate config deployment would lose
+    // config.json (and sign-in) every time the site was redeployed.
+    // S3 sets each file's content type from its extension.
     const websiteDeployment = new s3deploy.BucketDeployment(this, 'WebsiteDeployment', {
-      sources: [s3deploy.Source.asset(path.join(__dirname, '../../../web-console/build'))],
+      sources: [
+        s3deploy.Source.asset(path.join(__dirname, '../../../web-console/build')),
+        s3deploy.Source.jsonData('config.json', webConfig),
+      ],
       destinationBucket: websiteBucket,
-      // config.json comes from ConfigDeployment below. Excluded files are also
-      // left alone by pruning, so redeploying the site doesn't delete it.
-      exclude: ['config.json'],
       memoryLimit: 512,
       logGroup: encryptedLogGroup(this, 'WebsiteDeploymentLogGroup', encryptionKey),
       ephemeralStorageSize: cdk.Size.mebibytes(1024),
     });
 
-    // Deploy config.json separately to ensure it has the correct content type
-    const configDeployment = new s3deploy.BucketDeployment(this, 'ConfigDeployment', {
-      sources: [s3deploy.Source.jsonData('config.json', webConfig)],
-      destinationBucket: websiteBucket,
-      prune: false, // Don't delete other files
-      logGroup: encryptedLogGroup(this, 'ConfigDeploymentLogGroup', encryptionKey),
-      contentType: 'application/json',
-      cacheControl: [
-        s3deploy.CacheControl.setPublic(),
-        s3deploy.CacheControl.maxAge(cdk.Duration.hours(1)),
-      ],
-      memoryLimit: 512,
-      ephemeralStorageSize: cdk.Size.mebibytes(1024),
-      // Force redeploy by adding a comment
-    });
-
-    // Ensure config is deployed after website files
-    configDeployment.node.addDependency(websiteDeployment);
-
-    // Grant KMS permissions to BucketDeployment Lambda functions
+    // Grant KMS permissions to the BucketDeployment Lambda function
     encryptionKey.grantEncryptDecrypt(websiteDeployment.handlerRole);
-    encryptionKey.grantEncryptDecrypt(configDeployment.handlerRole);
 
     this.distributionUrl = `https://${distribution.distributionDomainName}`;
 

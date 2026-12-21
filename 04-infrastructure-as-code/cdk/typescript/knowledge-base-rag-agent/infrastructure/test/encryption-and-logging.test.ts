@@ -84,11 +84,13 @@ describe('encryption and access logging', () => {
     expect(pools[0].props.AdminCreateUserConfig).toMatchObject({ AllowAdminCreateUserOnly: true });
   });
 
-  it('never prunes config.json when the website is redeployed', () => {
+  it('ships config.json in the same deployment as the site', () => {
+    // A pruning deployment deletes files outside its sources, so config.json
+    // must be one of the site deployment's sources, not a separate deployment.
     const deployments = ofType('Custom::CDKBucketDeployment');
-    const site = deployments.filter((d) => d.props.Prune !== false);
-    expect(site.length).toBeGreaterThan(0);
-    for (const d of site) expect(d.props.Exclude ?? []).toContain('config.json');
+    expect(deployments).toHaveLength(1);
+    expect(deployments[0].props.Prune).not.toBe(false);
+    expect(deployments[0].props.SourceObjectKeys).toHaveLength(2);
   });
 
   it('encrypts both DynamoDB tables with the template key', () => {
