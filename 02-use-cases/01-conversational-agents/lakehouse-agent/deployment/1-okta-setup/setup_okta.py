@@ -363,6 +363,59 @@ class OktaSetup:
             print(f"   {env_name} is set in {where} but looks masked. Paste the full secret.")
         sys.exit(1)
 
+    def save_secret_to_env(self, env_name: str, secret: str) -> None:
+        """Save a newly created app's client secret to the .env file the loader read.
+        Okta returns a client secret in full when the app is created and can return it
+        masked later, and the Okta apps outlive the AWS teardown. Saving it here lets a
+        later run that reuses the app read it from .env. Replaces existing `env_name`
+        lines (or appends one), keeps every other line and the file mode, and writes
+        through a temp file in the same folder plus a rename. Never prints the secret.
+        """
+        import tempfile
+
+        used = getattr(self, "env_file_used", None)
+        if not used:
+            print(
+                f"⚠  Could not save {env_name}: no .env file was loaded. A later run that reuses\n"
+                "   this app will need a new secret generated in the Okta admin console."
+            )
+            return
+        path = os.path.realpath(used)
+        tmp = None
+        try:
+            with open(path, encoding="utf-8", newline="") as f:
+                lines = f.read().splitlines(keepends=True)
+            new_line = f"{env_name}={secret}"
+            found = False
+            for i, raw in enumerate(lines):
+                line = raw.strip()
+                if line.startswith("export "):
+                    line = line[len("export ") :].lstrip()
+                if line.startswith("#") or "=" not in line or line.partition("=")[0].strip() != env_name:
+                    continue
+                lines[i] = new_line + (raw[len(raw.rstrip("\r\n")) :] or "\n")
+                found = True
+            if not found:
+                if lines and not lines[-1].endswith(("\n", "\r")):
+                    lines[-1] += "\n"
+                lines.append(new_line + "\n")
+            mode = os.stat(path).st_mode & 0o7777
+            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".env.saving.")
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+                f.writelines(lines)
+            os.chmod(tmp, mode)
+            os.replace(tmp, path)
+            tmp = None
+            print(f"✅ Saved {env_name} to {used}")
+        except OSError as e:
+            print(
+                f"⚠  Could not save {env_name} to {used} ({type(e).__name__}). A later run that\n"
+                "   reuses this app will need a new secret generated in the Okta admin console."
+            )
+        finally:
+            if tmp and os.path.exists(tmp):
+                os.remove(tmp)
+
     async def create_oidc_app(self, app_label: str) -> dict[str, str]:
         """
         Create or find the Okta OIDC application. Returns dict with
@@ -470,6 +523,10 @@ class OktaSetup:
         # from .env (OKTA_APP_CLIENT_SECRET), else stops with the console steps.
         if not self.is_usable_secret(client_secret):
             client_secret = await self.recover_client_secret(app, app_label, "OKTA_APP_CLIENT_SECRET")
+        elif app_status == "created":
+            # The create response is the one place Okta returns the secret in full: keep it
+            # in .env for later runs that reuse this app (the AWS teardown deletes the SSM copy).
+            self.save_secret_to_env("OKTA_APP_CLIENT_SECRET", client_secret)
 
         return {
             "app_id": app.id,
@@ -582,6 +639,8 @@ class OktaSetup:
         # Reuse path: same as create_oidc_app, with OKTA_OBO_CLIENT_SECRET as the .env name.
         if not self.is_usable_secret(client_secret):
             client_secret = await self.recover_client_secret(app, app_label, "OKTA_OBO_CLIENT_SECRET")
+        elif app_status == "created":
+            self.save_secret_to_env("OKTA_OBO_CLIENT_SECRET", client_secret)
 
         return {
             "app_id": app.id,
