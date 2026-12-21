@@ -1,7 +1,7 @@
 {
-  "$schema": "https://schema.agentcore.aws.dev/v1/agentcore.json",
   "name": "lakehouseagent",
-  "version": 1,
+  "version": 2,
+  "migratedFrom": "v1",
   "managedBy": "CDK",
   "tags": {
     "agentcore:created-by": "agentcore-cli",
@@ -14,24 +14,6 @@
       "entrypoint": "lakehouse_agent.py",
       "codeLocation": "./",
       "runtimeVersion": "PYTHON_3_12",
-      "networkMode": "PUBLIC",
-      "protocol": "HTTP",
-      "requestHeaderAllowlist": [
-        "Authorization"
-      ],
-      "authorizerType": "CUSTOM_JWT",
-      "authorizerConfiguration": {
-        "customJwtAuthorizer": {
-          "discoveryUrl": "https://idp.placeholder.invalid/.well-known/openid-configuration",
-          "allowedClients": [
-            "__ALLOWED_CLIENT__"
-          ]
-        }
-      },
-      "instrumentation": {
-        "enableOtel": true
-      },
-      "executionRoleArn": "arn:aws:iam::000000000000:role/AgentCoreRuntimeRole-lakehouse-agent",
       "envVars": [
         {
           "name": "AWS_REGION",
@@ -42,6 +24,24 @@
           "value": "__GATEWAY_ARN__"
         }
       ],
+      "networkMode": "PUBLIC",
+      "instrumentation": {
+        "enableOtel": true
+      },
+      "protocol": "HTTP",
+      "requestHeaderAllowlist": [
+        "Authorization"
+      ],
+      "executionRoleArn": "arn:aws:iam::000000000000:role/AgentCoreRuntimeRole-lakehouse-agent",
+      "authorizerType": "CUSTOM_JWT",
+      "authorizerConfiguration": {
+        "customJwtAuthorizer": {
+          "discoveryUrl": "https://idp.placeholder.invalid/.well-known/openid-configuration",
+          "allowedClients": [
+            "__ALLOWED_CLIENT__"
+          ]
+        }
+      },
       "tags": {
         "Application": "lakehouse-agent",
         "Purpose": "lakehouse-agent"
@@ -56,9 +56,6 @@
   "agentCoreGateways": [],
   "policyEngines": [],
   "configBundles": [],
-  "abTests": [],
   "harnesses": [],
-  "datasets": [],
-  "capacityProviders": [],
   "payments": []
 }

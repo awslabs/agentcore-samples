@@ -479,15 +479,15 @@ The three AgentCore Runtimes (claims MCP server, OpenSearch MCP server, agent) a
 node --version
 
 # AgentCore CLI, exact version
-npm install -g @aws/agentcore@0.30.0
+npm install -g @aws/agentcore@1.7.0
 
 # uv (the CLI uses it to package each runtime's Python dependencies)
 uv --version   # install: https://docs.astral.sh/uv/getting-started/installation/
 ```
 
-- **Why the exact pin:** each runtime's CLI project (`deployment/<runtime>/agentcore/`) was generated with CLI 0.30.0, and its committed lockfile pins the matching `@aws/agentcore-cdk` construct version. Another CLI version can expect a different project schema, so the deploy script refuses any CLI that is not 0.30.x.
+- **Why the pin:** each runtime's CLI project (`deployment/<runtime>/agentcore/`) is a CLI v1 project, tested with CLI 1.7.0, and its committed lockfile pins the matching `@aws/agentcore-cdk` construct version (1.7.0). The deploy script accepts CLI 1.7.0 or a later 1.x (a later one prints a warning that the sample was tested with 1.7.0) and refuses an older CLI or 2.0.0 and above.
 - **Docker is no longer required.** Runtimes are packaged as code zips, not container images.
-- **Two tools are called `agentcore`.** If you previously installed the older Python starter toolkit (earlier versions of this sample's `requirements.txt` did), your venv still has its own `agentcore` command in `.venv/bin`. The deploy script handles the clash: it skips any `agentcore` inside the active virtual environment and calls the npm CLI by absolute path, so notebooks and an activated venv both work. To check what you have, run `which -a agentcore`; the npm one (outside `.venv`) should report `0.30.0` from `agentcore --version`.
+- **Two tools are called `agentcore`.** If you previously installed the older Python starter toolkit (earlier versions of this sample's `requirements.txt` did), your venv still has its own `agentcore` command in `.venv/bin`. The deploy script handles the clash: it skips any `agentcore` inside the active virtual environment and calls the npm CLI by absolute path, so notebooks and an activated venv both work. To check what you have, run `which -a agentcore`; the npm one (outside `.venv`) should report `1.7.0` from `agentcore --version`.
 - **Each runtime's IAM execution role is created at that runtime's own step** (`setup_runtime_roles.py create --role …`, just before its deploy), because two of the three role policies are scoped to resources that only exist by then (the S3 bucket from step 3, the OpenSearch collection from step 5b).
 - **`aws-targets.json` is written by the deploy script** from your caller identity and region, inside each runtime's `agentcore/` directory. It contains your account ID; it is gitignored and must not be committed.
 - **Teardown deletes the runtime's CloudFormation stack** (`AgentCore-<project>-default`) and the SSM parameters the deploy wrote; the execution role is deleted separately, after its stack.
@@ -600,7 +600,7 @@ python setup_lakeformation_permissions.py
 python load_sample_data.py
 
 # Step 4: Claims MCP server (Athena) on AgentCore Runtime  [shared]
-#         (AgentCore CLI 0.30.0 required, see "AgentCore CLI" under Prerequisites)
+#         (AgentCore CLI 1.7.0 required, see "AgentCore CLI" under Prerequisites)
 cd ../2-lakehouse-tenant-roles-setup && python setup_runtime_roles.py create --role lakehouse-mcp
 python ../agentcore_cli_deploy.py lakehouse-mcp
 
@@ -938,6 +938,10 @@ The setup steps record what they create in SSM Parameter Store: the RoleId of ea
 - **A deployment made with an earlier version of this sample** has no records. Setup refuses its roles and stacks, and
   cleanup leaves them in place. Each refusal names the role or stack it left alone. Remove them, then run the
   notebooks again.
+- **A `Dockerfile` left in a runtime folder** (`deployment/4a-mcp-lakehouse-server/`, `4b-mcp-opensearch-server/` or
+  `6-lakehouse-agent/`) by an earlier version of this sample: the deploy step refuses to start and names the file.
+  This sample deploys each runtime as a code zip, and the AgentCore CLI switches a runtime to a container build when
+  its folder has a `Dockerfile`. Remove or move the file, then run the step again.
 - **An interrupted deploy:** run the same step again. A stack this sample created is recorded right after the deploy
   attempt, so a re-run updates it and cleanup deletes it.
 - **A role or stack with the same name that is not from this sample** is never changed or deleted. Delete or rename it

@@ -401,6 +401,35 @@ def test_gateway_role_trust():
     )
 
 
+def test_dockerfile_guards():
+    """A leftover Dockerfile stops the deploy before anything runs; a CLI switch to Container stops it before deploy."""
+    import tempfile
+
+    m = deploy_module()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "agentcore").mkdir()
+        spec = {"runtimes": [{"name": "lakehouse_mcp_server", "build": "CodeZip", "codeLocation": "./"}]}
+        project = m.Project("lakehouse-mcp")
+        project.root, project.config_path = root, root / "agentcore" / "agentcore.json"
+        project.config_path.write_text(json.dumps(spec))
+        _, clean_code, _ = quiet(m.check_no_leftover_dockerfile, project)
+        (root / "Dockerfile").write_text("FROM scratch\n")
+        _, code, output = quiet(m.check_no_leftover_dockerfile, project)
+        check(
+            "dockerfile: a leftover Dockerfile in the code folder is refused (and no Dockerfile passes)",
+            clean_code is None and code == 1 and "left over" in output and "Dockerfile" in output,
+        )
+        _, zip_code, _ = quiet(m.check_still_codezip, project)
+        spec["runtimes"][0]["build"] = "Container"
+        project.config_path.write_text(json.dumps(spec))
+        _, code, output = quiet(m.check_still_codezip, project)
+        check(
+            'dockerfile: a build switched to "Container" stops before deploy (and "CodeZip" passes)',
+            zip_code is None and code == 1 and '"Container"' in output,
+        )
+
+
 def run(test):
     """Run one group of checks; a crash fails the group instead of stopping the run."""
     try:
@@ -420,6 +449,7 @@ def main():
         test_runtime_role_policies,
         test_agent_gateway_grant,
         test_gateway_role_trust,
+        test_dockerfile_guards,
     ):
         run(test)
     print(f"\n{_checks} checks, {len(_failures)} failed")

@@ -12,16 +12,17 @@ Each runtime is its own AgentCore CLI project, inside its source directory:
 Each project's agentcore.json is committed with placeholders only: no account ID,
 no IdP identifiers, no deployment-specific values. For the selected runtime this script:
 
-  1. finds the npm AgentCore CLI 0.30.x on PATH, skipping the pip tool of the same
-     name inside a virtual environment, and calls it by absolute path;
+  1. finds the npm AgentCore CLI 1.x (1.7.0 or later) on PATH, skipping the pip tool
+     of the same name inside a virtual environment, and calls it by absolute path;
   2. checks the runtime's execution role exists (created by
      2-lakehouse-tenant-roles-setup/setup_runtime_roles.py);
   3. reads the IdP flag and the values earlier steps stored in SSM Parameter Store,
      failing with the notebook that produces any value that is missing;
   4. writes the project's aws-targets.json from the caller's identity (gitignored);
   5. injects the authorizer, environment variables and role ARN into agentcore.json,
-     runs `agentcore validate` then `agentcore deploy --yes --verbose`, and restores
-     the placeholders afterwards, even on failure;
+     runs `agentcore build` (which rejects an invalid agentcore.json) then
+     `agentcore deploy --target default`, and restores the placeholders afterwards,
+     even on failure;
   6. stores the runtime ARN/ID in SSM under the names the later steps read.
 
 What the CLI deploys: both commands run from the runtime's source directory
@@ -45,9 +46,9 @@ agentcore/.cli/deployed-state.json. The execution role is kept.
 Why the CLI binary is chosen explicitly: the older pip-installed starter toolkit
 also installs a command named `agentcore`. When it is installed in a virtual
 environment and that venv is active, it comes first on PATH. The script
-therefore skips any `agentcore` inside a virtual environment and requires `--version` to report 0.30.x, the release whose
-agentcore.json schema and generated CDK stack (stack name, output descriptions)
-this script depends on.
+therefore skips any `agentcore` inside a virtual environment and requires `--version` to report at least 1.7.0 and
+below 2.0.0. The agentcore.json schema and the generated CDK stack (stack name, output descriptions) this script
+depends on were tested with 1.7.0; a newer 1.x is accepted with a warning.
 
 Usage (with the sample's venv Python; an activated venv is fine):
     .venv/bin/python deployment/agentcore_cli_deploy.py lakehouse-mcp
@@ -76,7 +77,11 @@ from utils.idp_config import get_idp_provider
 from utils.notebook_init import wait_for
 
 SSM_PREFIX = "/app/lakehouse-agent/"
-REQUIRED_CLI_MAJOR_MINOR = "0.30."
+# AgentCore CLI versions accepted: at least CLI_MIN_VERSION, below CLI_MAX_EXCLUSIVE.
+# Newer than the tested minor release is accepted with one warning.
+CLI_MIN_VERSION = (1, 7, 0)
+CLI_MAX_EXCLUSIVE = (2, 0, 0)
+CLI_TESTED = "1.7.0"
 TARGET_NAME = "default"
 # StackStatus values after a create or update that succeeded. CLEANUP_IN_PROGRESS
 # only removes replaced resources; the new ones are already live.
@@ -162,7 +167,8 @@ class Project:
         return json.loads(self.config_path.read_text())["name"]
 
     def stack_name(self) -> str:
-        # Matches toStackName() in the generated cdk/bin/cdk.ts: underscores become hyphens.
+        # Matches the name resolveTargetStacks() in @aws/agentcore-cdk gives the stack
+        # (cdk/bin/cdk.ts): underscores become hyphens. Checked with `agentcore build` on 1.7.0.
         return f"AgentCore-{self.name.replace('_', '-')}-{TARGET_NAME.replace('_', '-')}"
 
     def deployed_runtime_name(self) -> str:
@@ -180,8 +186,8 @@ Two different tools install a command named `agentcore`:
   - the older Python starter toolkit, if you previously installed it,
     which installs into a Python virtual environment's bin/ directory.
 This script skips any `agentcore` inside a virtual environment and uses the first
-other one on PATH that reports version 0.30.x. None was found.
-Fix: install the CLI with `npm install -g @aws/agentcore@0.30.0` and make sure npm's
+other one on PATH that reports version 1.7.0 or later (below 2.0.0). None was found.
+Fix: install the CLI with `npm install -g @aws/agentcore@1.7.0` and make sure npm's
 global bin directory is on PATH (`npm prefix -g` shows it; the CLI is in its bin/).
 """
 
@@ -205,7 +211,8 @@ def _in_venv(path_dir: Path, roots: list[Path]) -> bool:
 
 
 def resolve_agentcore_cli() -> str:
-    """Absolute path of the first non-venv `agentcore` on PATH that reports 0.30.x."""
+    """Absolute path of the first non-venv `agentcore` on PATH that reports >= 1.7.0 and < 2.0.0."""
+    wanted = f">= {'.'.join(map(str, CLI_MIN_VERSION))} and < {'.'.join(map(str, CLI_MAX_EXCLUSIVE))}"
     roots = _venv_roots()
     seen: list[str] = []
     for entry in os.environ.get("PATH", "").split(os.pathsep):
@@ -221,12 +228,16 @@ def resolve_agentcore_cli() -> str:
         result = subprocess.run([cli, "--version"], capture_output=True, text=True, check=False)
         lines = (result.stdout or "").strip().splitlines()
         version = lines[0].strip() if lines else ""
-        if result.returncode == 0 and version.startswith(REQUIRED_CLI_MAJOR_MINOR):
+        match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version)  # a pre-release such as 1.8.0-preview.1 is refused
+        parsed = tuple(int(p) for p in match.groups()) if match else None
+        if result.returncode == 0 and parsed and CLI_MIN_VERSION <= parsed < CLI_MAX_EXCLUSIVE:
             print(f"✅ AgentCore CLI {version} at {cli}")
+            if parsed[:2] > CLI_MIN_VERSION[:2]:
+                print(f"⚠ tested with AgentCore CLI {CLI_TESTED}")
             return cli
-        seen.append(f"{cli} (skipped: version {version or result.stderr.strip()!r}, need {REQUIRED_CLI_MAJOR_MINOR}x)")
+        seen.append(f"{cli} (skipped: version {version or result.stderr.strip()!r}, need {wanted})")
     found = "".join(f"\n   - {s}" for s in seen) or "\n   - (no `agentcore` on PATH)"
-    fail(f"No usable AgentCore CLI {REQUIRED_CLI_MAJOR_MINOR}x on PATH. Found:{found}\n" + CLI_CLASH_HELP)
+    fail(f"No usable AgentCore CLI ({wanted}) on PATH. Found:{found}\n" + CLI_CLASH_HELP)
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -415,16 +426,58 @@ def write_targets(project: Project, aws: AwsContext) -> None:
 
 def run_cli(cli: str, cwd: Path, *args: str) -> None:
     print(f"\n▶ agentcore {' '.join(args)}   (in {cwd.relative_to(SAMPLE_DIR)})")
-    result = subprocess.run([cli, *args], cwd=cwd, check=False)
+    # No stdin: CLI 1.7.0 has no non-interactive flag, so an unexpected prompt must fail, not wait.
+    result = subprocess.run([cli, *args], cwd=cwd, stdin=subprocess.DEVNULL, check=False)
     if result.returncode != 0:
         fail(f"`agentcore {' '.join(args)}` exited {result.returncode}")
+
+
+def _shown(path: Path) -> str:
+    """A path for messages: relative to the sample when it is inside it."""
+    try:
+        return str(path.relative_to(SAMPLE_DIR))
+    except ValueError:
+        return str(path)
+
+
+def code_folder(project: Project) -> Path:
+    """The runtime's code folder: what the CLI packages as the code zip, and where it looks for a Dockerfile."""
+    runtime = json.loads(project.config_path.read_bytes())["runtimes"][0]
+    return (project.root / runtime.get("codeLocation", "./")).resolve()
+
+
+def check_no_leftover_dockerfile(project: Project) -> None:
+    """Refuse to start when the runtime's code folder has a Dockerfile.
+
+    AgentCore CLI 1.7.0 switches a runtime to a container build when its code folder has a
+    Dockerfile, and rewrites agentcore.json to match. Earlier versions of this sample generated a
+    Dockerfile there (git-ignored), so an upgraded checkout can still have one.
+    """
+    dockerfile = code_folder(project) / "Dockerfile"
+    if dockerfile.exists():
+        fail(
+            f"{_shown(dockerfile)} is left over from an older version of this sample. This sample deploys "
+            "each runtime as a code zip, and the AgentCore CLI would switch this runtime to a container build "
+            "because that file exists. Remove or move it, then run this step again. Nothing was changed."
+        )
+
+
+def check_still_codezip(project: Project) -> None:
+    """After `agentcore build`, agentcore.json must still say "build": "CodeZip"."""
+    build = json.loads(project.config_path.read_bytes())["runtimes"][0].get("build")
+    if build != "CodeZip":
+        fail(
+            f'`agentcore build` changed {_shown(project.config_path)} to "build": {json.dumps(build)}. This sample '
+            "deploys each runtime as a code zip, so the deploy was not started. Look for a Dockerfile in the "
+            "runtime's folder and remove or move it."
+        )
 
 
 def read_runtime_outputs(project: Project, aws: AwsContext) -> dict[str, str]:
     """Runtime ARN and ID from the stack outputs the CDK construct emits.
 
-    The construct describes them as "Runtime ARN for agent: <name>" and
-    "Runtime ID for agent: <name>"; the descriptions are matched rather than the
+    The construct (@aws/agentcore-cdk 1.7.0) describes them as "Runtime ARN for: <name>"
+    and "Runtime ID for: <name>"; the descriptions are matched rather than the
     hashed output logical IDs.
     """
     cfn = aws.client("cloudformation")
@@ -442,7 +495,7 @@ def read_runtime_outputs(project: Project, aws: AwsContext) -> dict[str, str]:
     outputs = stack.get("Outputs", [])
     found: dict[str, str] = {}
     for out in outputs:
-        match = re.fullmatch(r"Runtime (ARN|ID) for agent: (\w+)", out.get("Description", ""))
+        match = re.fullmatch(r"Runtime (ARN|ID) for: (\w+)", out.get("Description", ""))
         if match and match.group(2) == project.spec.runtime_name:
             found[match.group(1).lower()] = out["OutputValue"]
     if set(found) != {"arn", "id"}:
@@ -480,8 +533,13 @@ def deploy(project: Project, cli: str) -> None:
 
     try:
         project.config_path.write_text(json.dumps(spec, indent=2) + "\n")
-        run_cli(cli, project.root, "validate")
-        run_cli(cli, project.root, "deploy", "--yes", "--verbose")
+        # `build` validates agentcore.json and synthesizes the stack offline; it exits non-zero
+        # on an invalid field (checked: bad runtimeVersion, missing entrypoint, bad discoveryUrl).
+        run_cli(cli, project.root, "build")
+        # The CLI rewrites agentcore.json to a container build if it finds a Dockerfile; never deploy that.
+        check_still_codezip(project)
+        # --yes is not passed: in 1.7.0 it only confirms removing the stack of an empty project.
+        run_cli(cli, project.root, "deploy", "--target", TARGET_NAME)
     finally:
         project.config_path.write_bytes(original)  # never leave deployment values in a tracked file
         record_new_stack(project, aws, stack_before)
@@ -593,6 +651,7 @@ def main(argv=None) -> int:
     if args.destroy:
         return destroy(project, args.yes)
     else:
+        check_no_leftover_dockerfile(project)  # first: before the CLI lookup and any AWS call
         deploy(project, resolve_agentcore_cli())
     return 0
 

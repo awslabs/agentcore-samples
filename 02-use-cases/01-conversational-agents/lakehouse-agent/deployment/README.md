@@ -67,8 +67,8 @@ The agent (Step 8) is IdP-agnostic: it wires two prefixed MCP clients
 
 1. AWS CLI configured with appropriate permissions
 2. Python 3.12 or later with virtual environment
-3. Node.js 20+ and the AgentCore CLI at exactly 0.30.0, installed globally (outside the venv):
-   `npm install -g @aws/agentcore@0.30.0`
+3. Node.js 20+ and the AgentCore CLI 1.7.0, installed globally (outside the venv):
+   `npm install -g @aws/agentcore@1.7.0`
 4. [`uv`](https://docs.astral.sh/uv/getting-started/installation/) (the CLI uses it to package each runtime's Python dependencies)
 
 Docker is no longer required: the three AgentCore Runtimes are packaged as code zips by the AgentCore CLI.
@@ -76,15 +76,15 @@ Docker is no longer required: the three AgentCore Runtimes are packaged as code 
 > **AgentCore CLI notes.**
 >
 > - **Why the exact pin:** each runtime's CLI project (`<runtime-dir>/agentcore/`) was
->   generated with CLI 0.30.0, and its committed lockfile pins the matching
+>   tested with CLI 1.7.0, and its committed lockfile pins the matching
 >   `@aws/agentcore-cdk` construct version. `agentcore_cli_deploy.py` refuses any CLI
->   that is not 0.30.x.
+>   older than 1.7.0 or at 2.0.0 and above (a later 1.x prints a warning).
 > - **Two tools are called `agentcore`.** If you previously installed the older Python
 >   starter toolkit (earlier versions of `requirements.txt` did), your venv still has its
 >   own `agentcore` in `.venv/bin`. The deploy
 >   script skips any `agentcore` inside the active virtual environment and calls the
 >   npm CLI by absolute path, so running it from an activated venv is fine. To check
->   what you have: `which -a agentcore`; the npm one (outside `.venv`) reports `0.30.0`
+>   what you have: `which -a agentcore`; the npm one (outside `.venv`) reports `1.7.0`
 >   from `agentcore --version`.
 > - **Each runtime's IAM execution role is created at that runtime's own step**
 >   (`2-lakehouse-tenant-roles-setup/setup_runtime_roles.py create --role …`, just
@@ -177,7 +177,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 
 # AgentCore CLI (Node.js 20+), outside the venv
-npm install -g @aws/agentcore@0.30.0
+npm install -g @aws/agentcore@1.7.0
 ```
 
 ## Deployment Sequence
