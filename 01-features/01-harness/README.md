@@ -83,7 +83,7 @@ The tutorials in this folder use **boto3 directly** for full visibility into eve
 - Python 3.10+
 - AWS CLI v2 configured with credentials
 - `AWS_DEFAULT_REGION` environment variable set (or boto3 default region configured)
-- Model access enabled for Claude Haiku 4.5 and Claude Sonnet 4.6 in Amazon Bedrock
+- Model access enabled for Claude Haiku 4.5 and Claude Sonnet 4.6 in Amazon Bedrock (`02-use-cases/06-agent-orchestration-context-management/` also uses Claude Sonnet 5). The first call to each model in an account needs the `aws-marketplace:Subscribe`, `aws-marketplace:Unsubscribe` and `aws-marketplace:ViewSubscriptions` permissions, a valid payment method on the account, and, for Anthropic models, the first-time use form. Without them, each sample creates its harness and then fails on its first invoke with `AccessDeniedException ... AWS Marketplace`. See [Request access to models](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html).
 
 ## Running the Python Scripts
 
