@@ -78,6 +78,12 @@ describe('encryption and access logging', () => {
     }
   });
 
+  it('lets only administrators create Cognito users', () => {
+    const pools = ofType('AWS::Cognito::UserPool');
+    expect(pools).toHaveLength(1);
+    expect(pools[0].props.AdminCreateUserConfig).toMatchObject({ AllowAdminCreateUserOnly: true });
+  });
+
   it('encrypts both DynamoDB tables with the template key', () => {
     const tables = ofType('AWS::DynamoDB::Table');
     expect(tables).toHaveLength(2);

@@ -60,7 +60,9 @@ export class CognitoStack extends cdk.Stack {
     // This manages user accounts, passwords, and basic profile information
     this.userPool = new cognito.UserPool(this, 'UserPool', {
       userPoolName: `AgentCore-Users-${cdk.Stack.of(this).account}`, // Make name unique to avoid conflicts
-      selfSignUpEnabled: true, // Allow users to create accounts
+      // Only an administrator creates users. With self sign-up on, anyone who
+      // reads the public client ID from config.json could create an account.
+      selfSignUpEnabled: false,
       autoVerify: { email: true }, // Automatically verify email addresses
       signInAliases: { email: true }, // Allow sign-in with email
       standardAttributes: {
