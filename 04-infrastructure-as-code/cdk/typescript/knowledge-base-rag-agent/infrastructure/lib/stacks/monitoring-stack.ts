@@ -6,6 +6,7 @@ import * as subscriptions from 'aws-cdk-lib/aws-sns-subscriptions';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as actions from 'aws-cdk-lib/aws-cloudwatch-actions';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
+import { importTemplateKey } from '../utils/shared-resources';
 
 export interface MonitoringStackProps extends cdk.StackProps {
   alertEmail?: string;
@@ -35,6 +36,7 @@ export class MonitoringStack extends cdk.Stack {
     const alertTopic = new sns.Topic(this, 'AlertTopic', {
       topicName: 'Knowledge-Base-RAG-Agent-Alerts',
       displayName: 'Knowledge Base RAG Agent Alerts',
+      masterKey: importTemplateKey(this),
     });
 
     // Add email subscription (replace with actual email or use prop)

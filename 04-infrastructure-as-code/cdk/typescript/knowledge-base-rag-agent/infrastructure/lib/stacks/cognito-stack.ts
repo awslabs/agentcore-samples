@@ -7,6 +7,7 @@ import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import * as path from 'path';
+import { importTemplateKey } from '../utils/shared-resources';
 
 /**
  * AWS CDK Stack for User Authentication with Amazon Cognito
@@ -219,6 +220,7 @@ export class CognitoStack extends cdk.Stack {
     this.initialUserPasswordSecret = new secretsmanager.Secret(this, 'InitialUserPasswordSecret', {
       secretName: 'KnowledgeBaseRagAgent/InitialUserPassword',
       description: 'Initial user password for Knowledge Base RAG Agent',
+      encryptionKey: importTemplateKey(this),
       generateSecretString: {
         secretStringTemplate: JSON.stringify({ username: this.initialUserEmail }),
         generateStringKey: 'password',
@@ -274,6 +276,17 @@ export class CognitoStack extends cdk.Stack {
         effect: iam.Effect.ALLOW,
         actions: ['secretsmanager:GetSecretValue'],
         resources: [this.initialUserPasswordSecret.secretArn],
+      })
+    );
+    // The secret is encrypted with the template key; decrypt it only through Secrets Manager
+    createUserFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.ALLOW,
+        actions: ['kms:Decrypt'],
+        resources: [this.initialUserPasswordSecret.encryptionKey!.keyArn],
+        conditions: {
+          StringEquals: { 'kms:ViaService': `secretsmanager.${this.region}.amazonaws.com` },
+        },
       })
     );
 

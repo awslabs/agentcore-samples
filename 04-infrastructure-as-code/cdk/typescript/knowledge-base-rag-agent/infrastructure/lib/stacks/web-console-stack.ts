@@ -5,6 +5,7 @@ import * as kms from 'aws-cdk-lib/aws-kms';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
+import { importAccessLogsBucket } from '../utils/shared-resources';
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import * as apigateway from 'aws-cdk-lib/aws-apigateway';
 import * as path from 'path';
@@ -42,6 +43,8 @@ export class WebConsoleStack extends cdk.Stack {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       removalPolicy: cdk.RemovalPolicy.DESTROY,
       enforceSSL: true, // Require SSL/TLS for all requests
+      serverAccessLogsBucket: importAccessLogsBucket(this),
+      serverAccessLogsPrefix: 'website-bucket/',
     });
 
     // Origin Access Control for CloudFront

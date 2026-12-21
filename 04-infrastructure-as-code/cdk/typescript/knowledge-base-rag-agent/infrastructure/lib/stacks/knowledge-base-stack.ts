@@ -5,6 +5,7 @@ import * as kms from 'aws-cdk-lib/aws-kms';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import { Construct } from 'constructs';
+import { importAccessLogsBucket } from '../utils/shared-resources';
 
 /**
  * Properties for the Knowledge Base Stack
@@ -75,6 +76,8 @@ export class KnowledgeBaseStack extends cdk.Stack {
       encryption: s3.BucketEncryption.KMS,
       encryptionKey,
       bucketKeyEnabled: true,
+      serverAccessLogsBucket: importAccessLogsBucket(this),
+      serverAccessLogsPrefix: 'knowledge-base-bucket/',
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       removalPolicy: cdk.RemovalPolicy.DESTROY, // For dev/demo - use RETAIN for production
       autoDeleteObjects: true, // For dev/demo - remove for production

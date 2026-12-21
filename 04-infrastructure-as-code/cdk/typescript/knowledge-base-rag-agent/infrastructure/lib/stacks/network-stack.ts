@@ -3,6 +3,7 @@ import { Construct } from 'constructs';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
+import { importTemplateKey } from '../utils/shared-resources';
 
 export interface NetworkStackProps extends cdk.StackProps {
   cidr?: string;
@@ -92,6 +93,7 @@ export class NetworkStack extends cdk.Stack {
     this.logGroup = new logs.LogGroup(this, 'LogGroup', {
       logGroupName: '/aws/knowledge-base-rag-agent',
       retention: logs.RetentionDays.ONE_MONTH,
+      encryptionKey: importTemplateKey(this),
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 

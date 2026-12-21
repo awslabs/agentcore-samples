@@ -3,6 +3,7 @@ import { Construct } from 'constructs';
 import * as agentcore from 'aws-cdk-lib/aws-bedrockagentcore';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as iam from 'aws-cdk-lib/aws-iam';
+import * as kms from 'aws-cdk-lib/aws-kms';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as path from 'path';
@@ -80,6 +81,7 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
     const runtimeLogGroup = new logs.LogGroup(this, 'RuntimeLogGroup', {
       logGroupName: '/aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent',
       retention: logs.RetentionDays.ONE_WEEK,
+      encryptionKey: kms.Key.fromKeyArn(this, 'ImportedLogKey', encryptionKeyArn),
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 

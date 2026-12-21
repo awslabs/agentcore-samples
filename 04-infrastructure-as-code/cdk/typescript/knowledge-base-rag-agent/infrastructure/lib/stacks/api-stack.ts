@@ -9,6 +9,7 @@ import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as path from 'path';
+import { importTemplateKey } from '../utils/shared-resources';
 // Note: Using standard CDK constructs instead of custom constructs for simplicity
 
 /**
@@ -52,6 +53,7 @@ export class ApiStack extends cdk.Stack {
 
     // Set parameter prefix for SSM parameters
     const paramPrefix = '/AgentCoreTemplate';
+    const encryptionKey = importTemplateKey(this);
 
     // Configure CORS options if enabled
     const corsOptions = props.corsEnabled
@@ -91,6 +93,7 @@ export class ApiStack extends cdk.Stack {
     const apiLogGroup = new logs.LogGroup(this, 'ApiLogGroup', {
       logGroupName: `/aws/apigateway/AgentCoreApi`,
       retention: logs.RetentionDays.ONE_WEEK,
+      encryptionKey,
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
@@ -179,6 +182,7 @@ export class ApiStack extends cdk.Stack {
     const chatLambdaLogGroup = new logs.LogGroup(this, 'ChatLambdaLogGroup', {
       logGroupName: `/aws/lambda/AgentCoreApi-Chat`,
       retention: logs.RetentionDays.ONE_WEEK,
+      encryptionKey,
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
@@ -234,6 +238,15 @@ export class ApiStack extends cdk.Stack {
           `arn:aws:dynamodb:${this.region}:${this.account}:table/${chatHistoryTableName}`,
           `arn:aws:dynamodb:${this.region}:${this.account}:table/${chatHistoryTableName}/index/*`,
         ],
+      })
+    );
+
+    // The tables are encrypted with the template key; use it only through DynamoDB
+    this.chatFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['kms:Decrypt', 'kms:GenerateDataKey'],
+        resources: [encryptionKey.keyArn],
+        conditions: { StringEquals: { 'kms:ViaService': `dynamodb.${this.region}.amazonaws.com` } },
       })
     );
 

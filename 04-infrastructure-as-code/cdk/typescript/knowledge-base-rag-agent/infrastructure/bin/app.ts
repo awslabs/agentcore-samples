@@ -20,7 +20,6 @@ import { WebConsoleStack } from '../lib/stacks/web-console-stack';
 // Import nag suppressions
 import {
   applyNagSuppressions,
-  suppressS3Warnings,
   suppressCognitoWarnings,
   suppressApiGatewayWarnings,
   suppressCloudFrontWarnings,
@@ -31,7 +30,13 @@ import {
 // Load environment variables
 dotenv.config();
 
-const app = new cdk.App();
+const app = new cdk.App({
+  postCliContext: {
+    // Grant S3 server access log delivery with a bucket policy, not the
+    // LogDeliveryWrite ACL, so log buckets can keep ACLs disabled.
+    '@aws-cdk/aws-s3:serverAccessLogsUseBucketPolicy': true,
+  },
+});
 
 // Add cdk-nag security checks (only when CDK_NAG_ENABLED=true)
 if (process.env.CDK_NAG_ENABLED === 'true') {
@@ -162,8 +167,15 @@ const webConsoleStack = new WebConsoleStack(app, 'AgentCoreWebConsoleStack', {
 // Foundation layer dependencies
 databaseStack.addDependency(networkStack);
 
-// Cognito's initial-user Lambda uses the common layer
+// Cognito's initial-user Lambda uses the common layer; its secret uses the KMS key
 cognitoStack.addDependency(sharedResourcesStack);
+cognitoStack.addDependency(storageStack);
+
+// Every stack that encrypts with the template key or logs to its access logs bucket
+networkStack.addDependency(storageStack);
+databaseStack.addDependency(storageStack);
+apiStack.addDependency(storageStack);
+monitoringStack.addDependency(storageStack);
 
 // Knowledge base depends on storage (for the KMS key)
 knowledgeBaseStack.addDependency(storageStack);
@@ -221,8 +233,6 @@ if (process.env.CDK_NAG_ENABLED === 'true') {
   });
 
   // Apply specific suppressions
-  suppressS3Warnings(storageStack);
-  suppressS3Warnings(webConsoleStack);
   suppressCognitoWarnings(cognitoStack);
   suppressApiGatewayWarnings(apiStack);
   suppressCloudFrontWarnings(webConsoleStack);

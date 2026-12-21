@@ -3,6 +3,7 @@ import { Construct } from 'constructs';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
+import { importTemplateKey } from '../utils/shared-resources';
 
 export interface DatabaseStackProps extends cdk.StackProps {
   vpc: ec2.Vpc;
@@ -19,6 +20,9 @@ export class DatabaseStack extends cdk.Stack {
     // Set parameter prefix for SSM parameters
     const paramPrefix = '/AgentCoreTemplate';
 
+    // Both tables are encrypted with the template's customer managed key
+    const encryptionKey = importTemplateKey(this);
+
     // Create DynamoDB tables for Bedrock agent chat functionality
     this.tables = {
       // Chat history table - stores conversation history
@@ -29,6 +33,8 @@ export class DatabaseStack extends cdk.Stack {
         billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
         removalPolicy: cdk.RemovalPolicy.RETAIN,
         pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+        encryption: dynamodb.TableEncryption.CUSTOMER_MANAGED,
+        encryptionKey,
       }),
 
       // Sessions table - stores user session information with user-level access control
@@ -38,6 +44,8 @@ export class DatabaseStack extends cdk.Stack {
         billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
         removalPolicy: cdk.RemovalPolicy.RETAIN,
         pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+        encryption: dynamodb.TableEncryption.CUSTOMER_MANAGED,
+        encryptionKey,
       }),
     };
 

@@ -11,6 +11,6 @@
     "noUnusedParameters": false,
     "strictPropertyInitialization": false
   },
-  "include": ["bin/**/*.ts", "lib/**/*.ts", "test/**/*.ts"],
+  "include": ["bin/**/*.ts", "lib/**/*.ts", "test/**/*.ts", "src/functions/chat/headers.ts"],
   "exclude": ["node_modules", "cdk.out", "dist", "coverage"]
 }
