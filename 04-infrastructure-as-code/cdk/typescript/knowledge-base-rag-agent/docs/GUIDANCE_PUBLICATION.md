@@ -6,10 +6,10 @@
 Building Conversational AI Applications with Amazon Bedrock AgentCore
 
 ### Short Description
-A production-ready AWS CDK template for deploying conversational AI applications using Amazon Bedrock AgentCore with integrated Memory, Knowledge Bases, and web interface.
+An AWS CDK sample, for non-production use, that deploys a conversational AI application on Amazon Bedrock AgentCore with Memory, a managed Bedrock knowledge base and a web interface.
 
 ### Long Description
-This guidance provides a comprehensive, production-ready solution for building and deploying conversational AI applications on AWS using Amazon Bedrock AgentCore. It demonstrates how to deploy containerized AI agents with the Strands SDK, implement long-term memory with built-in extraction strategies, integrate Knowledge Bases for retrieval-augmented generation (RAG), and deploy a modern web interface with secure authentication. The solution follows AWS best practices for security, scalability, and operational excellence, making it suitable for both proof-of-concept and production deployments.
+This guidance provides sample code for building and deploying conversational AI applications on AWS using Amazon Bedrock AgentCore. It demonstrates how to deploy a Strands SDK agent to AgentCore Runtime as direct code, implement long-term memory with built-in extraction strategies, integrate a managed Bedrock knowledge base for retrieval-augmented generation (RAG), and deploy a web interface with Cognito authentication. It follows AWS best practices for security, scalability and operational excellence, and is meant for proofs of concept and learning. Work with your security and legal teams before any production use.
 
 ## Target Audience
 
@@ -29,12 +29,12 @@ This guidance provides a comprehensive, production-ready solution for building a
 Organizations want to build conversational AI applications that can answer questions using their proprietary data and maintain context across conversations, but face challenges with:
 - Complex integration of multiple AWS AI services
 - Implementing persistent memory for conversation context
-- Managing vector databases for knowledge retrieval
-- Deploying production-ready, auto-scaling infrastructure
+- Setting up embeddings and vector search for knowledge retrieval
+- Deploying auto-scaling infrastructure
 - Ensuring security and compliance requirements
 
 ### Solution Benefits
-- **Accelerated Time to Market**: Deploy a complete conversational AI solution in hours instead of weeks
+- **Faster Start**: Deploy a working conversational AI sample in under an hour
 - **Reduced Development Costs**: Pre-built infrastructure and integration patterns eliminate custom development
 - **Enhanced User Experience**: Built-in memory enables personalized, context-aware conversations
 - **Auto-Scaling**: AgentCore Runtime automatically scales with demand
@@ -54,33 +54,35 @@ Organizations want to build conversational AI applications that can answer quest
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for detailed architecture diagrams.
 
 ### Core Components
-- **Amazon Bedrock AgentCore Runtime**: Containerized AI agent with Claude Sonnet 4 (Strands SDK)
+- **Amazon Bedrock AgentCore Runtime**: Strands SDK agent deployed as direct code on the managed Python 3.13 runtime, using Claude Sonnet 5.5
 - **Amazon Bedrock AgentCore Memory**: Short-term and long-term memory with extraction strategies
-- **Amazon Bedrock Knowledge Base**: Vector storage with OpenSearch Serverless for RAG
+- **Amazon Bedrock Knowledge Base**: Managed knowledge base (`Type: MANAGED`); Bedrock runs the embedding model, vector store and search
 - **AWS Lambda**: Serverless compute for API handlers
 - **Amazon API Gateway**: RESTful API with authentication
 - **AWS Cognito**: User authentication and authorization (integrated with AgentCore)
 - **Amazon S3**: Document storage and static website hosting
 - **Amazon CloudFront**: Content delivery network for web interface
-- **AWS KMS**: Encryption for all data stores
+- **Amazon DynamoDB**: Chat history and session tables
+- **AWS KMS**: One customer managed key for the data stores, logs, secret and SNS topic
+- **AWS X-Ray and Amazon CloudWatch**: Traces (through Transaction Search) and logs
 
 ### Technology Stack
 - **Infrastructure**: AWS CDK (TypeScript) with AgentCore Alpha constructs
 - **Agent Framework**: Strands Agents SDK (Python)
-- **Backend**: Node.js 20.x, AWS SDK v3
+- **Backend**: Node.js 24 (`nodejs24.x`), AWS SDK v3
 - **Frontend**: Next.js, React, TypeScript
-- **AI/ML**: Amazon Bedrock (Claude Sonnet 4)
-- **Vector Database**: OpenSearch Serverless
+- **AI/ML**: Amazon Bedrock (Claude Sonnet 5.5 through the `us.anthropic.claude-sonnet-5-5` inference profile)
+- **Retrieval**: Amazon Bedrock managed knowledge base
 - **Memory**: AgentCore Memory with built-in strategies
 
 ### AgentCore Components
 
 #### AgentCore Runtime
-The Runtime hosts containerized AI agents that:
-- Auto-scale based on demand
-- Provide session isolation per user
-- Support framework-agnostic agent implementations
-- Integrate natively with Cognito authentication
+The Runtime hosts the agent as direct code: CDK bundles a zip of the agent and its Linux arm64 dependencies with `uv`, and AgentCore runs it on the `PYTHON_3_13` runtime, which AgentCore patches. The Runtime:
+- Auto-scales based on demand
+- Provides session isolation per user
+- Supports framework-agnostic agent implementations
+- Validates the user's Cognito access token
 
 #### AgentCore Memory
 The Memory service provides:
@@ -95,17 +97,17 @@ The Memory service provides:
 
 ### AWS Account Requirements
 - AWS Account with Bedrock access enabled
-- Bedrock model access for Claude Sonnet 4
+- Bedrock model access for Claude Sonnet 5.5
 - AgentCore service access (may require allowlisting)
 - Service quotas sufficient for deployment (see [DEPLOYMENT.md](./DEPLOYMENT.md))
+- CloudWatch Transaction Search enabled in the account and Region (`./scripts/enable-transaction-search.sh`), or deploy with `ENABLE_TRACING=false`
 
 ### Technical Prerequisites
 - Node.js 24.8.0 or later
 - npm 10.0.0 or later
-- Python 3.12 or later (for agent development)
-- Docker installed and running (for building the AgentCore Runtime container)
-- AWS CLI configured with appropriate credentials
-- AWS CDK CLI installed (`npm install -g aws-cdk`)
+- [uv](https://docs.astral.sh/uv/getting-started/installation/), which packages the agent's Python dependencies for Linux arm64 (Docker is not needed)
+- jq, used by the deployment scripts
+- AWS CLI v2 configured with appropriate credentials
 
 ### Knowledge Requirements
 - Basic understanding of AWS services
@@ -117,9 +119,9 @@ The Memory service provides:
 ## Deployment
 
 ### Deployment Time
-- **Initial Setup**: 15-20 minutes
-- **Infrastructure Deployment**: 45-60 minutes (includes container build)
-- **Total Time**: 60-80 minutes
+- **Initial Setup**: 5-10 minutes
+- **Infrastructure Deployment**: 30-40 minutes for a first deploy (the managed knowledge base takes about 20)
+- **Total Time**: 40-50 minutes
 
 ### Deployment Steps
 See [DEPLOYMENT.md](./DEPLOYMENT.md) for detailed deployment instructions.
@@ -127,17 +129,18 @@ See [DEPLOYMENT.md](./DEPLOYMENT.md) for detailed deployment instructions.
 **Quick Start:**
 ```bash
 # 1. Clone repository
-git clone <repository-url>
-cd knowledge-base-rag-agent
+git clone https://github.com/awslabs/agentcore-samples.git
+cd agentcore-samples/04-infrastructure-as-code/cdk/typescript/knowledge-base-rag-agent
+./scripts/check-prerequisites.sh
 
-# 2. Install dependencies
-npm install
+# 2. Turn on CloudWatch Transaction Search (once per account and Region)
+./scripts/enable-transaction-search.sh
 
-# 3. Build web console
-npm run build --workspace=web-console
-
-# 4. Deploy infrastructure
+# 3. Deploy (installs dependencies, builds the web console, bootstraps CDK, deploys every stack)
 ./scripts/deploy.sh
+
+# 4. Upload documents and sync the knowledge base
+./scripts/upload-documents.sh --examples --wait
 
 # 5. Access web interface
 # URL provided in deployment outputs
@@ -149,55 +152,47 @@ npm run build --workspace=web-console
 - CloudFront distribution serving web interface
 - AgentCore Runtime deployed and healthy
 - AgentCore Memory configured with extraction strategies
-- Knowledge Base deployed with OpenSearch Serverless
+- Managed knowledge base deployed and synced with the uploaded documents
 - API Gateway endpoints accessible
 
 ## Cost Estimation
 
-### Monthly Cost Breakdown (Development/Demo)
-- **AgentCore Runtime**: $20-80 (usage-based, auto-scaling)
-- **AgentCore Memory**: $5-20 (storage and extraction)
-- **Amazon Bedrock**: $10-50 (usage-based, ~1000 requests)
-- **OpenSearch Serverless**: $50-150 (2 OCUs minimum)
-- **AWS Lambda**: $1-5 (1M requests free tier)
-- **API Gateway**: $1-10 (1M requests free tier)
-- **Amazon S3**: $1-5 (storage and requests)
-- **Amazon CloudFront**: $1-10 (data transfer)
-- **AWS Cognito**: Free tier (up to 50,000 MAUs)
-- **AWS KMS**: $1-5 (key usage)
+This guidance gives no dollar figures. Price your expected usage with the [AWS Pricing Calculator](https://calculator.aws).
 
-**Estimated Total**: $88-320/month for development/demo usage
+### Billed While Deployed
+- NAT gateway (one gateway, plus data processed)
+- KMS key (one customer managed key, plus requests)
+- CloudWatch dashboard and alarms
 
-### Production Cost Considerations
-- AgentCore Runtime scales automatically with usage
-- Memory costs scale with conversation volume and retention
-- Bedrock costs scale with usage (per 1K input/output tokens)
-- OpenSearch Serverless scales with data volume and query load
-- Consider Reserved Capacity for predictable workloads
-- Implement caching strategies to reduce API calls
-- Monitor and optimize using AWS Cost Explorer
+### Billed by Use
+- Amazon Bedrock model tokens (Claude Sonnet 5.5 input and output tokens), the largest cost for an active demo
+- Managed knowledge base (ingestion, storage and retrieval)
+- AgentCore Runtime and Memory
+- AWS Lambda, Amazon API Gateway, Amazon DynamoDB, Amazon S3, Amazon CloudFront
+- X-Ray spans (indexed by Transaction Search) and CloudWatch Logs
 
 ### Cost Optimization Strategies
 - Configure appropriate memory expiration (default 90 days)
 - Use CloudFront caching to reduce origin requests
-- Implement API response caching in API Gateway
-- Set appropriate TTLs for Knowledge Base queries
+- Keep Cognito self sign-up off so strangers cannot run up model costs
 - Use S3 Intelligent-Tiering for document storage
-- Monitor and right-size OpenSearch Serverless capacity
+- Run `cdk destroy --all` when you finish
 
 ## Security
 
 ### Security Features
 - **Authentication**: AWS Cognito with native AgentCore integration
 - **Session Isolation**: Each user gets isolated agent sessions
-- **Authorization**: IAM roles with least privilege
-- **Encryption at Rest**: All data stores encrypted with AWS KMS
+- **Authorization**: IAM roles scoped to the sample's own resources; the chat Lambda has no Bedrock or AgentCore permissions, and a unit test fails on wildcard grants
+- **Encryption at Rest**: One customer managed KMS key, with rotation, for the S3 data buckets, the managed vector store, AgentCore Memory, both DynamoDB tables, every log group, the initial-user secret and the alert SNS topic; the access logs bucket uses SSE-S3, which S3 log delivery requires
 - **Encryption in Transit**: TLS 1.2+ for all communications
 - **Memory Encryption**: AgentCore Memory encrypted with customer-managed KMS key
 - **Network Security**: VPC isolation for sensitive resources
-- **Audit Logging**: CloudWatch Logs and CloudTrail
+- **Audit Logging**: S3 server access logs, API Gateway access logs (full request/response logging off), runtime and Lambda logs, X-Ray traces
+- **Self Sign-up**: Off; only an administrator creates users
 
 ### Compliance Considerations
+This is sample code and does not by itself make a deployment compliant. The controls relate to:
 - **GDPR**: Data residency controls, encryption, audit trails, memory expiration
 - **HIPAA**: Encryption, access controls, audit logging (requires BAA)
 - **SOC 2**: Comprehensive logging and monitoring
@@ -218,14 +213,14 @@ See [SECURITY.md](./SECURITY.md) for detailed security implementation.
 
 ### Monitoring and Observability
 - **CloudWatch Metrics**: Lambda performance, API Gateway requests, AgentCore invocations
-- **CloudWatch Logs**: Application logs, error tracking, audit trails
+- **CloudWatch Logs**: Runtime application and usage logs in `/aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent`, agent output in `/aws/bedrock-agentcore/runtimes/<runtime-id>-DEFAULT`, API and Lambda logs; one-week retention (network log group one month)
 - **CloudWatch Alarms**: Automated alerting for critical issues
-- **AWS X-Ray**: Distributed tracing for request flows
+- **AWS X-Ray**: Agent traces, on by default, viewed through CloudWatch Transaction Search
 - **AgentCore Metrics**: Runtime health, session counts, memory usage
 
 ### Maintenance Requirements
 - **Regular Updates**: Keep dependencies and CDK versions current
-- **Security Patches**: Apply security updates promptly
+- **Security Patches**: AgentCore patches the Python runtime; keep the agent's own dependencies current
 - **Backup Strategy**: S3 versioning for documents, Memory retention policies
 - **Disaster Recovery**: Multi-region deployment for critical workloads
 
@@ -251,9 +246,9 @@ See [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) for common issues and solutions.
 ## Customization
 
 ### Configuration Options
-- **Model Selection**: Choose different Bedrock models (Claude Sonnet 4 default)
+- **Model Selection**: Set `AGENTCORE_MODEL_ID` (Claude Sonnet 5.5 default)
 - **Memory Strategies**: Configure extraction strategies for long-term memory
-- **Knowledge Base**: Configure embedding models and vector storage
+- **Knowledge Base**: Upload your own documents to the S3 data source
 - **Authentication**: Customize Cognito user pool settings
 - **API**: Add custom endpoints and integrations
 - **UI**: Customize web interface branding and features
@@ -263,6 +258,7 @@ The agent code is in `infrastructure/agent/` and uses the Strands SDK:
 - `src/agent.py`: Main agent definition with tools
 - `src/memory.py`: Memory manager for STM/LTM integration
 - `src/tools/`: Custom tools for the agent
+- `requirements.txt`: Python dependencies; each needs a Linux arm64 wheel, and the zipped package must stay under 250 MB
 
 ### Extension Points
 - Add custom tools to the Strands agent
@@ -288,17 +284,16 @@ The agent code is in `infrastructure/agent/` and uses the Strands SDK:
 - [Strands Agents SDK](https://strandsagents.com/)
 - [AgentCore Samples](https://github.com/awslabs/amazon-bedrock-agentcore-samples)
 - [AWS CDK Documentation](https://docs.aws.amazon.com/cdk/)
-- [OpenSearch Serverless Documentation](https://docs.aws.amazon.com/opensearch-service/latest/developerguide/serverless.html)
+- [Amazon Bedrock Knowledge Bases Documentation](https://docs.aws.amazon.com/bedrock/latest/userguide/knowledge-base.html)
 - [AWS Cognito Documentation](https://docs.aws.amazon.com/cognito/)
 
 ### Community and Support
 - GitHub Issues for bug reports and feature requests
-- AWS Support for production deployments
 - AWS re:Post for community discussions
 
 ## License
 
-This project is licensed under the MIT-0 License. See the [LICENSE](../LICENSE) file for details.
+This project is licensed under the Apache License 2.0. See the [LICENSE](../LICENSE) file for details.
 
 ## Contributing
 
@@ -306,7 +301,7 @@ Contributions are welcome! Please see the contributing guidelines in the reposit
 
 ## Changelog
 
-See [CURRENT_STATUS.md](./CURRENT_STATUS.md) for deployment status and recent updates.
+See the repository's commit history for changes.
 
 ## Authors
 

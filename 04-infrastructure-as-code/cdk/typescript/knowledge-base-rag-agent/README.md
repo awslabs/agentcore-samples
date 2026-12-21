@@ -1,6 +1,8 @@
 # Knowledge Base RAG Agent
 
-An AWS CDK template for deploying AI agents using Amazon Bedrock AgentCore with Knowledge Base integration and web interface. This template demonstrates production-ready patterns for building conversational AI applications.
+An AWS CDK (TypeScript) sample that deploys a conversational AI agent on Amazon Bedrock AgentCore, with a managed Bedrock knowledge base, AgentCore Memory, a Cognito-protected REST API and a web console.
+
+> **This is sample code, for non-production usage.** You should work with your security and legal teams to meet your organizational security, regulatory and compliance requirements before deployment. See [Security](#security) for what this sample does and does not cover.
 
 ## Table of Contents
 
@@ -8,277 +10,261 @@ An AWS CDK template for deploying AI agents using Amazon Bedrock AgentCore with 
 - [Quick Start](#quick-start)
 - [Managing the Knowledge Base](#managing-the-knowledge-base)
 - [Testing Your Deployment](#testing-your-deployment)
+- [Observability](#observability)
 - [Customization](#customization)
 - [Troubleshooting](#troubleshooting)
 - [Security](#security)
 - [Cost Estimation](#cost-estimation)
+- [Cleanup](#cleanup)
 - [Additional Resources](#additional-resources)
 
 ## Architecture Overview
 
-This solution deploys a complete conversational AI system using Amazon Bedrock AgentCore:
+The sample deploys:
 
-- **AgentCore Runtime** - Containerized AI agent with Claude Sonnet 4
-- **AgentCore Memory** - Short-term and long-term memory for conversation context
-- **Knowledge Base** - OpenSearch Serverless for vector storage and RAG
-- **REST API** - API Gateway with Lambda integration and Cognito authentication
-- **Web Interface** - Next.js chat interface with CloudFront distribution
-- **Document Storage** - S3 bucket for knowledge base content
+- **AgentCore Runtime**: a Strands agent deployed as direct code (a zip of the agent and its Linux arm64 dependencies, on the AgentCore-managed Python 3.13 runtime), using Claude Sonnet 5.5 through a cross-Region inference profile.
+- **AgentCore Memory**: short-term and long-term memory, with semantic, user-preference and summary strategies.
+- **Managed knowledge base**: an Amazon Bedrock managed knowledge base. Bedrock runs the embedding model and the vector store, encrypted with the sample's KMS key. Documents come from an S3 data source.
+- **REST API**: API Gateway with a Cognito authorizer, and a Lambda function that calls the runtime with the signed-in user's access token.
+- **Web console**: a Next.js chat interface served from S3 through CloudFront.
+- **Observability**: X-Ray tracing and runtime application and usage logs.
 
-**Key Features:**
-- 🤖 Framework-agnostic AI agent (Strands SDK)
-- 🧠 Persistent memory with semantic extraction
-- 📚 Vector search using OpenSearch Serverless
-- 🌐 Clean web interface for testing
-- 🔒 Comprehensive security controls
-- 🚀 One-command deployment
-- 📖 Educational code with detailed comments
+```
+┌──────────────────────────────────────────────────────────────┐
+│                 Web Console (CloudFront + S3)                │
+└──────────────────────────────────────────────────────────────┘
+                               │
+                               ▼
+┌──────────────────────────────────────────────────────────────┐
+│       API Gateway (Cognito authorizer) → Chat Lambda         │
+└──────────────────────────────────────────────────────────────┘
+                               │  user's OAuth access token
+                               ▼
+┌──────────────────────────────────────────────────────────────┐
+│                     AgentCore Runtime                        │
+│     Strands agent, direct code deploy, Python 3.13 (arm64)   │
+│     Claude Sonnet 5.5 · X-Ray traces · runtime logs          │
+└──────────────────────────────────────────────────────────────┘
+                               │
+              ┌────────────────┼────────────────┐
+              ▼                ▼                ▼
+   ┌──────────────────┐ ┌──────────────┐ ┌───────────────────┐
+   │ AgentCore Memory │ │   Managed    │ │ S3 document bucket│
+   │   (STM + LTM)    │ │ knowledge    │◀│  (data source)    │
+   │                  │ │    base      │ │                   │
+   └──────────────────┘ └──────────────┘ └───────────────────┘
+```
+
+See the [Architecture Guide](docs/ARCHITECTURE.md) for the stacks and data flow.
 
 ## Quick Start
 
 ### Prerequisites
 
-- AWS Account with Bedrock access
-- AWS CLI configured
-- Node.js 24.8.0+ and npm 10.0.0+
-- CDK CLI installed (`npm install -g aws-cdk`)
-- Docker installed and running (required for building the AgentCore Runtime container)
-- Python 3.12+ (for agent development)
+- An AWS account with Amazon Bedrock access in your Region
+- AWS CLI v2, configured with credentials for that account
+- Node.js 24.8.0+ and npm 10+
+- [uv](https://docs.astral.sh/uv/getting-started/installation/), which packages the agent's Python dependencies for Linux arm64. Docker is not needed.
+- `jq`, used by the deployment scripts
+
+Run `./scripts/check-prerequisites.sh` to check them.
 
 ### Deployment
 
 1. **Clone and check prerequisites**:
 
    ```bash
-   git clone <repository-url>
-   cd knowledge-base-rag-agent
-   
-   # Check all prerequisites are installed
+   git clone https://github.com/awslabs/agentcore-samples.git
+   cd agentcore-samples/04-infrastructure-as-code/cdk/typescript/knowledge-base-rag-agent
    ./scripts/check-prerequisites.sh
    ```
 
-2. **Install dependencies and build**:
+2. **Turn on CloudWatch Transaction Search** (once per account and Region). Agent tracing needs it, and the deploy stops if it is off:
 
    ```bash
-   npm install  # Installs all dependencies
-   npm run build --workspace=web-console  # Build web interface
+   ./scripts/enable-transaction-search.sh --dry-run   # show what it changes
+   ./scripts/enable-transaction-search.sh
    ```
 
-3. **Deploy infrastructure**:
+   To deploy without tracing instead, set `ENABLE_TRACING=false`.
+
+3. **Deploy**:
 
    ```bash
-   ./scripts/deploy.sh  # Checks prerequisites and deploys all stacks
+   ./scripts/deploy.sh
    ```
 
-4. **Access the application**:
-   - Web interface available at the CloudFront URL from deployment output
-   - Admin credentials stored in AWS Secrets Manager (see deployment output)
+   The script installs dependencies, builds the web console, bootstraps CDK and deploys every stack. A first deploy takes about 30 to 40 minutes; the managed knowledge base alone takes about 20.
+
+4. **Upload documents** (see [Managing the Knowledge Base](#managing-the-knowledge-base)):
+
+   ```bash
+   ./scripts/upload-documents.sh --examples --wait
+   ```
+
+5. **Sign in**: open the CloudFront URL from the deployment output. The deploy prints the initial user's email and password at the end; the password is also in Secrets Manager (`KnowledgeBaseRagAgent/InitialUserPassword`).
 
 ## Managing the Knowledge Base
 
-After deployment, upload documents to the knowledge base for the agent to reference.
-
-### Quick Upload with Script (Recommended)
+The deploy creates an empty knowledge base. Upload documents to its S3 bucket, then sync:
 
 ```bash
-# Upload example documents and wait for sync to complete
+# Upload the example documents and wait for the sync to finish
 ./scripts/upload-documents.sh --examples --wait
 
 # Or upload your own documents
 ./scripts/upload-documents.sh your-documents/ --wait
 
-# Just trigger sync without uploading new documents
+# Sync again without uploading
 ./scripts/upload-documents.sh --sync-only
 ```
 
-### Manual Upload (Alternative)
+To upload by hand:
 
 ```bash
-# Get the knowledge base bucket name
 BUCKET_NAME=$(aws ssm get-parameter \
   --name /AgentCoreTemplate/KnowledgeBaseBucket \
   --query 'Parameter.Value' --output text)
-
-# Upload documents (PDF, TXT, MD, DOCX, HTML)
-aws s3 cp your-documents/ s3://$BUCKET_NAME/ --recursive
+aws s3 cp your-documents/ "s3://$BUCKET_NAME/" --recursive
+./scripts/upload-documents.sh --sync-only
 ```
 
-For more details, see [Knowledge Base Examples](docs/knowledge-base-examples/README.md).
+See [Knowledge Base Examples](docs/knowledge-base-examples/README.md) for the sample documents.
 
 ## Testing Your Deployment
 
-### Using the Web Interface
+### Web interface
 
-1. Open the CloudFront URL provided after deployment
-2. Log in with the credentials from deployment output
-3. Ask questions like:
-   - "What is Amazon Bedrock?"
-   - "How do I use the AI assistant?"
-   - "What are best practices for agents?"
+1. Open the CloudFront URL from the deployment output and sign in.
+2. Ask questions the example documents answer:
+   - "What is Amazon Bedrock AgentCore and what does its runtime provide?"
+   - "What memory strategies does AgentCore support?"
 
-### Using the API
+The agent searches the knowledge base and names the documents it used.
+
+### API
+
+The chat endpoint needs two tokens from Cognito: the **ID token** in `Authorization`, checked by the API Gateway authorizer, and the **access token** in `X-AgentCore-Token`, which the chat Lambda passes to AgentCore Runtime.
 
 ```bash
-# Get API endpoint
-API_URL=$(aws ssm get-parameter \
-  --name /AgentCoreTemplate/ApiEndpoint \
+API_URL=$(aws ssm get-parameter --name /AgentCoreTemplate/ApiEndpoint \
   --query 'Parameter.Value' --output text)
+API_URL=${API_URL%/}
 
-# Health check (no auth required)
-curl $API_URL/health
+# Health check (no auth)
+curl "$API_URL/api/health"
 
-# Chat with the agent (requires authentication)
-curl -X POST $API_URL/chat/invoke \
+# Chat
+curl -X POST "$API_URL/api/chat/invoke" \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
-  -d '{
-    "message": "What is Amazon Bedrock?",
-    "sessionId": "test-session-123"
-  }'
+  -H "Authorization: Bearer $ID_TOKEN" \
+  -H "X-AgentCore-Token: $ACCESS_TOKEN" \
+  -d '{"message": "What is Amazon Bedrock AgentCore?"}'
 ```
 
-For detailed API examples, see [API Usage Guide](docs/API_USAGE.md).
+See the [API Usage Guide](docs/API_USAGE.md) for getting the tokens and for Python and JavaScript examples.
 
-## Project Structure
+## Observability
 
-```
-knowledge-base-rag-agent/
-├── README.md                    # This file
-├── docs/                        # Documentation
-│   ├── knowledge-base-examples/ # Sample documents for testing
-│   └── *.md                    # API usage, security, configuration guides
-├── infrastructure/             # CDK infrastructure code
-│   ├── lib/stacks/            # CDK stacks (AgentCore, API, Web, etc.)
-│   ├── agent/                 # Python agent code (Strands SDK)
-│   ├── src/functions/         # Lambda function code
-│   └── bin/                   # CDK app entry point
-├── web-console/               # Next.js web interface
-└── scripts/                   # Deployment and utility scripts
-```
+- **Traces**: the agent runs under `opentelemetry-instrument` (AWS Distro for OpenTelemetry) and the runtime sends X-Ray traces to CloudWatch. View them in CloudWatch → Application Signals → Transaction Search, or the CloudWatch GenAI Observability page.
+- **Runtime logs**: application logs (one per invocation) and usage logs (per-session resource use) go to `/aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent`. The agent's own output goes to `/aws/bedrock-agentcore/runtimes/<runtime-id>-DEFAULT`.
+- **API and Lambda logs**: `/aws/apigateway/AgentCoreApi` and `/aws/lambda/AgentCoreApi-Chat`.
+- **Dashboard and alarms**: the `Knowledge-Base-RAG-Agent` CloudWatch dashboard, with alarms sent to the SNS topic subscribed to `ALERT_EMAIL`.
 
-## AgentCore Architecture
-
-The template uses Amazon Bedrock AgentCore for agent deployment:
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                        Web Console                               │
-│                    (CloudFront + S3)                            │
-└─────────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                      API Gateway                                 │
-│                   (REST API + Cognito)                          │
-└─────────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                   AgentCore Runtime                              │
-│              (Containerized Strands Agent)                       │
-│  ┌─────────────────────────────────────────────────────────┐   │
-│  │  • Claude Sonnet 4 (via Bedrock)                        │   │
-│  │  • RAG via OpenSearch Serverless                        │   │
-│  │  • Session isolation per user                           │   │
-│  └─────────────────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────────┘
-                              │
-              ┌───────────────┼───────────────┐
-              ▼               ▼               ▼
-┌─────────────────┐ ┌─────────────────┐ ┌─────────────────┐
-│ AgentCore Memory│ │    OpenSearch   │ │   S3 Documents  │
-│  (STM + LTM)    │ │   Serverless    │ │  (Knowledge)    │
-└─────────────────┘ └─────────────────┘ └─────────────────┘
-```
-
-## Cost Estimation
-
-Estimated monthly costs for development/demo usage:
-
-- **AgentCore Runtime**: ~$20-80 (based on usage)
-- **AgentCore Memory**: ~$5-20
-- **OpenSearch Serverless**: ~$50-150
-- **Lambda**: ~$1-5
-- **API Gateway**: ~$1-10
-- **S3**: ~$1-5
-
-**Total**: ~$78-270/month
-
-Use the [AWS Pricing Calculator](https://calculator.aws) for detailed estimates.
-
-## Security
-
-This template implements comprehensive security controls following AWS best practices:
-
-- ✅ **Authentication & Authorization** - Cognito User Pool with API Gateway authorizers
-- ✅ **Encryption** - At rest (S3, OpenSearch, DynamoDB) and in transit (HTTPS/TLS 1.2+)
-- ✅ **Network Security** - S3 public access blocked, CloudFront OAC
-- ✅ **IAM Least Privilege** - All roles scoped to minimum required permissions
-- ✅ **Session Isolation** - AgentCore Runtime provides per-user session isolation
-- ✅ **Audit Logging** - CloudWatch logs for all services
-- ✅ **No Hardcoded Secrets** - All credentials managed by AWS services
-
-### Known Dependency Vulnerabilities
-
-The web console has known vulnerabilities in transitive dependencies from `aws-amplify` and `@aws-amplify/ui-react`:
-
-- **fast-xml-parser** (high) - DoS vulnerability in AWS SDK v3, awaiting upstream fix
-- **lodash** (moderate) - Prototype pollution in @aws-amplify/ui
-
-These are upstream issues that will be resolved when AWS Amplify updates their dependencies. The vulnerabilities are DoS-related (not RCE) and affect server-side XML parsing which is not directly exposed in this application.
-
-For detailed security information, see [Security Documentation](docs/SECURITY.md).
+All log groups are kept for one week (the network log group for one month) and encrypted with the sample's KMS key.
 
 ## Customization
 
-This template is designed for easy customization:
+| What | Where |
+|---|---|
+| Agent instructions | `infrastructure/agent/src/agent.py` |
+| Agent tools | `infrastructure/agent/src/tools/` |
+| Agent Python dependencies | `infrastructure/agent/requirements.txt` (each needs a Linux arm64 wheel) |
+| Model | `AGENTCORE_MODEL_ID` (see [Model Configuration](docs/MODEL_CONFIGURATION.md)) |
+| Memory strategies | `infrastructure/lib/stacks/agentcore-memory-stack.ts` |
+| Knowledge base content | the S3 bucket, then `./scripts/upload-documents.sh --sync-only` |
+| Web interface | `web-console/` |
+| API routes | `infrastructure/lib/stacks/api-stack.ts` |
 
-1. **Agent Instructions** - Modify `infrastructure/agent/src/agent.py`
-2. **Model Selection** - Change the `modelId` in stack props (see [Model Configuration](docs/MODEL_CONFIGURATION.md))
-3. **Agent Tools** - Add new tools in `infrastructure/agent/src/tools/`
-4. **Memory Strategies** - Configure in `agentcore-memory-stack.ts`
-5. **Knowledge Base Content** - Upload documents to the S3 bucket
-6. **Web Interface** - Customize React components in `web-console/`
-7. **API Endpoints** - Add new routes in the API Gateway stack
+Deployment settings are environment variables; `infrastructure/.env.example` lists them.
 
 ## Troubleshooting
 
-### Common Issues
+**Deploy stops with "CloudWatch Transaction Search is not enabled"**: run `./scripts/enable-transaction-search.sh`, or deploy with `ENABLE_TRACING=false`.
 
-**Docker Not Running**
+**Synth fails with "Bundling the AgentCore agent needs uv on PATH"**: install [uv](https://docs.astral.sh/uv/getting-started/installation/). The agent package is built with `uv pip install --python-platform aarch64-manylinux2014`.
+
+**Synth fails with a dependency that has no matching distribution**: a package in `infrastructure/agent/requirements.txt` has no prebuilt Linux arm64 wheel. Pick another version or another package.
+
+**The agent says the model "has reached the end of its life"**: the model in `AGENTCORE_MODEL_ID` is retired. List active models with `aws bedrock list-foundation-models --by-provider anthropic` and redeploy the runtime stack.
+
+**The agent answers but doesn't use the documents**: check the sync finished (`./scripts/upload-documents.sh --sync-only --wait`) and that the bucket has documents.
+
+**CDK bootstrap required**: `npx cdk bootstrap aws://ACCOUNT-ID/REGION`.
+
+See the [Troubleshooting Guide](docs/TROUBLESHOOTING.md) for more.
+
+## Security
+
+What the sample does:
+
+- **Authentication**: Cognito user pool (12-character password policy, self sign-up off: only an administrator creates users) with an API Gateway Cognito authorizer. AgentCore Runtime validates the user's access token itself; the chat Lambda holds no Bedrock or AgentCore permissions.
+- **Encryption at rest**: one customer managed KMS key, with rotation, for the S3 buckets that hold data, the managed knowledge base's vector store, AgentCore Memory, both DynamoDB tables, every log group, the initial-user secret and the alert SNS topic. The access logs bucket uses SSE-S3, which S3 log delivery requires.
+- **Encryption in transit**: every bucket denies non-TLS requests; CloudFront serves HTTPS only.
+- **Least privilege**: each role is scoped to the resources the sample creates (the configured model, this knowledge base, this memory, this key, these tables). A unit test synthesizes every stack and fails on any wildcard grant outside a short allowlist of actions that don't support resource-level permissions.
+- **Service role trust**: the runtime, memory and knowledge base roles trust their service only for this account, with `aws:SourceAccount` and `aws:SourceArn` conditions.
+- **Logging**: S3 server access logs from every bucket, API Gateway access logs, runtime and Lambda logs, X-Ray traces. API Gateway full request/response logging is off, so chat messages and tokens are not written to logs.
+- **Public access**: every bucket blocks public access; the website bucket is reachable only through CloudFront Origin Access Control.
+
+What it leaves to you before production use:
+
+- Multi-factor authentication for Cognito users, and your own identity provider.
+- AWS WAF on CloudFront and API Gateway.
+- `RemovalPolicy.RETAIN` on data stores (this sample deletes most of them on `cdk destroy`).
+- Restricting CORS origins (`CORS_ORIGINS` defaults to `*`).
+- Your organization's logging retention, alerting and incident response requirements.
+
+See the [Security Guide](docs/SECURITY.md) for validation commands.
+
+## Cost Estimation
+
+The sample's resources bill on usage, except a few that bill by the hour while deployed. Expect the hourly ones to dominate a demo that is mostly idle:
+
+| Billed while deployed | Notes |
+|---|---|
+| NAT gateway | One gateway, plus data processed |
+| KMS key | One customer managed key, plus requests |
+| CloudWatch dashboard and alarms | |
+
+| Billed by use | Notes |
+|---|---|
+| Amazon Bedrock model tokens | Claude Sonnet 5.5 input and output tokens, the largest cost for an active demo |
+| Managed knowledge base | Ingestion, storage and retrieval |
+| AgentCore Runtime and Memory | Per session and per memory event |
+| Lambda, API Gateway, DynamoDB, S3, CloudFront | Small at demo volumes |
+| X-Ray spans and CloudWatch Logs | Ingestion and storage; spans are indexed by Transaction Search |
+
+Price your expected usage with the [AWS Pricing Calculator](https://calculator.aws), and run `cdk destroy` when you finish.
+
+## Cleanup
+
 ```bash
-# Docker is required for building the AgentCore Runtime container
-# Start Docker and verify it's running
-docker info
+cd infrastructure
+npx cdk destroy --all
 ```
 
-**Bedrock Model Not Found**
-- Verify Bedrock is available in your region
-- Check AWS Console → Amazon Bedrock → Model catalog
-- The template uses cross-region inference profiles
-
-**CDK Bootstrap Required**
-```bash
-npx cdk bootstrap aws://ACCOUNT-ID/REGION
-```
-
-**Agent Not Responding**
-- Check CloudWatch logs: `/aws/lambda/AgentCoreApi-Chat`
-- Verify AgentCore Runtime status in Bedrock console
-- Ensure documents are uploaded to knowledge base S3 bucket
-
-For detailed troubleshooting, see [Troubleshooting Guide](docs/TROUBLESHOOTING.md).
+The data bucket and the DynamoDB tables use `RemovalPolicy.RETAIN` and remain after `cdk destroy`; delete them from the console or CLI if you don't need them. Transaction Search stays enabled for the account and Region.
 
 ## Additional Resources
 
-- 📖 **[API Usage Guide](docs/API_USAGE.md)** - Programmatic access examples
-- 🤖 **[Model Configuration Guide](docs/MODEL_CONFIGURATION.md)** - Foundation models and inference profiles
-- 📚 **[Knowledge Base Examples](docs/knowledge-base-examples/)** - Sample documents for testing
-- 🏗️ **[Architecture Guide](docs/ARCHITECTURE.md)** - Detailed technical architecture
-- 🚀 **[Deployment Guide](docs/DEPLOYMENT.md)** - Step-by-step deployment instructions
-- 🔧 **[Troubleshooting Guide](docs/TROUBLESHOOTING.md)** - Common issues and solutions
-- 🔒 **[Security Guide](docs/SECURITY.md)** - Security best practices and validation
+- [API Usage Guide](docs/API_USAGE.md): getting tokens and calling the API
+- [Model Configuration Guide](docs/MODEL_CONFIGURATION.md): models and inference profiles
+- [Knowledge Base Examples](docs/knowledge-base-examples/): sample documents
+- [Architecture Guide](docs/ARCHITECTURE.md): stacks and data flow
+- [Deployment Guide](docs/DEPLOYMENT.md): step-by-step deployment
+- [Troubleshooting Guide](docs/TROUBLESHOOTING.md): common problems
+- [Security Guide](docs/SECURITY.md): security controls and how to check them
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the Apache License 2.0; see the [LICENSE](LICENSE) file.

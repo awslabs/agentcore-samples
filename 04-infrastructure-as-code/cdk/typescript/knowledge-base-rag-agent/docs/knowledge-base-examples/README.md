@@ -22,23 +22,22 @@ Use the upload script for the easiest experience:
 If you prefer to upload manually:
 
 ```bash
-# Get the bucket name from CloudFormation outputs
-BUCKET_NAME=$(aws cloudformation describe-stacks \
-  --stack-name AgentCoreOpenSearchStack \
-  --query 'Stacks[0].Outputs[?OutputKey==`KnowledgeBaseBucketName`].OutputValue' \
-  --output text)
+# Get the bucket name
+BUCKET_NAME=$(aws ssm get-parameter \
+  --name /AgentCoreTemplate/KnowledgeBaseBucket \
+  --query 'Parameter.Value' --output text)
 
 # Upload the example documents
 aws s3 cp docs/knowledge-base-examples/ s3://$BUCKET_NAME/ --recursive --exclude "README.md"
 
 # Get IDs for syncing
 KB_ID=$(aws cloudformation describe-stacks \
-  --stack-name AgentCoreOpenSearchStack \
+  --stack-name AgentCoreKnowledgeBaseStack \
   --query 'Stacks[0].Outputs[?OutputKey==`KnowledgeBaseId`].OutputValue' \
   --output text)
 
 DS_ID=$(aws cloudformation describe-stacks \
-  --stack-name AgentCoreOpenSearchStack \
+  --stack-name AgentCoreKnowledgeBaseStack \
   --query 'Stacks[0].Outputs[?OutputKey==`DataSourceId`].OutputValue' \
   --output text)
 
@@ -65,7 +64,7 @@ Wait for the status to show `COMPLETE` before testing (usually 1-2 minutes).
 
 Once synced, test the knowledge base by asking questions like:
 
-- "What is Amazon Bedrock?" (from bedrock-agent-guide.md)
+- "What is Amazon Bedrock?" (from bedrock-agentcore-guide.md)
 - "What is the Phoenix Rising project?" (from test-kb-document.md)
 - "What embedding model does this system use?" (from test-kb-document.md)
 - "How do I use the AI assistant?" (from getting-started.md)
@@ -73,10 +72,10 @@ Once synced, test the knowledge base by asking questions like:
 ## Technical Details
 
 The knowledge base uses:
-- **Vector Database**: OpenSearch Serverless
-- **Embedding Model**: Amazon Titan Embed Text v2 (1024 dimensions)
-- **Chunking**: Fixed size, 512 tokens with 20% overlap
-- **Search**: Semantic vector search with k-NN
+- **Knowledge Base**: Amazon Bedrock managed knowledge base (`Type: MANAGED`), with the vector store encrypted by the sample's KMS key
+- **Embedding Model**: Managed embedding model, run by Bedrock
+- **Data Source**: The S3 bucket, through the managed S3 connector
+- **Search**: Semantic retrieval (the agent calls `Retrieve` with `managedSearchConfiguration`)
 
 ## Adding Your Own Documents
 

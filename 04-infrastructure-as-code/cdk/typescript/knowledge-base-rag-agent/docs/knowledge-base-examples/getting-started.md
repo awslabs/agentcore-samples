@@ -4,11 +4,10 @@ Welcome to your new AI assistant powered by Amazon Bedrock AgentCore! This docum
 
 ## What is this AI Assistant?
 
-Your AI assistant is built using Amazon Bedrock AgentCore with Claude Sonnet 4 and has access to a knowledge base that contains relevant information to help answer your questions. The assistant uses:
+Your AI assistant is built using Amazon Bedrock AgentCore with Claude Sonnet 5.5 and has access to a knowledge base that contains relevant information to help answer your questions. The assistant uses:
 
-- **Claude Sonnet 4**: Anthropic's latest foundation model for natural language understanding
-- **OpenSearch Serverless**: Vector database for semantic search
-- **Titan Embed Text v2**: Amazon's embedding model (1024 dimensions, 100+ languages)
+- **Claude Sonnet 5.5**: Anthropic's foundation model, through a cross-Region inference profile
+- **Managed knowledge base**: Amazon Bedrock runs the embedding model, vector store and semantic search
 - **AgentCore Memory**: Persistent memory for conversation context
 
 ## How to Use the Assistant
@@ -40,7 +39,7 @@ Your assistant has access to a comprehensive knowledge base that includes:
 - Troubleshooting information
 - Configuration examples
 
-The knowledge base uses semantic search powered by OpenSearch Serverless, meaning it understands the meaning of your questions rather than just matching keywords.
+The knowledge base uses semantic search on an Amazon Bedrock managed knowledge base, meaning it understands the meaning of your questions rather than just matching keywords.
 
 ### Conversation Memory
 The assistant maintains context within a conversation session through AgentCore Memory:

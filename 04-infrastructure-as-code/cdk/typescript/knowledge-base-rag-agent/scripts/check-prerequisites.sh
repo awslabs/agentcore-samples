@@ -83,23 +83,24 @@ else
   echo "  Install from: https://aws.amazon.com/cli/"
 fi
 
-# Check Docker
+# Check uv (packages the agent's Python dependencies for Linux arm64)
 echo ""
-echo "Checking Docker..."
-if command -v docker &> /dev/null; then
-  DOCKER_VERSION=$(docker --version | cut -d' ' -f3 | cut -d',' -f1)
-  print_status "ok" "Docker $DOCKER_VERSION"
-  
-  # Check if Docker daemon is running
-  if docker info &> /dev/null; then
-    print_status "ok" "Docker daemon is running"
-  else
-    print_status "error" "Docker is installed but daemon is not running"
-    echo "  Start Docker Desktop or run: sudo systemctl start docker"
-  fi
+echo "Checking uv..."
+if command -v uv &> /dev/null; then
+  print_status "ok" "$(uv --version)"
 else
-  print_status "error" "Docker not found"
-  echo "  Install from: https://www.docker.com/get-started"
+  print_status "error" "uv not found (needed to package the agent; Docker is not used)"
+  echo "  Install from: https://docs.astral.sh/uv/getting-started/installation/"
+fi
+
+# Check jq (used by the deployment scripts)
+echo ""
+echo "Checking jq..."
+if command -v jq &> /dev/null; then
+  print_status "ok" "$(jq --version)"
+else
+  print_status "error" "jq not found"
+  echo "  Install from: https://jqlang.org/download/"
 fi
 
 # Check CDK CLI
