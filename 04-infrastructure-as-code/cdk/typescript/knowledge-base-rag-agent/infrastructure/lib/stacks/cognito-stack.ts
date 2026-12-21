@@ -7,7 +7,7 @@ import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import * as path from 'path';
-import { importTemplateKey } from '../utils/shared-resources';
+import { encryptedLogGroup, importTemplateKey } from '../utils/shared-resources';
 
 /**
  * AWS CDK Stack for User Authentication with Amazon Cognito
@@ -217,10 +217,11 @@ export class CognitoStack extends cdk.Stack {
 
     // Create Secrets Manager secret for initial user password
     // Password meets enhanced policy requirements: 12+ chars, uppercase, lowercase, digits, symbols
+    const templateKey = importTemplateKey(this);
     this.initialUserPasswordSecret = new secretsmanager.Secret(this, 'InitialUserPasswordSecret', {
       secretName: 'KnowledgeBaseRagAgent/InitialUserPassword',
       description: 'Initial user password for Knowledge Base RAG Agent',
-      encryptionKey: importTemplateKey(this),
+      encryptionKey: templateKey,
       generateSecretString: {
         secretStringTemplate: JSON.stringify({ username: this.initialUserEmail }),
         generateStringKey: 'password',
@@ -255,6 +256,7 @@ export class CognitoStack extends cdk.Stack {
       description: 'Creates initial Cognito user for the application',
       // T-3 DoS Protection: Set reserved concurrency for setup function (lower limit as it's used less frequently)
       reservedConcurrentExecutions: 5, // Lower limit for setup/configuration function
+      logGroup: encryptedLogGroup(this, 'CreateInitialUserLogGroup', templateKey),
     });
 
     // Grant permissions to manage Cognito users and read secrets
@@ -294,6 +296,7 @@ export class CognitoStack extends cdk.Stack {
     new cdk.CustomResource(this, 'CreateInitialUser', {
       serviceToken: new cr.Provider(this, 'CreateInitialUserProvider', {
         onEventHandler: createUserFunction,
+        logGroup: encryptedLogGroup(this, 'CreateInitialUserProviderLogGroup', templateKey),
       }).serviceToken,
       properties: {
         UserPoolId: this.userPool.userPoolId,

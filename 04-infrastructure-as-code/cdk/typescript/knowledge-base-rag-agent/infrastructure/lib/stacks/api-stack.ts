@@ -9,7 +9,7 @@ import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as path from 'path';
-import { importTemplateKey } from '../utils/shared-resources';
+import { encryptedLogGroup, importTemplateKey } from '../utils/shared-resources';
 // Note: Using standard CDK constructs instead of custom constructs for simplicity
 
 /**
@@ -319,6 +319,7 @@ export class ApiStack extends cdk.Stack {
       memorySize: 128,
       // T-3 DoS Protection: Set reserved concurrency for health check function
       reservedConcurrentExecutions: 10, // Lower limit for health check function
+      logGroup: encryptedLogGroup(this, 'HealthCheckLogGroup', encryptionKey),
     });
 
     // Create health check endpoint (no auth required for testing)

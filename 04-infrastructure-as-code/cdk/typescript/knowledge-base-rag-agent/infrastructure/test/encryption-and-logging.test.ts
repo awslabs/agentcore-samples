@@ -34,6 +34,36 @@ describe('encryption and access logging', () => {
     expect(groups.filter(g => !usesKey(g.props.KmsKeyId)).map(g => g.where)).toEqual([]);
   });
 
+  it('gives every Lambda function an encrypted log group', () => {
+    // CDK's own singleton handlers (S3 auto-delete) take no log group setting;
+    // they log only bucket names during deploy and destroy.
+    const exempt = /CustomS3AutoDeleteObjectsCustomResourceProvider/;
+    const groups = new Map(
+      all.filter(r => r.type === 'AWS::Logs::LogGroup').map(g => [g.where.split('/')[1], g])
+    );
+    const fns = ofType('AWS::Lambda::Function').filter(f => !exempt.test(f.where));
+    expect(fns.length).toBeGreaterThanOrEqual(5);
+    const missing = fns
+      .filter(f => {
+        const ref = f.props.LoggingConfig?.LogGroup?.Ref;
+        const group = ref && groups.get(ref);
+        return !group || !usesKey(group.props.KmsKeyId);
+      })
+      .map(f => f.where);
+    expect(missing).toEqual([]);
+  });
+
+  it('pre-creates encrypted log groups for the agent runtime endpoints', () => {
+    const endpointGroups = ofType('AWS::Logs::LogGroup').filter(g =>
+      JSON.stringify(g.props.LogGroupName ?? '').includes('/aws/bedrock-agentcore/runtimes/')
+    );
+    expect(endpointGroups).toHaveLength(2);
+    for (const g of endpointGroups) {
+      expect(usesKey(g.props.KmsKeyId)).toBe(true);
+      expect(g.props.RetentionInDays).toBe(7);
+    }
+  });
+
   it('encrypts both DynamoDB tables with the template key', () => {
     const tables = ofType('AWS::DynamoDB::Table');
     expect(tables).toHaveLength(2);

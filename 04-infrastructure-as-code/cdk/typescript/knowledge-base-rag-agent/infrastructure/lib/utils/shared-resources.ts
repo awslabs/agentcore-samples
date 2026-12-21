@@ -1,4 +1,6 @@
+import * as cdk from 'aws-cdk-lib';
 import * as kms from 'aws-cdk-lib/aws-kms';
+import * as logs from 'aws-cdk-lib/aws-logs';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import { Construct } from 'constructs';
@@ -30,4 +32,23 @@ export function importAccessLogsBucket(
     id,
     ssm.StringParameter.valueForStringParameter(scope, `${PARAM_PREFIX}/AccessLogsBucketName`)
   );
+}
+
+/**
+ * A log group encrypted with the template key, kept one week. Give one to
+ * every Lambda function: otherwise Lambda creates an unencrypted log group
+ * with no retention on the first invocation.
+ */
+export function encryptedLogGroup(
+  scope: Construct,
+  id: string,
+  key: kms.IKey,
+  logGroupName?: string
+): logs.LogGroup {
+  return new logs.LogGroup(scope, id, {
+    logGroupName,
+    encryptionKey: key,
+    retention: logs.RetentionDays.ONE_WEEK,
+    removalPolicy: cdk.RemovalPolicy.DESTROY,
+  });
 }

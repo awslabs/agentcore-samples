@@ -189,6 +189,20 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       })
     );
 
+    // AgentCore writes each endpoint's stdout to
+    // /aws/bedrock-agentcore/runtimes/<runtime id>-<endpoint>, creating the log
+    // group on first invocation, unencrypted and kept forever. Pre-create
+    // them with the template key and a one-week retention.
+    const runtimeKey = kms.Key.fromKeyArn(this, 'ImportedRuntimeLogKey', encryptionKeyArn);
+    for (const endpoint of ['DEFAULT', 'default']) {
+      new logs.LogGroup(this, `EndpointLogGroup${endpoint}`, {
+        logGroupName: `/aws/bedrock-agentcore/runtimes/${this.runtime.agentRuntimeId}-${endpoint}`,
+        encryptionKey: runtimeKey,
+        retention: logs.RetentionDays.ONE_WEEK,
+        removalPolicy: cdk.RemovalPolicy.DESTROY,
+      });
+    }
+
     // Create the default endpoint
     this.runtime.addEndpoint('default', {
       version: '1',

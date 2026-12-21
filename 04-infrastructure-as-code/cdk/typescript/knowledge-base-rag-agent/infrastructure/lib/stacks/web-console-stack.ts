@@ -5,7 +5,7 @@ import * as kms from 'aws-cdk-lib/aws-kms';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
-import { importAccessLogsBucket } from '../utils/shared-resources';
+import { encryptedLogGroup, importAccessLogsBucket } from '../utils/shared-resources';
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import * as apigateway from 'aws-cdk-lib/aws-apigateway';
 import * as path from 'path';
@@ -94,6 +94,7 @@ export class WebConsoleStack extends cdk.Stack {
       sources: [s3deploy.Source.asset(path.join(__dirname, '../../../web-console/build'))],
       destinationBucket: websiteBucket,
       memoryLimit: 512,
+      logGroup: encryptedLogGroup(this, 'WebsiteDeploymentLogGroup', encryptionKey),
       ephemeralStorageSize: cdk.Size.mebibytes(1024),
     });
 
@@ -102,6 +103,7 @@ export class WebConsoleStack extends cdk.Stack {
       sources: [s3deploy.Source.jsonData('config.json', webConfig)],
       destinationBucket: websiteBucket,
       prune: false, // Don't delete other files
+      logGroup: encryptedLogGroup(this, 'ConfigDeploymentLogGroup', encryptionKey),
       contentType: 'application/json',
       cacheControl: [
         s3deploy.CacheControl.setPublic(),
