@@ -49,10 +49,7 @@ export class StorageStack extends cdk.Stack {
             sid: 'Allow CloudFront OAC',
             effect: iam.Effect.ALLOW,
             principals: [new iam.ServicePrincipal('cloudfront.amazonaws.com')],
-            actions: [
-              'kms:Decrypt',
-              'kms:DescribeKey',
-            ],
+            actions: ['kms:Decrypt', 'kms:DescribeKey'],
             resources: ['*'],
             conditions: {
               StringEquals: {
@@ -90,8 +87,6 @@ export class StorageStack extends cdk.Stack {
       ],
     });
 
-
-
     // Store KMS key ARN in SSM Parameter Store for other stacks to use
     new ssm.StringParameter(this, 'EncryptionKeyArnParameter', {
       parameterName: `${paramPrefix}/EncryptionKeyArn`,
@@ -106,15 +101,11 @@ export class StorageStack extends cdk.Stack {
       stringValue: this.dataBucket.bucketName,
     });
 
-
-
     // Outputs
     new cdk.CfnOutput(this, 'DataBucketName', {
       value: this.dataBucket.bucketName,
       description: 'Data bucket name',
       exportName: `${this.stackName}-DataBucketName`,
     });
-
-
   }
 }

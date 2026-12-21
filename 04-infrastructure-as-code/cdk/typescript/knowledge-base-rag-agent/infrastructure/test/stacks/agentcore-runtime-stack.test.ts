@@ -55,7 +55,8 @@ describe('AgentCoreRuntimeStack', () => {
     const decrypt = statements.filter(
       s =>
         actionsOf(s).includes('kms:Decrypt') &&
-        JSON.stringify(s.Resource).includes('EncryptionKeyArn')
+        JSON.stringify(s.Resource).includes('EncryptionKeyArn') &&
+        JSON.stringify(s).includes('bedrock.us-east-1.amazonaws.com')
     );
     expect(decrypt).toHaveLength(1);
     expect(actionsOf(decrypt[0])).toEqual(['kms:Decrypt']);

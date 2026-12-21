@@ -13,23 +13,23 @@ import * as path from 'path';
 
 /**
  * API Gateway Stack with Comprehensive DoS Protection (T-3)
- * 
+ *
  * This stack implements multiple layers of protection against Denial of Service attacks:
- * 
+ *
  * 1. API Gateway Rate Limiting:
  *    - 100 requests/second per user (rate limit)
  *    - 200 requests burst capacity
  *    - 10,000 requests/day quota per user
- * 
+ *
  * 2. Lambda Reserved Concurrency:
  *    - Chat Function: 50 concurrent executions max
  *    - Health Check Function: 10 concurrent executions max
  *    - Setup Functions: 5 concurrent executions max
- * 
+ *
  * 3. Request Validation:
  *    - Input validation on all endpoints
  *    - Authentication required for sensitive endpoints
- * 
+ *
  * 4. Monitoring and Logging:
  *    - CloudWatch logging for all requests
  *    - Metrics enabled for monitoring
@@ -76,7 +76,9 @@ export class ApiStack extends cdk.Stack {
     const apiGatewayCloudWatchRole = new iam.Role(this, 'ApiGatewayCloudWatchRole', {
       assumedBy: new iam.ServicePrincipal('apigateway.amazonaws.com'),
       managedPolicies: [
-        iam.ManagedPolicy.fromAwsManagedPolicyName('service-role/AmazonAPIGatewayPushToCloudWatchLogs'),
+        iam.ManagedPolicy.fromAwsManagedPolicyName(
+          'service-role/AmazonAPIGatewayPushToCloudWatchLogs'
+        ),
       ],
     });
 
@@ -95,12 +97,15 @@ export class ApiStack extends cdk.Stack {
     // Create the API with proper options
     this.api = new apigateway.RestApi(this, 'Api', {
       restApiName: 'Knowledge Base RAG Agent API',
-      description: 'Core API for Knowledge Base RAG Agent (chat, knowledge base, agent interactions)',
+      description:
+        'Core API for Knowledge Base RAG Agent (chat, knowledge base, agent interactions)',
       deployOptions: {
         stageName: 'v1',
         metricsEnabled: true,
         loggingLevel: apigateway.MethodLoggingLevel.INFO,
-        dataTraceEnabled: true,
+        // Full request/response logging would write chat messages and the
+        // X-AgentCore-Token header to CloudWatch Logs
+        dataTraceEnabled: false,
         accessLogDestination: new apigateway.LogGroupLogDestination(apiLogGroup),
         accessLogFormat: apigateway.AccessLogFormat.jsonWithStandardFields({
           caller: true,
@@ -217,48 +222,12 @@ export class ApiStack extends cdk.Stack {
       },
     });
 
-    // Import shared policies from the shared resources stack
-    const bedrockAccessPolicyArn = ssm.StringParameter.valueForStringParameter(
-      this,
-      `${paramPrefix}/Policies/BedrockAccessPolicyArn`
-    );
-    const ssmParameterAccessPolicyArn = ssm.StringParameter.valueForStringParameter(
-      this,
-      `${paramPrefix}/Policies/SSMParameterAccessPolicyArn`
-    );
-
-    // Attach shared policies to the chat Lambda function
-    this.chatFunction.role?.addManagedPolicy(
-      iam.ManagedPolicy.fromManagedPolicyArn(this, 'BedrockAccessPolicy', bedrockAccessPolicyArn)
-    );
-    this.chatFunction.role?.addManagedPolicy(
-      iam.ManagedPolicy.fromManagedPolicyArn(this, 'SSMParameterAccessPolicy', ssmParameterAccessPolicyArn)
-    );
-
-    // Grant AgentCore Runtime invocation permissions
+    // The chat Lambda calls AgentCore Runtime over HTTPS with the user's
+    // Cognito access token (OAuth), so it needs no Bedrock or AgentCore IAM
+    // permissions. It only writes and queries its two tables.
     this.chatFunction.addToRolePolicy(
       new iam.PolicyStatement({
-        effect: iam.Effect.ALLOW,
-        actions: [
-          'bedrock-agentcore:InvokeAgentRuntime',
-          'bedrock-agentcore:InvokeAgentRuntimeForUser',
-        ],
-        resources: [
-          `arn:aws:bedrock-agentcore:${this.region}:${this.account}:runtime/*`,
-        ],
-      })
-    );
-
-    // Grant DynamoDB permissions to the chat Lambda function
-    this.chatFunction.addToRolePolicy(
-      new iam.PolicyStatement({
-        actions: [
-          'dynamodb:PutItem',
-          'dynamodb:GetItem',
-          'dynamodb:UpdateItem',
-          'dynamodb:Query',
-          'dynamodb:Scan',
-        ],
+        actions: ['dynamodb:PutItem', 'dynamodb:Query'],
         resources: [
           `arn:aws:dynamodb:${this.region}:${this.account}:table/${sessionsTableName}`,
           `arn:aws:dynamodb:${this.region}:${this.account}:table/${sessionsTableName}/index/*`,
@@ -292,18 +261,22 @@ export class ApiStack extends cdk.Stack {
 
     // Create knowledge base endpoints
     const knowledgeBaseQueryResource = knowledgeBaseResource.addResource('query');
-    knowledgeBaseQueryResource.addMethod('POST', new apigateway.LambdaIntegration(this.chatFunction), {
-      methodResponses: [
-        {
-          statusCode: '200',
-          responseModels: {
-            'application/json': apigateway.Model.EMPTY_MODEL,
+    knowledgeBaseQueryResource.addMethod(
+      'POST',
+      new apigateway.LambdaIntegration(this.chatFunction),
+      {
+        methodResponses: [
+          {
+            statusCode: '200',
+            responseModels: {
+              'application/json': apigateway.Model.EMPTY_MODEL,
+            },
           },
-        },
-      ],
-      authorizer,
-      authorizationType: apigateway.AuthorizationType.COGNITO,
-    });
+        ],
+        authorizer,
+        authorizationType: apigateway.AuthorizationType.COGNITO,
+      }
+    );
 
     // Create a simple health check Lambda for testing
     const healthCheckLambda = new lambda.Function(this, 'HealthCheckFunction', {
@@ -403,12 +376,6 @@ export class ApiStack extends cdk.Stack {
       principal: new iam.ServicePrincipal('apigateway.amazonaws.com'),
       sourceArn: this.api.arnForExecuteApi(),
     });
-
-
-
-
-
-
 
     // Outputs
     // Store chat function name in SSM Parameter Store for monitoring

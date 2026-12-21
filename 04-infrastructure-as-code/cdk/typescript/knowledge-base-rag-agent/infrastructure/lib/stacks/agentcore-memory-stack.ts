@@ -51,6 +51,12 @@ export class AgentCoreMemoryStack extends cdk.Stack {
       stringValue: this.memory.memoryId,
     });
 
+    new ssm.StringParameter(this, 'MemoryArnParameter', {
+      parameterName: `${paramPrefix}/AgentCore/MemoryArn`,
+      description: 'AgentCore Memory ARN for Knowledge Base RAG Agent',
+      stringValue: this.memory.memoryArn,
+    });
+
     // Outputs
     new cdk.CfnOutput(this, 'MemoryId', {
       value: this.memory.memoryId,

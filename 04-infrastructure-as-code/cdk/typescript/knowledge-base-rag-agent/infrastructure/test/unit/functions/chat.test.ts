@@ -81,7 +81,7 @@ describe('Chat Lambda Request Validation', () => {
   describe('buildResponse', () => {
     it('should build success response with CORS headers', () => {
       const response = buildResponse(200, { message: 'Success' });
-      
+
       expect(response.statusCode).toBe(200);
       expect(response.headers['Content-Type']).toBe('application/json');
       expect(response.headers['Access-Control-Allow-Origin']).toBe('*');
@@ -91,14 +91,14 @@ describe('Chat Lambda Request Validation', () => {
 
     it('should build error response with proper structure', () => {
       const response = buildResponse(400, { error: 'Bad Request' });
-      
+
       expect(response.statusCode).toBe(400);
       expect(JSON.parse(response.body)).toEqual({ error: 'Bad Request' });
     });
 
     it('should include all required CORS headers', () => {
       const response = buildResponse(200, {});
-      
+
       expect(response.headers).toHaveProperty('Access-Control-Allow-Origin');
       expect(response.headers).toHaveProperty('Access-Control-Allow-Headers');
       expect(response.headers).toHaveProperty('Access-Control-Allow-Methods');

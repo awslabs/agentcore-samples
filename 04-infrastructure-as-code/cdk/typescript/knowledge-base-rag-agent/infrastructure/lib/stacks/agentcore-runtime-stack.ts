@@ -37,6 +37,11 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       `${paramPrefix}/AgentCore/MemoryId`
     );
 
+    const memoryArn = ssm.StringParameter.valueForStringParameter(
+      this,
+      `${paramPrefix}/AgentCore/MemoryArn`
+    );
+
     // Get Knowledge Base ID for RAG
     const knowledgeBaseId = ssm.StringParameter.valueForStringParameter(
       this,
@@ -114,19 +119,21 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       },
     });
 
-    // Grant permissions to invoke Bedrock models
-    // Use wildcard region for foundation models because cross-region inference
-    // profiles can route requests to any region where the model is available
+    // Grant permission to invoke only the configured model. A cross-Region
+    // inference profile (us., eu., apac., global., ...) routes to the
+    // foundation model in any of its Regions, so that ARN uses a "*" Region.
+    const profileMatch = /^(us|eu|apac|global|us-gov|jp|au|ca)\.(.+)$/.exec(modelId);
+    const modelResources = profileMatch
+      ? [
+          `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/${modelId}`,
+          `arn:aws:bedrock:*::foundation-model/${profileMatch[2]}`,
+        ]
+      : [`arn:aws:bedrock:${this.region}::foundation-model/${modelId}`];
     this.runtime.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
         actions: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
-        resources: [
-          // Allow all regions for foundation models (cross-region inference)
-          'arn:aws:bedrock:*::foundation-model/*',
-          // Allow inference profiles in this account
-          `arn:aws:bedrock:*:${this.account}:inference-profile/*`,
-        ],
+        resources: modelResources,
       })
     );
 
@@ -162,7 +169,7 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
           'bedrock-agentcore:DeleteEvent',
           'bedrock-agentcore:ListEvents',
         ],
-        resources: [`arn:aws:bedrock-agentcore:${this.region}:${this.account}:memory/*`],
+        resources: [memoryArn],
       })
     );
 
@@ -171,7 +178,7 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
         actions: ['kms:Encrypt', 'kms:Decrypt', 'kms:GenerateDataKey'],
-        resources: ['*'],
+        resources: [encryptionKeyArn],
         conditions: {
           StringEquals: {
             'kms:ViaService': `bedrock-agentcore.${this.region}.amazonaws.com`,
