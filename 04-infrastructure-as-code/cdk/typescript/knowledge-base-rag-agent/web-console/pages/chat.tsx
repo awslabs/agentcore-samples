@@ -1,9 +1,9 @@
 /**
  * Simple Chat Interface for AgentCore
- * 
+ *
  * This component demonstrates the basic pattern for building a chat interface
  * that interacts with an AgentCore agent through a REST API.
- * 
+ *
  * Key features:
  * - Send messages to the agent
  * - Display conversation history
@@ -26,6 +26,7 @@ import {
 import SendIcon from '@mui/icons-material/Send';
 import DeleteIcon from '@mui/icons-material/Delete';
 import Layout from '../components/Layout';
+import MessageContent from '../components/MessageContent';
 import { sanitizeInput, validateChatInput } from '../utils/validation';
 
 // Simple interfaces for type safety
@@ -88,7 +89,7 @@ const Chat: React.FC = () => {
       // Get API URL from config
       const { getApiUrl } = await import('../utils/config');
       const apiUrl = await getApiUrl();
-      
+
       // Get auth tokens:
       // - ID token for API Gateway Cognito authorizer (validates 'aud' claim)
       // - Access token for AgentCore Runtime (validates 'client_id' claim)
@@ -102,7 +103,7 @@ const Chat: React.FC = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(idToken ? { 'Authorization': `Bearer ${idToken}` } : {}),
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
           ...(accessToken ? { 'X-AgentCore-Token': accessToken } : {}),
         },
         body: JSON.stringify({
@@ -134,14 +135,13 @@ const Chat: React.FC = () => {
       };
 
       setMessages(prev => [...prev, assistantMessage]);
-
     } catch (err) {
       // Check if component is still mounted before updating state
       if (!mountedRef.current) return;
 
       console.error('Error sending message:', err);
       setError('Failed to send message. Please try again.');
-      
+
       // Add error message to chat
       setMessages(prev => [
         ...prev,
@@ -221,8 +221,9 @@ const Chat: React.FC = () => {
               AgentCore Demo
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              This is a simple chat interface that demonstrates how to interact with an AgentCore agent.
-              The agent has access to a knowledge base and can answer questions based on the documents you provide.
+              This is a simple chat interface that demonstrates how to interact with an AgentCore
+              agent. The agent has access to a knowledge base and can answer questions based on the
+              documents you provide.
             </Typography>
           </CardContent>
         </Card>
@@ -266,9 +267,7 @@ const Chat: React.FC = () => {
                   borderRadius: 2,
                 }}
               >
-                <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap' }}>
-                  {message.content}
-                </Typography>
+                <MessageContent role={message.role} content={message.content} />
                 <Typography
                   variant="caption"
                   color="text.secondary"
@@ -279,14 +278,14 @@ const Chat: React.FC = () => {
               </Paper>
             </Box>
           ))}
-          
+
           {/* Loading indicator */}
           {isLoading && (
             <Box sx={{ display: 'flex', justifyContent: 'center', my: 2 }}>
               <CircularProgress size={24} />
             </Box>
           )}
-          
+
           <div ref={messagesEndRef} />
         </Paper>
 
