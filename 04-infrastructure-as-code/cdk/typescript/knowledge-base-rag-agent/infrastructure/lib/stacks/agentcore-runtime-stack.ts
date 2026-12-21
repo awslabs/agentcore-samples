@@ -3,6 +3,7 @@ import { Construct } from 'constructs';
 import * as agentcore from 'aws-cdk-lib/aws-bedrockagentcore';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as iam from 'aws-cdk-lib/aws-iam';
+import * as logs from 'aws-cdk-lib/aws-logs';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as path from 'path';
 import { pythonArm64Bundling } from '../utils/python-arm64-bundling';
@@ -11,6 +12,11 @@ export interface AgentCoreRuntimeStackProps extends cdk.StackProps {
   userPool: cognito.IUserPool;
   userPoolClient: cognito.IUserPoolClient;
   modelId?: string;
+  /**
+   * Send X-Ray traces to CloudWatch. Needs CloudWatch Transaction Search,
+   * enabled once per account and Region. Default: true
+   */
+  tracingEnabled?: boolean;
 }
 
 export class AgentCoreRuntimeStack extends cdk.Stack {
@@ -63,6 +69,15 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       }),
     });
 
+    // Runtime logs: application logs (each invocation) and usage logs
+    // (session resource use). A /aws/vendedlogs/ log group in the same
+    // account needs no delivery resource policy.
+    const runtimeLogGroup = new logs.LogGroup(this, 'RuntimeLogGroup', {
+      logGroupName: '/aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent',
+      retention: logs.RetentionDays.ONE_WEEK,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
     // Create the AgentCore Runtime
     this.runtime = new agentcore.Runtime(this, 'AgentRuntime', {
       runtimeName: 'knowledge_base_rag_agent',
@@ -79,6 +94,19 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
         MEMORY_ID: memoryId,
         AWS_REGION: this.region,
       },
+      // Observability: traces from opentelemetry-instrument, plus logs
+      tracingEnabled: props.tracingEnabled ?? true,
+      loggingConfigs: [
+        {
+          logType: agentcore.LogType.APPLICATION_LOGS,
+          destination: agentcore.LoggingDestination.cloudWatchLogs(runtimeLogGroup),
+        },
+        {
+          logType: agentcore.LogType.USAGE_LOGS,
+          destination: agentcore.LoggingDestination.cloudWatchLogs(runtimeLogGroup),
+        },
+      ],
+      manageDeliveryResourcePolicy: false,
       // Lifecycle configuration
       lifecycleConfiguration: {
         idleRuntimeSessionTimeout: cdk.Duration.minutes(15),

@@ -81,6 +81,25 @@ describe('AgentCoreRuntimeStack', () => {
     }
   });
 
+  it('turns on X-Ray tracing and delivers application and usage logs', () => {
+    template.hasResourceProperties('AWS::Logs::LogGroup', {
+      LogGroupName: '/aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent',
+      RetentionInDays: 7,
+    });
+    const sources = Object.values(template.findResources('AWS::Logs::DeliverySource')).map(
+      r => (r as { Properties: { LogType: string } }).Properties.LogType
+    );
+    expect(sources).toEqual(expect.arrayContaining(['APPLICATION_LOGS', 'USAGE_LOGS', 'TRACES']));
+    const destinations = Object.values(
+      template.findResources('AWS::Logs::DeliveryDestination')
+    ).map(
+      r =>
+        (r as { Properties: { DeliveryDestinationType?: string } }).Properties
+          .DeliveryDestinationType
+    );
+    expect(destinations).toContain('XRAY');
+  });
+
   it('passes no OpenSearch settings to the agent', () => {
     const runtimes = template.findResources('AWS::BedrockAgentCore::Runtime');
     const env = JSON.stringify(

@@ -41,6 +41,19 @@ fi
 
 echo -e "${GREEN}✅ Prerequisites check passed${NC}"
 
+# Tracing needs CloudWatch Transaction Search (once per account and Region).
+# Check now: without it the runtime stack fails after the other stacks deploy.
+if [ "${ENABLE_TRACING:-true}" != "false" ]; then
+    TRACE_DEST=$(aws xray get-trace-segment-destination --query '[Destination,Status]' --output text 2>/dev/null | tr '\t' ' ' || echo unknown)
+    if [ "$TRACE_DEST" != "CloudWatchLogs ACTIVE" ]; then
+        echo -e "${RED}❌ CloudWatch Transaction Search is not enabled (trace destination: ${TRACE_DEST})${NC}"
+        echo -e "${YELLOW}   Agent tracing needs it. Enable it once for this account and Region:${NC}"
+        echo -e "${GREEN}   ./scripts/enable-transaction-search.sh${NC}"
+        echo -e "${YELLOW}   Or deploy without tracing: ENABLE_TRACING=false ./scripts/deploy.sh${NC}"
+        exit 1
+    fi
+fi
+
 # Install dependencies
 echo -e "${YELLOW}📦 Installing dependencies...${NC}"
 npm install

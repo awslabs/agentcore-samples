@@ -48,6 +48,9 @@ const config = {
   // AgentCore settings
   agentCoreModelId: process.env.AGENTCORE_MODEL_ID || 'us.anthropic.claude-sonnet-5-5',
 
+  // Observability: set ENABLE_TRACING=false if Transaction Search is off
+  tracingEnabled: process.env.ENABLE_TRACING !== 'false',
+
   // Lambda settings
   lambdaTimeoutSeconds: parseInt(process.env.LAMBDA_TIMEOUT_SECONDS || '300'),
   lambdaMemoryMB: parseInt(process.env.LAMBDA_MEMORY_MB || '1024'),
@@ -122,6 +125,7 @@ const agentCoreRuntimeStack = new AgentCoreRuntimeStack(app, 'AgentCoreRuntimeSt
   userPool: cognitoStack.userPool,
   userPoolClient: cognitoStack.userPoolClient,
   modelId: config.agentCoreModelId,
+  tracingEnabled: config.tracingEnabled,
   description: 'AgentCore Runtime for AI agent execution',
 });
 
