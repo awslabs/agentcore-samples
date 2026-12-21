@@ -23,6 +23,10 @@ For the end-to-end concepts (the two identity-propagation patterns, the access-c
 | **The sample builds** | Everything else: 1 custom authorization server, 2 OIDC apps, 5 scopes, a `groups` claim, an access policy + rule, 3 groups, 5 test users. Enumerated under [What `setup_okta.py` builds](#what-setup_oktapy-builds). |
 | **The sample removes** | Everything it built, on teardown — plus the `okta-*` SSM keys. See [what survives](#what-teardown-removes-and-what-survives). |
 
+### If the apps already exist
+
+On a second run, `setup_okta.py` reuses `lakehouse-agent-app` and `lakehouse-obo-exchange-client` by name. Okta can return an existing app's client secret masked, and a masked value cannot be used. When that happens the script stops before it stores anything and tells you which app it needs. Generate a new secret for that app in the Okta admin console (Applications > the app > General > Client Secrets > Generate new secret), add it to the `.env` file the loader reports reading (the sample root `.env` or `deployment/.env`) as `OKTA_APP_CLIENT_SECRET` (login app) or `OKTA_OBO_CLIENT_SECRET` (exchange app), and run the step again. The script never prints these values.
+
 ### What the API token must be allowed to do
 
 An Okta API token **inherits the role of the admin who creates it**, and `setup_okta.py` writes to four distinct admin surfaces:

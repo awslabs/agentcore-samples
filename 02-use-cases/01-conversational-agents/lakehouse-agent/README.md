@@ -312,6 +312,7 @@ This is **not** an Okta tutorial — it's the minimum you must have in place plu
 
 - `OKTA_ORG_URL` — e.g. `dev-12345678.okta.com` (tenant URL only; no scheme, no `-admin` suffix)
 - `OKTA_API_TOKEN` — Okta admin console → Security → API → Tokens
+- `OKTA_APP_CLIENT_SECRET`, `OKTA_OBO_CLIENT_SECRET`: only if `setup_okta.py` asks for them, when its two apps already exist from an earlier run. See [`deployment/1-okta-setup/README.md`](deployment/1-okta-setup/README.md#if-the-apps-already-exist).
 
 Copy [`.env.example`](.env.example) to **`.env` in this directory** (the sample root) and fill those two in. The loader also accepts `deployment/.env`; it prints the path it used and warns about any other `.env` it found but did not read.
 

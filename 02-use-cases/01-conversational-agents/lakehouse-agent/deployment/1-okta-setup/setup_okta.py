@@ -316,6 +316,53 @@ class OktaSetup:
     # Resource creation — app, auth server, scopes, groups, users
     # ─────────────────────────────────────────────────────────────────
 
+    @staticmethod
+    def is_usable_secret(value) -> bool:
+        """True for a client secret the sample can use: present and not masked.
+
+        Okta can return an existing app's client secret masked (asterisks plus the last
+        4 characters), in the app object and from list_client_secrets_for_application.
+        A masked value is not the secret, so it is never stored or used.
+        """
+        return bool(value) and "*" not in value
+
+    async def recover_client_secret(self, app, app_label: str, env_name: str) -> str:
+        """Client secret of an app that already existed (the reuse path).
+
+        Order: the ACTIVE secret from Okta, if it is not masked; else `env_name` from
+        .env; else stop with the console steps naming the .env file the loader used.
+        Never prints a secret.
+        """
+        secrets, _, err = await self.okta.list_client_secrets_for_application(app.id)
+        if err:
+            raise RuntimeError(f"Failed to list client secrets for {app_label} ({app.id}): {err}")
+        active = next((s for s in (secrets or []) if getattr(s, "status", None) == "ACTIVE"), None)
+        from_okta = getattr(active, "client_secret", None) if active else None
+        if self.is_usable_secret(from_okta):
+            print(f"ℹ  Recovered the client secret of {app_label} via list_client_secrets_for_application")
+            return from_okta
+        from_env = (os.environ.get(env_name) or "").strip()
+        used = getattr(self, "env_file_used", None)
+        where = str(used) if used else "your .env (the sample root or deployment/.env)"
+        if self.is_usable_secret(from_env):
+            print(f"ℹ  Using {env_name} from .env for {app_label} (Okta returns this app's secret masked)")
+            return from_env
+        print(
+            f"\n❌ {app_label} already exists in Okta, and Okta returns its client secret masked,\n"
+            "   so this script cannot read it back. Nothing was stored in SSM. To continue:\n"
+            "   1. In the Okta admin console, open Applications > Applications.\n"
+            f"   2. Open {app_label}.\n"
+            "   3. On the General tab, under Client Secrets, click Generate new secret.\n"
+            "   4. Copy the new secret. Okta shows it only once.\n"
+            f"   5. Add it to {where} as {env_name}=<the secret>.\n"
+            "   6. Run this step again (notebook 01, or python setup_okta.py).\n"
+            "   You can leave the old secret in place. If both apps already exist, set\n"
+            "   OKTA_APP_CLIENT_SECRET and OKTA_OBO_CLIENT_SECRET at the same time."
+        )
+        if from_env:
+            print(f"   {env_name} is set in {where} but looks masked. Paste the full secret.")
+        sys.exit(1)
+
     async def create_oidc_app(self, app_label: str) -> dict[str, str]:
         """
         Create or find the Okta OIDC application. Returns dict with
@@ -418,26 +465,11 @@ class OktaSetup:
         client_id = app.credentials.oauth_client.client_id
         client_secret = app.credentials.oauth_client.client_secret
 
-        # On the idempotent reuse path, list_applications() omits the
-        # client_secret. Fall back to list_client_secrets_for_application
-        # which returns the active secret value. (Okta only exposes the
-        # secret on the create response and via this dedicated endpoint.)
-        if not client_secret:
-            secrets, _, err = await self.okta.list_client_secrets_for_application(app.id)
-            if err:
-                raise RuntimeError(f"Failed to list client secrets for app {app.id}: {err}")
-            active = next(
-                (s for s in (secrets or []) if getattr(s, "status", None) == "ACTIVE"),
-                None,
-            )
-            if not active or not getattr(active, "client_secret", None):
-                raise RuntimeError(
-                    f"No ACTIVE client secret retrievable for app {app.id}. "
-                    "Generate a new one in the Okta admin console under "
-                    "Applications -> the app -> General -> Client Credentials."
-                )
-            client_secret = active.client_secret
-            print("ℹ️  Recovered client_secret via list_client_secrets_for_application")
+        # On the reuse path the app object carries no secret, or (newer Okta) a masked
+        # one. recover_client_secret() reads it from Okta if it is not masked, else
+        # from .env (OKTA_APP_CLIENT_SECRET), else stops with the console steps.
+        if not self.is_usable_secret(client_secret):
+            client_secret = await self.recover_client_secret(app, app_label, "OKTA_APP_CLIENT_SECRET")
 
         return {
             "app_id": app.id,
@@ -547,24 +579,9 @@ class OktaSetup:
         client_id = app.credentials.oauth_client.client_id
         client_secret = app.credentials.oauth_client.client_secret
 
-        # Idempotent reuse path: list_applications() omits client_secret —
-        # recover it via the dedicated endpoint (same as create_oidc_app).
-        if not client_secret:
-            secrets, _, err = await self.okta.list_client_secrets_for_application(app.id)
-            if err:
-                raise RuntimeError(f"Failed to list client secrets for exchange app {app.id}: {err}")
-            active = next(
-                (s for s in (secrets or []) if getattr(s, "status", None) == "ACTIVE"),
-                None,
-            )
-            if not active or not getattr(active, "client_secret", None):
-                raise RuntimeError(
-                    f"No ACTIVE client secret retrievable for exchange app {app.id}. "
-                    "Generate a new one in the Okta admin console under "
-                    "Applications -> the app -> General -> Client Credentials."
-                )
-            client_secret = active.client_secret
-            print("ℹ️  Recovered exchange client_secret via list_client_secrets_for_application")
+        # Reuse path: same as create_oidc_app, with OKTA_OBO_CLIENT_SECRET as the .env name.
+        if not self.is_usable_secret(client_secret):
+            client_secret = await self.recover_client_secret(app, app_label, "OKTA_OBO_CLIENT_SECRET")
 
         return {
             "app_id": app.id,
@@ -1054,9 +1071,10 @@ def main():
     # Load .env before anything reads os.environ, so OKTA_ORG_URL /
     # OKTA_API_TOKEN come from the same file whether this runs from notebook 01
     # or as `python setup_okta.py`. Already-exported variables still win.
-    load_env_file()
+    env_used, _ = load_env_file()
 
     setup = OktaSetup()
+    setup.env_file_used = env_used  # named in the masked-secret message
     config = asyncio.run(setup.setup())
 
     # Don't echo client secret or API token to stdout (already in SSM as SecureString).
