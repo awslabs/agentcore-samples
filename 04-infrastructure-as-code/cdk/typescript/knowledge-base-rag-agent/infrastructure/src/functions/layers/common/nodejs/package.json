@@ -4,7 +4,7 @@
   "description": "Common dependencies for Bedrock Agent Lambda functions",
   "main": "index.js",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=24.0.0"
   },
   "scripts": {
     "postinstall": "echo 'Lambda layer dependencies installed'",

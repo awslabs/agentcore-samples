@@ -64,6 +64,20 @@ describe('encryption and access logging', () => {
     }
   });
 
+  it('runs every template Lambda on a supported Node.js runtime', () => {
+    // CDK's own handlers pick their runtime; check the template's functions and layer
+    const cdkOwned = /CustomS3AutoDeleteObjects|CustomCDKBucketDeployment|Providerframework/;
+    const fns = ofType('AWS::Lambda::Function').filter(f => !cdkOwned.test(f.where));
+    expect(fns.length).toBeGreaterThanOrEqual(3);
+    expect(
+      fns.filter(f => f.props.Runtime !== 'nodejs24.x').map(f => `${f.where} ${f.props.Runtime}`)
+    ).toEqual([]);
+    for (const l of ofType('AWS::Lambda::LayerVersion').filter(x => !cdkOwned.test(x.where))) {
+      expect(l.props.CompatibleRuntimes ?? []).not.toEqual(expect.arrayContaining(['nodejs18.x']));
+      expect(l.props.CompatibleRuntimes ?? []).not.toEqual(expect.arrayContaining(['nodejs20.x']));
+    }
+  });
+
   it('encrypts both DynamoDB tables with the template key', () => {
     const tables = ofType('AWS::DynamoDB::Table');
     expect(tables).toHaveLength(2);

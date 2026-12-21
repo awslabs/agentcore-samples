@@ -114,15 +114,6 @@ export function applyNagSuppressions(stack: Stack): void {
         'Wildcards cover Bedrock foundation models and inference profiles across Regions, and AgentCore resources created at deploy time',
     },
   ]);
-
-  // Suppress L1: Lambda Runtime Version
-  // Justification: Using latest stable Node.js 20 runtime
-  NagSuppressions.addStackSuppressions(stack, [
-    {
-      id: 'AwsSolutions-L1',
-      reason: 'Using Node.js 20.x which is the latest stable LTS runtime',
-    },
-  ]);
 }
 
 /**
