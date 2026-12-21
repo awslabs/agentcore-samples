@@ -93,6 +93,9 @@ export class WebConsoleStack extends cdk.Stack {
     const websiteDeployment = new s3deploy.BucketDeployment(this, 'WebsiteDeployment', {
       sources: [s3deploy.Source.asset(path.join(__dirname, '../../../web-console/build'))],
       destinationBucket: websiteBucket,
+      // config.json comes from ConfigDeployment below. Excluded files are also
+      // left alone by pruning, so redeploying the site doesn't delete it.
+      exclude: ['config.json'],
       memoryLimit: 512,
       logGroup: encryptedLogGroup(this, 'WebsiteDeploymentLogGroup', encryptionKey),
       ephemeralStorageSize: cdk.Size.mebibytes(1024),

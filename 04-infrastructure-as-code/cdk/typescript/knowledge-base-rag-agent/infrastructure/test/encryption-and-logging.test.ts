@@ -84,6 +84,13 @@ describe('encryption and access logging', () => {
     expect(pools[0].props.AdminCreateUserConfig).toMatchObject({ AllowAdminCreateUserOnly: true });
   });
 
+  it('never prunes config.json when the website is redeployed', () => {
+    const deployments = ofType('Custom::CDKBucketDeployment');
+    const site = deployments.filter((d) => d.props.Prune !== false);
+    expect(site.length).toBeGreaterThan(0);
+    for (const d of site) expect(d.props.Exclude ?? []).toContain('config.json');
+  });
+
   it('encrypts both DynamoDB tables with the template key', () => {
     const tables = ofType('AWS::DynamoDB::Table');
     expect(tables).toHaveLength(2);
