@@ -1,12 +1,13 @@
 """Tests for the caller identity and session binding (src/identity.py, src/main.py)."""
 
-import base64
-import json
+import time
 from types import SimpleNamespace
 from unittest import mock
 
+import jwt as pyjwt
 import pytest
 
+from conftest import CLIENT_ID, ISSUER, OTHER_KEY, SIGNING_KEY
 from src import main
 from src.identity import IdentityError, caller_from_context
 
@@ -14,17 +15,16 @@ ALICE = "11111111-aaaa-4aaa-8aaa-111111111111"
 BOB = "22222222-bbbb-4bbb-8bbb-222222222222"
 
 
-def jwt(claims: dict) -> str:
-    def part(obj):
-        return base64.urlsafe_b64encode(json.dumps(obj).encode()).rstrip(b"=").decode()
+def jwt(claims: dict, key=SIGNING_KEY, alg="RS256") -> str:
+    now = int(time.time())
+    base = {"iss": ISSUER, "iat": now, "exp": now + 3600, "client_id": CLIENT_ID, "token_use": "access"}
+    return pyjwt.encode({**base, **claims}, key, algorithm=alg)
 
-    return f"{part({'alg': 'RS256'})}.{part(claims)}.signature"
 
-
-def context(sub=ALICE, session=None, token_use="access", header="Authorization", scheme="Bearer"):
-    claims = {"sub": sub, "token_use": token_use, "client_id": "client"}
+def context(sub=ALICE, session=None, header="Authorization", scheme="Bearer", token=None, **claims):
+    token = token or jwt({"sub": sub, **claims})
     return SimpleNamespace(
-        request_headers={header: f"{scheme} {jwt(claims)}"},
+        request_headers={header: f"{scheme} {token}"},
         session_id=session if session is not None else f"{sub}-1766300000000-0123456789abcdef",
     )
 
@@ -48,14 +48,26 @@ def test_header_name_is_case_insensitive():
         context(scheme="Basic"),
         context(token_use="id"),
         context(sub=""),
+        context(client_id="another-client"),
+        context(iss="https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Other"),
+        context(exp=int(time.time()) - 60),
+        context(token=jwt({"sub": ALICE}, key=OTHER_KEY)),
+        context(token=pyjwt.encode({"sub": ALICE, "token_use": "access", "client_id": CLIENT_ID,
+                                    "iss": ISSUER, "iat": 1, "exp": 4102444800}, None, algorithm="none")),
         SimpleNamespace(request_headers={"Authorization": "Bearer not-a-jwt"}, session_id=f"{ALICE}-1"),
-        SimpleNamespace(request_headers={"Authorization": "Bearer a.%%%.c"}, session_id=f"{ALICE}-1"),
     ],
-    ids=["no-headers", "empty-headers", "no-context", "not-bearer", "id-token", "no-sub", "not-jwt", "bad-claims"],
+    ids=["no-headers", "empty-headers", "no-context", "not-bearer", "id-token", "no-sub", "other-client",
+         "other-issuer", "expired", "forged-signature", "alg-none", "not-jwt"],
 )
-def test_refuses_without_a_usable_access_token(ctx):
+def test_refuses_without_a_valid_access_token(ctx):
     with pytest.raises(IdentityError):
         caller_from_context(ctx)
+
+
+def test_refuses_when_the_user_pool_is_not_configured(monkeypatch):
+    monkeypatch.delenv("COGNITO_USER_POOL_ID")
+    with pytest.raises(IdentityError):
+        caller_from_context(context())
 
 
 @pytest.mark.parametrize(

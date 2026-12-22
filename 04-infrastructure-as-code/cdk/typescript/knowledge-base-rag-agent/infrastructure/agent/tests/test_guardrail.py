@@ -9,7 +9,7 @@ def test_applies_the_configured_guardrail(monkeypatch):
     s = guardrail_settings()
     assert s["guardrail_id"] == "gr-123"
     assert s["guardrail_version"] == "2"
-    assert s["guardrail_latest_message"] is True
+    assert s["guardrail_latest_message"] is False
 
 
 def test_no_guardrail_when_unset(monkeypatch):

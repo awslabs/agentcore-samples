@@ -1,12 +1,14 @@
 """
 Caller identity for an invocation.
 
-AgentCore Runtime validates the caller's Cognito access token (signature,
-issuer, expiry and client) before it runs this code, and forwards the
-Authorization header because the runtime allowlists it. The user is the
-token's `sub` claim, never a value from the request payload: anyone holding
-a valid token can call the runtime directly and put any user_id in the
-payload.
+AgentCore Runtime validates the caller's Cognito access token before it runs
+this code, and forwards the Authorization header because the runtime
+allowlists it. The agent verifies the token again (signature, issuer, expiry,
+token use and app client) against the user pool's published keys, so its
+identity check holds even if the runtime's authorizer configuration changes.
+The user is the token's `sub` claim, never a value from the request payload:
+anyone holding a valid token can call the runtime directly and put any
+user_id in the payload.
 
 Each runtime session belongs to one user. The chat API starts every session
 ID with the user's `sub`, so a session ID that doesn't is refused here. That
@@ -14,10 +16,11 @@ keeps one user from reading or writing another user's session, even when
 calling the runtime directly.
 """
 
-import base64
-import json
+import os
 from dataclasses import dataclass
 from typing import Any, Mapping, Optional
+
+import jwt
 
 
 class IdentityError(Exception):
@@ -30,18 +33,46 @@ class Caller:
     session_id: str
 
 
-def _token_claims(token: str) -> dict:
-    """Read a JWT's claims. The runtime has already verified the signature."""
-    parts = token.split(".")
-    if len(parts) != 3:
-        raise IdentityError("Authorization header is not a JWT")
-    payload = parts[1] + "=" * (-len(parts[1]) % 4)
+_jwks_clients: dict = {}
+
+
+def _issuer() -> str:
+    pool_id = os.environ.get("COGNITO_USER_POOL_ID")
+    if not pool_id:
+        raise IdentityError("COGNITO_USER_POOL_ID is not set")
+    region = pool_id.split("_", 1)[0]
+    return f"https://cognito-idp.{region}.amazonaws.com/{pool_id}"
+
+
+def _signing_key(token: str, issuer: str):
+    """The user pool key that signed the token, fetched once and cached."""
+    client = _jwks_clients.get(issuer)
+    if client is None:
+        client = jwt.PyJWKClient(f"{issuer}/.well-known/jwks.json", cache_keys=True)
+        _jwks_clients[issuer] = client
+    return client.get_signing_key_from_jwt(token).key
+
+
+def _verified_claims(token: str) -> dict:
+    client_id = os.environ.get("COGNITO_CLIENT_ID")
+    if not client_id:
+        raise IdentityError("COGNITO_CLIENT_ID is not set")
+    issuer = _issuer()
     try:
-        claims = json.loads(base64.urlsafe_b64decode(payload))
-    except (ValueError, json.JSONDecodeError) as e:
-        raise IdentityError("JWT claims are not readable") from e
-    if not isinstance(claims, dict):
-        raise IdentityError("JWT claims are not an object")
+        claims = jwt.decode(
+            token,
+            _signing_key(token, issuer),
+            algorithms=["RS256"],
+            issuer=issuer,
+            # Cognito access tokens carry client_id, not aud
+            options={"require": ["exp", "iat", "iss", "sub", "token_use", "client_id"], "verify_aud": False},
+        )
+    except jwt.PyJWTError as e:
+        raise IdentityError(f"token rejected: {type(e).__name__}") from e
+    if claims.get("token_use") != "access":
+        raise IdentityError("token is not an access token")
+    if claims.get("client_id") != client_id:
+        raise IdentityError("token was issued to another app client")
     return claims
 
 
@@ -59,12 +90,10 @@ def caller_from_context(context: Any) -> Caller:
     if scheme.lower() != "bearer" or not token.strip():
         raise IdentityError("missing bearer token")
 
-    claims = _token_claims(token.strip())
+    claims = _verified_claims(token.strip())
     user_id = claims.get("sub")
     if not isinstance(user_id, str) or not user_id:
         raise IdentityError("token has no sub claim")
-    if claims.get("token_use") != "access":
-        raise IdentityError("token is not an access token")
 
     session_id = getattr(context, "session_id", None) or ""
     if not session_id.startswith(f"{user_id}-"):

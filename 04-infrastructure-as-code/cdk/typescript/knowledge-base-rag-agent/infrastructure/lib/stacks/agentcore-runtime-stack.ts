@@ -77,8 +77,10 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       }),
     });
 
-    // Bedrock Guardrail on every model call: blocks prompt attacks in the
-    // user's message, harmful content in either direction, and profanity.
+    // Bedrock Guardrail on every model call: blocks prompt attacks, harmful
+    // content and profanity, and masks or blocks sensitive data. It checks
+    // the whole conversation, including knowledge base passages, so a
+    // poisoned document meets the prompt attack filter too.
     const blocked = "Sorry, I can't help with that request.";
     const filter = (type: string, inputStrength = 'HIGH', outputStrength = 'HIGH') => ({
       type,
@@ -100,6 +102,19 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
         ],
       },
       wordPolicyConfig: { managedWordListsConfig: [{ type: 'PROFANITY' }] },
+      // Mask contact details and block credentials and payment data in
+      // either direction
+      sensitiveInformationPolicyConfig: {
+        piiEntitiesConfig: [
+          { type: 'EMAIL', action: 'ANONYMIZE' },
+          { type: 'PHONE', action: 'ANONYMIZE' },
+          { type: 'US_SOCIAL_SECURITY_NUMBER', action: 'BLOCK' },
+          { type: 'CREDIT_DEBIT_CARD_NUMBER', action: 'BLOCK' },
+          { type: 'AWS_ACCESS_KEY', action: 'BLOCK' },
+          { type: 'AWS_SECRET_KEY', action: 'BLOCK' },
+          { type: 'PASSWORD', action: 'BLOCK' },
+        ],
+      },
     };
     const guardrail = new bedrock.CfnGuardrail(this, 'Guardrail', {
       name: 'knowledge-base-rag-agent',
@@ -146,6 +161,9 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
         KNOWLEDGE_BASE_ID: knowledgeBaseId,
         MEMORY_ID: memoryId,
         AWS_REGION: this.region,
+        // The agent verifies the forwarded access token against this pool
+        COGNITO_USER_POOL_ID: props.userPool.userPoolId,
+        COGNITO_CLIENT_ID: props.userPoolClient.userPoolClientId,
         GUARDRAIL_ID: guardrail.attrGuardrailId,
         GUARDRAIL_VERSION: guardrailVersion.attrVersion,
       },

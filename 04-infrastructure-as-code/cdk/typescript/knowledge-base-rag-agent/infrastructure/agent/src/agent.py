@@ -24,9 +24,9 @@ def guardrail_settings() -> dict:
     return {
         "guardrail_id": guardrail_id,
         "guardrail_version": guardrail_version,
-        # Evaluate the user's message, not the knowledge base passages the
-        # agent retrieves; model output is always evaluated.
-        "guardrail_latest_message": True,
+        # Evaluate the whole conversation, including the knowledge base
+        # passages the agent retrieves, not only the latest user message
+        "guardrail_latest_message": False,
     }
 
 

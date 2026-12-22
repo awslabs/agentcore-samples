@@ -7,7 +7,7 @@ import * as path from 'path';
  * Properties for bundling a Python agent for AgentCore direct code deployment
  */
 export interface PythonArm64BundlingProps {
-  /** Directory that holds requirements.txt and the agent code */
+  /** Directory that holds requirements.lock and the agent code */
   readonly sourceDir: string;
   /** Python version of the AgentCore runtime, for example '3.13' */
   readonly pythonVersion: string;
@@ -18,6 +18,9 @@ export interface PythonArm64BundlingProps {
 /** The platform AgentCore Runtime runs direct code deployments on by default */
 export const AGENTCORE_PYTHON_PLATFORM = 'aarch64-manylinux2014';
 
+/** Hash-pinned lock of requirements.txt for AGENTCORE_PYTHON_PLATFORM */
+export const REQUIREMENTS_LOCK = 'requirements.lock';
+
 /**
  * Builds the deployment package on the host, without Docker.
  *
@@ -25,6 +28,9 @@ export const AGENTCORE_PYTHON_PLATFORM = 'aarch64-manylinux2014';
  * downloads prebuilt arm64 wheels, so an x86 laptop or Cloud Desktop can build
  * the package without emulation. `--only-binary=:all:` makes a dependency
  * that has no arm64 wheel fail here, at synth, instead of at runtime.
+ * Dependencies come from requirements.lock with `--require-hashes`, so every
+ * package must match the hash recorded when the lock was made; regenerate it
+ * with scripts/lock-agent-requirements.sh after editing requirements.txt.
  *
  * See https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-get-started-code-deploy-python.html
  */
@@ -42,11 +48,21 @@ export class LocalPythonArm64Bundling implements cdk.ILocalBundling {
       );
     }
 
+    const lockFile = path.join(this.props.sourceDir, REQUIREMENTS_LOCK);
+    if (!fs.existsSync(lockFile)) {
+      throw new Error(
+        `Bundling the AgentCore agent needs ${lockFile}. ` +
+          'Create it with scripts/lock-agent-requirements.sh.'
+      );
+    }
+
     execFileSync(
       'uv',
       [
         'pip',
         'install',
+        '--require-hashes',
+        '--no-deps',
         '--python-platform',
         AGENTCORE_PYTHON_PLATFORM,
         '--python-version',
@@ -56,7 +72,7 @@ export class LocalPythonArm64Bundling implements cdk.ILocalBundling {
         outputDir,
         '--quiet',
         '-r',
-        path.join(this.props.sourceDir, 'requirements.txt'),
+        lockFile,
       ],
       { stdio: ['ignore', 'inherit', 'inherit'] }
     );

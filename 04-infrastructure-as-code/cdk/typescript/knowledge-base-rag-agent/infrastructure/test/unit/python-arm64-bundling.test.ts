@@ -31,6 +31,7 @@ describe('LocalPythonArm64Bundling', () => {
     fs.mkdirSync(path.join(src, 'src', '__pycache__'), { recursive: true });
     fs.mkdirSync(out);
     fs.writeFileSync(path.join(src, 'requirements.txt'), 'boto3\n');
+    fs.writeFileSync(path.join(src, 'requirements.lock'), 'boto3==1.0 --hash=sha256:00\n');
     fs.writeFileSync(path.join(src, 'main.py'), 'print("hi")\n');
     fs.writeFileSync(path.join(src, 'src', 'agent.py'), '');
     fs.writeFileSync(path.join(src, 'src', '__pycache__', 'agent.cpython-313.pyc'), '');
@@ -56,7 +57,19 @@ describe('LocalPythonArm64Bundling', () => {
     expect(args[args.indexOf('--python-platform') + 1]).toBe(AGENTCORE_PYTHON_PLATFORM);
     expect(AGENTCORE_PYTHON_PLATFORM).toBe('aarch64-manylinux2014');
     expect(args[args.indexOf('--python-version') + 1]).toBe('3.13');
-    expect(args[args.indexOf('-r') + 1]).toBe(path.join(src, 'requirements.txt'));
+    expect(args[args.indexOf('-r') + 1]).toBe(path.join(src, 'requirements.lock'));
+  });
+
+  it('installs only hash-verified, pinned packages from the lock', () => {
+    bundler().tryBundle(out);
+    const args: string[] = execMock.mock.calls.find(c => c[1][0] === 'pip')[1];
+    expect(args).toEqual(expect.arrayContaining(['--require-hashes', '--no-deps']));
+  });
+
+  it('fails with a hint when requirements.lock is missing', () => {
+    fs.rmSync(path.join(src, 'requirements.lock'));
+    expect(() => bundler().tryBundle(out)).toThrow(/lock-agent-requirements\.sh/);
+    expect(execMock.mock.calls.some(c => c[1][0] === 'pip')).toBe(false);
   });
 
   it('copies the agent code into the package root, without bytecode caches', () => {
