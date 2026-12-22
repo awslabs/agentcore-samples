@@ -44,6 +44,9 @@ export class WebConsoleStack extends cdk.Stack {
       encryptionKey: encryptionKey,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       removalPolicy: cdk.RemovalPolicy.DESTROY,
+      // The site is rebuilt from source on every deploy; empty the bucket on
+      // destroy, which otherwise fails on a non-empty bucket
+      autoDeleteObjects: true,
       enforceSSL: true, // Require SSL/TLS for all requests
       serverAccessLogsBucket: importAccessLogsBucket(this),
       serverAccessLogsPrefix: 'website-bucket/',

@@ -110,6 +110,26 @@ describe('encryption and access logging', () => {
     }
   });
 
+  it('empties every bucket that cdk destroy deletes, so destroy does not fail', () => {
+    // A bucket deleted with the stack must have CDK's auto-delete custom
+    // resource; otherwise CloudFormation fails on a non-empty bucket
+    const notEmptied: string[] = [];
+    for (const [stack, t] of Object.entries(app.templates)) {
+      const resources = Object.entries<any>(t.Resources ?? {});
+      const emptied = new Set(
+        resources
+          .filter(([, r]) => r.Type === 'Custom::S3AutoDeleteObjects')
+          .map(([, r]) => r.Properties?.BucketName?.Ref)
+      );
+      for (const [id, r] of resources) {
+        if (r.Type === 'AWS::S3::Bucket' && r.DeletionPolicy === 'Delete' && !emptied.has(id)) {
+          notEmptied.push(`${stack}/${id}`);
+        }
+      }
+    }
+    expect(notEmptied).toEqual([]);
+  });
+
   it('sends server access logs from every bucket except the log bucket itself', () => {
     const buckets = ofType('AWS::S3::Bucket');
     const logBucket = buckets.filter(b => b.where.includes('AccessLogsBucket'));
