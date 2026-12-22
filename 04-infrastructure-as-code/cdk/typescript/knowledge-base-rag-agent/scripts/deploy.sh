@@ -54,9 +54,9 @@ if [ "${ENABLE_TRACING:-true}" != "false" ]; then
     fi
 fi
 
-# Install dependencies
+# Install exactly the reviewed dependency versions from the lockfile
 echo -e "${YELLOW}📦 Installing dependencies...${NC}"
-npm install
+npm ci
 
 # Build web console
 echo -e "${YELLOW}🏗️  Building web console...${NC}"
