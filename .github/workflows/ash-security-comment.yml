@@ -51,23 +51,48 @@ jobs:
               return;
             }
 
-            const openPrs = await github.paginate(github.rest.pulls.list, {
+            // List open and closed PRs, so that a closed original PR and a second
+            // open PR at the same branch and commit count as ambiguous.
+            const headPrs = await github.paginate(github.rest.pulls.list, {
               owner: context.repo.owner,
               repo: context.repo.repo,
-              state: 'open',
+              state: 'all',
               head: `${headRepo.owner.login}:${run.head_branch}`,
               per_page: 100,
             });
-            const matches = openPrs.filter(pr =>
+            const matches = headPrs.filter(pr =>
               pr.head.repo && pr.head.repo.id === headRepo.id &&
               pr.head.ref === run.head_branch &&
               pr.head.sha === runHeadSha
             );
-            if (matches.length !== 1) {
-              console.log(`Expected exactly one open PR at ${headRepo.full_name}:${run.head_branch}@${runHeadSha}, found ${matches.length}; skipping`);
+
+            // Prefer the PR that GitHub associated with the scan run. GitHub leaves
+            // pull_requests empty for runs from forks, so fall back to the match.
+            const associated = (run.pull_requests || []).filter(pr =>
+              pr.base && pr.base.repo && pr.base.repo.id === context.payload.repository.id
+            );
+            let targetPr;
+            if (associated.length > 1) {
+              console.log(`Scan run ${run.id} is associated with ${associated.length} PRs; skipping`);
+              return;
+            } else if (associated.length === 1) {
+              targetPr = matches.find(pr => pr.number === associated[0].number);
+              if (!targetPr) {
+                console.log(`PR #${associated[0].number} is no longer at ${headRepo.full_name}:${run.head_branch}@${runHeadSha}; skipping`);
+                return;
+              }
+            } else {
+              if (matches.length !== 1) {
+                console.log(`Expected exactly one PR at ${headRepo.full_name}:${run.head_branch}@${runHeadSha}, found ${matches.length}; skipping`);
+                return;
+              }
+              targetPr = matches[0];
+            }
+            if (targetPr.state !== 'open') {
+              console.log(`PR #${targetPr.number} is ${targetPr.state}; skipping`);
               return;
             }
-            const prNumber = matches[0].number;
+            const prNumber = targetPr.number;
             console.log(`Scan run ${run.id} belongs to PR #${prNumber}`);
 
             // Get existing comments
