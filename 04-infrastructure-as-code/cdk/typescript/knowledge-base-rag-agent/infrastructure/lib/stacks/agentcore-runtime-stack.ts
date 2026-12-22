@@ -289,6 +289,11 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
           ],
           resources: [logGroupArn],
         }),
+        // AssociateKmsKey checks the key with the caller's own credentials
+        new iam.PolicyStatement({
+          actions: ['kms:DescribeKey'],
+          resources: [encryptionKeyArn],
+        }),
       ]);
       const step = (id: string, call: cr.AwsSdkCall, onDelete?: cr.AwsSdkCall) => {
         const resource = new cr.AwsCustomResource(this, `EndpointLogGroup${endpoint}${id}`, {

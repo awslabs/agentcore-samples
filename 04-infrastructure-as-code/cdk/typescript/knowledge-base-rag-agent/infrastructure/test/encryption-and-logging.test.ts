@@ -72,6 +72,12 @@ describe('encryption and access logging', () => {
     for (const c of byAction('createLogGroup')) {
       expect(c.ignoreErrorCodesMatching).toBe('ResourceAlreadyExistsException');
     }
+    // AssociateKmsKey needs kms:DescribeKey on the key for the calling role
+    const crActions = ofType('AWS::IAM::Policy')
+      .filter(p => p.where.startsWith('AgentCoreRuntimeStack/EndpointLogGroup'))
+      .flatMap(p => p.props.PolicyDocument.Statement)
+      .flatMap((st: any) => [st.Action].flat());
+    expect(crActions).toEqual(expect.arrayContaining(['logs:AssociateKmsKey', 'kms:DescribeKey']));
     // No LogGroup resource for them: it would race AgentCore and fail on create
     const raced = ofType('AWS::Logs::LogGroup').filter(g =>
       JSON.stringify(g.props.LogGroupName ?? '').includes('/aws/bedrock-agentcore/runtimes/')
