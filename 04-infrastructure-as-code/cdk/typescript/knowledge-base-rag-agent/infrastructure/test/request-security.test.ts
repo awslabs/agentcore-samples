@@ -55,6 +55,13 @@ describe('request security', () => {
         'COGNITO_CLIENT_ID',
       ])
     );
+    // Chat text stays out of traces
+    expect(runtime.props.EnvironmentVariables.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT).toBe(
+      'false'
+    );
+    expect(runtime.props.EnvironmentVariables.OTEL_SEMCONV_STABILITY_OPT_IN).toBe(
+      'gen_ai_latest_experimental,gen_ai_unredacted_attributes='
+    );
   });
 
   it('answers health checks from API Gateway, with no Lambda behind them', () => {

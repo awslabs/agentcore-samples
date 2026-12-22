@@ -13,6 +13,13 @@ import * as path from 'path';
 import { pythonArm64Bundling } from '../utils/python-arm64-bundling';
 import { encryptedLogGroup } from '../utils/shared-resources';
 
+/**
+ * Strands span setting that redacts every message attribute: the latest
+ * GenAI conventions, with an empty list of attributes left unredacted.
+ * infrastructure/agent/tests/test_telemetry.py checks Strands honors it.
+ */
+export const TRACE_REDACTION_OPT_IN = 'gen_ai_latest_experimental,gen_ai_unredacted_attributes=';
+
 export interface AgentCoreRuntimeStackProps extends cdk.StackProps {
   userPool: cognito.IUserPool;
   userPoolClient: cognito.IUserPoolClient;
@@ -168,6 +175,12 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
         COGNITO_CLIENT_ID: props.userPoolClient.userPoolClientId,
         GUARDRAIL_ID: guardrail.attrGuardrailId,
         GUARDRAIL_VERSION: guardrailVersion.attrVersion,
+        // Keep chat text out of traces: ADOT turns message capture on by
+        // default, and Strands records prompts, passages and replies on its
+        // spans unless redaction is opted into with an empty allow list.
+        // Spans keep timing, token counts and tool names.
+        OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: 'false',
+        OTEL_SEMCONV_STABILITY_OPT_IN: TRACE_REDACTION_OPT_IN,
       },
       // Observability: traces from opentelemetry-instrument, plus logs
       tracingEnabled: props.tracingEnabled ?? true,
