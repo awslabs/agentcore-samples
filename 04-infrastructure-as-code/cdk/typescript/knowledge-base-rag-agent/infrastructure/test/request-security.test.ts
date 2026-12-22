@@ -101,6 +101,29 @@ describe('request security', () => {
     expect(group?.props.KmsKeyId).toBeDefined();
   });
 
+  it('passes API errors through CloudFront unchanged', () => {
+    const [dist] = ofType('AWS::CloudFront::Distribution');
+    expect(dist.props.DistributionConfig.CustomErrorResponses).toBeUndefined();
+    const assoc = dist.props.DistributionConfig.DefaultCacheBehavior.FunctionAssociations;
+    expect(assoc).toHaveLength(1);
+    expect(assoc[0].EventType).toBe('viewer-request');
+    for (const b of dist.props.DistributionConfig.CacheBehaviors) {
+      expect(b.FunctionAssociations).toBeUndefined();
+    }
+  });
+
+  it('maps page paths to the static export files, and leaves files and the API alone', () => {
+    const [fn] = ofType('AWS::CloudFront::Function');
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the function's own synthesized code
+    const handler = new Function(`${fn.props.FunctionCode}; return handler;`)();
+    const route = (uri: string) => handler({ request: { uri } }).uri;
+    expect(route('/')).toBe('/index.html');
+    expect(route('/chat/')).toBe('/chat/index.html');
+    expect(route('/chat')).toBe('/chat/index.html');
+    expect(route('/config.json')).toBe('/config.json');
+    expect(route('/_next/static/chunks/main-abc.js')).toBe('/_next/static/chunks/main-abc.js');
+  });
+
   it('sends HSTS, a content security policy and other security headers', () => {
     const policies = ofType('AWS::CloudFront::ResponseHeadersPolicy');
     expect(policies).toHaveLength(1);

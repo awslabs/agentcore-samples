@@ -135,6 +135,25 @@ export class CorsCloudFrontConfig extends Construct {
       responseHeadersPolicy: corsHeadersPolicy,
     };
 
+    // The static export puts each page at <path>/index.html. Map page paths
+    // to those files at the edge, instead of distribution-wide error
+    // responses, which also turned API errors (403, 500) into 200 OK pages.
+    const pageRouting = new cloudfront.Function(this, 'PageRoutingFunction', {
+      comment: 'Serve <path>/index.html for page paths of the static site',
+      runtime: cloudfront.FunctionRuntime.JS_2_0,
+      code: cloudfront.FunctionCode.fromInline(`
+function handler(event) {
+  var request = event.request;
+  var uri = request.uri;
+  if (uri.endsWith('/')) {
+    request.uri = uri + 'index.html';
+  } else if (uri.split('/').pop().indexOf('.') === -1) {
+    request.uri = uri + '/index.html';
+  }
+  return request;
+}`),
+    });
+
     // Create the CloudFront distribution with S3 origin as default and API Gateway for API paths
     this.distribution = new cloudfront.Distribution(this, 'Distribution', {
       defaultBehavior: {
@@ -145,29 +164,12 @@ export class CorsCloudFrontConfig extends Construct {
         compress: true,
         cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
         responseHeadersPolicy: corsHeadersPolicy,
+        functionAssociations: [
+          { function: pageRouting, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST },
+        ],
       },
       additionalBehaviors: additionalBehaviors,
       defaultRootObject: 'index.html',
-      errorResponses: [
-        {
-          httpStatus: 403,
-          responseHttpStatus: 200,
-          responsePagePath: '/index.html',
-          ttl: cdk.Duration.seconds(300),
-        },
-        {
-          httpStatus: 404,
-          responseHttpStatus: 200,
-          responsePagePath: '/index.html',
-          ttl: cdk.Duration.seconds(300),
-        },
-        {
-          httpStatus: 500,
-          responseHttpStatus: 200,
-          responsePagePath: '/index.html',
-          ttl: cdk.Duration.seconds(300),
-        },
-      ],
     });
   }
 }
