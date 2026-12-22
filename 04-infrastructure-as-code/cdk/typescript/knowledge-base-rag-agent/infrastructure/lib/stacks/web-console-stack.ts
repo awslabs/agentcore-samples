@@ -1,6 +1,7 @@
 import * as cdk from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import * as s3 from 'aws-cdk-lib/aws-s3';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import * as kms from 'aws-cdk-lib/aws-kms';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
@@ -149,8 +150,15 @@ export class WebConsoleStack extends cdk.Stack {
       ephemeralStorageSize: cdk.Size.mebibytes(1024),
     });
 
-    // Grant KMS permissions to the BucketDeployment Lambda function
-    encryptionKey.grantEncryptDecrypt(websiteDeployment.handlerRole);
+    // The BucketDeployment handler writes the site to the KMS-encrypted
+    // bucket; allow the key only through S3
+    websiteDeployment.handlerRole.addToPrincipalPolicy(
+      new iam.PolicyStatement({
+        actions: ['kms:Encrypt', 'kms:Decrypt', 'kms:ReEncrypt*', 'kms:GenerateDataKey*', 'kms:DescribeKey'],
+        resources: [encryptionKeyArn],
+        conditions: { StringEquals: { 'kms:ViaService': `s3.${this.region}.amazonaws.com` } },
+      })
+    );
 
     this.distributionUrl = `https://${distribution.distributionDomainName}`;
 

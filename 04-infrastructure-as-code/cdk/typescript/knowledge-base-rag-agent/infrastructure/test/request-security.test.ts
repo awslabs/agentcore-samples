@@ -41,11 +41,19 @@ describe('request security', () => {
       OutputStrength: 'NONE',
     });
     expect(g.props.WordPolicyConfig.ManagedWordListsConfig).toEqual([{ Type: 'PROFANITY' }]);
+    const pii = g.props.SensitiveInformationPolicyConfig.PiiEntitiesConfig;
+    expect(pii).toContainEqual({ Type: 'AWS_SECRET_KEY', Action: 'BLOCK' });
+    expect(pii).toContainEqual({ Type: 'EMAIL', Action: 'ANONYMIZE' });
     expect(g.props.KmsKeyArn).toBeDefined();
     expect(ofType('AWS::Bedrock::GuardrailVersion')).toHaveLength(1);
     const [runtime] = ofType('AWS::BedrockAgentCore::Runtime');
     expect(Object.keys(runtime.props.EnvironmentVariables)).toEqual(
-      expect.arrayContaining(['GUARDRAIL_ID', 'GUARDRAIL_VERSION'])
+      expect.arrayContaining([
+        'GUARDRAIL_ID',
+        'GUARDRAIL_VERSION',
+        'COGNITO_USER_POOL_ID',
+        'COGNITO_CLIENT_ID',
+      ])
     );
   });
 
@@ -100,6 +108,8 @@ describe('request security', () => {
     expect(h.StrictTransportSecurity.AccessControlMaxAgeSec).toBe(31536000);
     expect(h.FrameOptions.FrameOption).toBe('DENY');
     expect(h.ContentTypeOptions).toBeDefined();
+    // Site and API share one origin: no CORS unless origins are passed in
+    expect(policies[0].props.ResponseHeadersPolicyConfig.CorsConfig).toBeUndefined();
     const csp = h.ContentSecurityPolicy.ContentSecurityPolicy;
     expect(csp).toContain("script-src 'self'");
     expect(csp).toContain("frame-ancestors 'none'");

@@ -22,33 +22,30 @@ export class CorsCloudFrontConfig extends Construct {
 
     // Configuration for CloudFront and CORS
 
-    // Start with the provided origins or an empty array
-    let allowedOrigins = props.allowedOrigins || [];
-
-    // Always add localhost for development
-    allowedOrigins.push('http://localhost:3000');
-
-    // Remove duplicates
-    allowedOrigins = [...new Set(allowedOrigins)];
+    // The site and its API share one CloudFront origin, so browsers need no
+    // CORS for it. Allow other origins (a local dev server, say) only when
+    // passed in; never by default.
+    const allowedOrigins = [...new Set(props.allowedOrigins ?? [])];
 
     const corsHeadersPolicy = new cloudfront.ResponseHeadersPolicy(this, 'CorsHeadersPolicy', {
-      corsBehavior: {
-        accessControlAllowOrigins: allowedOrigins.length > 0 ? allowedOrigins : ['*'], // Use specific origins if available, otherwise allow all
-        accessControlAllowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-        accessControlAllowHeaders: [
-          'Content-Type',
-          'Authorization',
-          'X-Api-Key',
-          'X-Amz-Security-Token',
-          'Accept',
-          'Origin',
-          'Referer',
-          'User-Agent',
-        ],
-        accessControlAllowCredentials: true,
-        accessControlMaxAge: cdk.Duration.seconds(600),
-        originOverride: true,
-      },
+      ...(allowedOrigins.length > 0
+        ? {
+            corsBehavior: {
+              accessControlAllowOrigins: allowedOrigins,
+              accessControlAllowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+              accessControlAllowHeaders: [
+                'Content-Type',
+                'Authorization',
+                'X-AgentCore-Token',
+                'Accept',
+                'Origin',
+              ],
+              accessControlAllowCredentials: false,
+              accessControlMaxAge: cdk.Duration.seconds(600),
+              originOverride: true,
+            },
+          }
+        : {}),
       securityHeadersBehavior: {
         strictTransportSecurity: {
           accessControlMaxAge: cdk.Duration.days(365),

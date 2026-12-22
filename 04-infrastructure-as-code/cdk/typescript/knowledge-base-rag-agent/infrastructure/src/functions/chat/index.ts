@@ -153,11 +153,12 @@ async function invokeAgentCoreRuntime(
   });
 
   if (!response.ok) {
+    // The response body can echo request content; log its size, not its text
     const errorText = await response.text();
     logger.error('AgentCore Runtime invocation failed', {
       status: response.status,
       statusText: response.statusText,
-      error: errorText,
+      errorLength: errorText.length,
     });
     throw new Error(
       `AgentCore Runtime invocation failed: ${response.status} ${response.statusText}`

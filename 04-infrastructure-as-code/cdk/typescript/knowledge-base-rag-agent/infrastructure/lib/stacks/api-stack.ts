@@ -105,6 +105,10 @@ export class ApiStack extends cdk.Stack {
       deployOptions: {
         stageName: 'v1',
         metricsEnabled: true,
+        // Stage-wide throttling applies to every caller. (A usage plan
+        // throttles only requests that send its API key.)
+        throttlingRateLimit: 100,
+        throttlingBurstLimit: 200,
         loggingLevel: apigateway.MethodLoggingLevel.INFO,
         // Full request/response logging would write chat messages and the
         // X-AgentCore-Token header to CloudWatch Logs
@@ -128,34 +132,6 @@ export class ApiStack extends cdk.Stack {
     // Create Cognito authorizer
     const authorizer = new apigateway.CognitoUserPoolsAuthorizer(this, 'Authorizer', {
       cognitoUserPools: [props.userPool],
-    });
-
-    // Create usage plan for rate limiting (T-3 DoS Protection)
-    const usagePlan = this.api.addUsagePlan('DefaultUsagePlan', {
-      name: 'AgentCore-DefaultPlan',
-      description: 'Default usage plan with rate limiting for DoS protection (T-3)',
-      throttle: {
-        rateLimit: 100, // 100 requests per second per user (T-3 requirement)
-        burstLimit: 200, // Allow bursts up to 200 requests (T-3 requirement)
-      },
-      quota: {
-        limit: 10000, // 10,000 requests per day per user to prevent abuse
-        period: apigateway.Period.DAY,
-      },
-    });
-
-    // Create API key for usage plan tracking
-    const apiKey = this.api.addApiKey('DefaultApiKey', {
-      apiKeyName: 'AgentCore-DefaultKey',
-      description: 'Default API key for rate limiting and DoS protection',
-    });
-
-    // Associate API key with usage plan
-    usagePlan.addApiKey(apiKey);
-
-    // Associate usage plan with API stage for rate limiting
-    usagePlan.addApiStage({
-      stage: this.api.deploymentStage,
     });
 
     // Create API resources with /api prefix for Bedrock Agent interactions
