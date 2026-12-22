@@ -10,6 +10,9 @@ This Bedrock AgentCore Template implements security controls following AWS best 
 - **Self Sign-up Off** - Only an administrator creates users, so strangers can't create accounts and run up model costs
 - **API Gateway Authorizers** - The Cognito authorizer validates the ID token (`Authorization: Bearer <ID token>`) on protected endpoints
 - **AgentCore Runtime Token Validation** - The chat Lambda passes the user's Cognito access token (`X-AgentCore-Token`) to AgentCore Runtime over HTTPS, and the runtime validates it (OAuth)
+- **Token Bound to the Signed-In User** - The chat Lambda refuses an `X-AgentCore-Token` whose `sub` or app client differs from the ID token the authorizer verified
+- **Agent Identity From the Token** - AgentCore Runtime forwards the validated `Authorization` header (request header allowlist), and the agent takes the user from its `sub` claim. It ignores any `user_id` or `session_id` in the payload, and refuses a runtime session ID that doesn't start with the caller's `sub`, so a user calling the runtime directly can't reach another user's memory or session
+- **One Agent per Invocation** - The agent is built for each request, so no conversation state is shared between users served by the same runtime process
 - **Chat Lambda Has No Bedrock or AgentCore Permissions** - Its only grants are `dynamodb:PutItem` and `dynamodb:Query` on `AgentCore-ChatHistory` and `AgentCore-Sessions`, plus KMS decrypt through DynamoDB
 - **IAM Least Privilege** - Roles are scoped to the sample's own resources. The runtime can call `bedrock:Retrieve` on this knowledge base only, use this memory only, use this key only, and invoke only the configured model. A unit test synthesizes every stack and fails on wildcard grants outside a short allowlist of actions that don't support resource-level permissions.
 - **Service Role Trust** - The runtime, memory and knowledge base roles trust their service only for this account, with `aws:SourceAccount` and `aws:SourceArn` conditions
@@ -20,6 +23,11 @@ This Bedrock AgentCore Template implements security controls following AWS best 
 - **Encryption in Transit** - Every bucket denies non-TLS requests; CloudFront serves HTTPS only
 - **Short-lived Tokens** - 1-hour access tokens with refresh capability
 - **Input Sanitization** - PII detection and masking in logs
+- **Bedrock Guardrail** - Every model call goes through a versioned guardrail, encrypted with the sample's key: a prompt attack filter on the user's message, content filters (sexual, violence, hate, insults, misconduct) on input and output, and the managed profanity word list
+- **Browser Token Storage** - The web console keeps Cognito tokens in `sessionStorage`, so they last only as long as the tab
+- **No Fixed API Host** - Without a configured API URL the web console uses its own `/api` path, so the ID token never goes to a host the deployment doesn't own
+- **Password Not Printed** - `deploy.sh` prints the command that reads the initial password from Secrets Manager, not the password
+- **Generic Errors** - The agent and the chat API return generic error messages; details go to the logs only
 - **No Hardcoded Secrets** - The initial user's password is in Secrets Manager (`KnowledgeBaseRagAgent/InitialUserPassword`)
 
 ### 🛡️ Network Security
@@ -27,9 +35,13 @@ This Bedrock AgentCore Template implements security controls following AWS best 
 - **S3 Public Access Blocked** - All buckets secured with proper access policies
 - **CORS Configuration** - `CORS_ORIGINS` defaults to `*`; restrict it to your web console's origin
 - **Rate Limiting** - API Gateway throttling (100 req/sec, 200 burst)
+- **Request Validation** - API Gateway checks the chat request body against a JSON schema (`message` 1-4000 characters, no other fields) before Lambda runs
+- **Security Headers** - CloudFront adds `Strict-Transport-Security`, a `Content-Security-Policy` that allows scripts from the site only and connections to the site and Cognito, `X-Frame-Options: DENY`, `X-Content-Type-Options` and a referrer policy
+- **Health Checks Run No Code** - `/api/health` and `/api/auth-health` are API Gateway mock integrations, so nothing logs the request or its token
 
 ### 📊 Monitoring & Compliance
 - **CloudWatch Logging** - S3 server access logs, API Gateway access logs, runtime and Lambda logs, and X-Ray traces. API Gateway data trace (full request and response bodies) is off, so chat messages and tokens are not written to logs.
+- **CloudFront Access Logs** - Standard logging (v2) to an encrypted CloudWatch log group. CloudFront log deliveries can be created only in us-east-1; in another Region the stack skips them and warns at synth.
 - **Log Retention** - Log groups are kept for one week (the network log group for one month) and encrypted with the KMS key
 - **Session Tracking** - User-scoped session management with DynamoDB
 - **Resource-Level Authorization** - Users can only access their own data
@@ -93,6 +105,17 @@ USER_POOL_ID=$(aws cloudformation describe-stacks \
 aws cognito-idp describe-user-pool --user-pool-id $USER_POOL_ID \
   --query 'UserPool.Policies.PasswordPolicy'
 ```
+
+## Known Limitations
+
+These are accepted for a sample. Review each before real use.
+
+- **Default CloudFront certificate** - The `*.cloudfront.net` certificate allows CloudFront's legacy TLS security policy. Use a custom domain with an ACM certificate and `TLSv1.2_2021` to set the minimum TLS version.
+- **Public API endpoint** - API Gateway is a public regional endpoint, because the web console calls it from the browser. Every route except the health checks needs a Cognito token. Add AWS WAF, or a private API, for real use.
+- **One shared knowledge base** - Every signed-in user searches the same knowledge base. Only an administrator, with the upload script, adds documents to it. Use separate knowledge bases or metadata filters if users must not see each other's documents.
+- **Initial password** - The initial user's password is generated once into Secrets Manager and not rotated. Change it after the first sign-in, or delete the user and create your own users.
+- **Tokens readable by page scripts** - Any script running in the page can read `sessionStorage`. The content security policy limits scripts to the site's own files, and the chat view renders Markdown without raw HTML.
+- **Development dependencies** - `npm audit` reports moderate advisories in `glob` and `minimatch`, used only by the lint and test tooling, never by deployed code. `sharp` (LGPL `libvips` binaries) is an optional Next.js dependency for image optimization, which the static export turns off, so it is not part of the built site.
 
 ## Production Hardening
 
