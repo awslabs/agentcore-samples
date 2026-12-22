@@ -19,8 +19,9 @@ def guardrail_settings() -> dict:
     guardrail_id = os.environ.get("GUARDRAIL_ID")
     guardrail_version = os.environ.get("GUARDRAIL_VERSION")
     if not guardrail_id or not guardrail_version:
-        logger.warning("No guardrail configured (GUARDRAIL_ID and GUARDRAIL_VERSION)")
-        return {}
+        # Fail closed: the template always sets both, so a missing value is a
+        # broken deployment, not a reason to call the model unfiltered
+        raise RuntimeError("GUARDRAIL_ID and GUARDRAIL_VERSION must be set")
     return {
         "guardrail_id": guardrail_id,
         "guardrail_version": guardrail_version,
@@ -72,6 +73,9 @@ Always be helpful, harmless, and honest."""
         model=model,
         system_prompt=system_prompt,
         tools=[search_knowledge_base],
+        # No streaming to stdout: the default handler prints every reply,
+        # which would copy chat content into the runtime's logs
+        callback_handler=None,
     )
 
     logger.info("Agent created successfully")

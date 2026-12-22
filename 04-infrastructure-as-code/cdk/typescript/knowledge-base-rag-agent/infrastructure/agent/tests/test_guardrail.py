@@ -1,5 +1,7 @@
 """Tests for the guardrail settings (src/agent.py)."""
 
+import pytest
+
 from src.agent import guardrail_settings
 
 
@@ -12,7 +14,19 @@ def test_applies_the_configured_guardrail(monkeypatch):
     assert s["guardrail_latest_message"] is False
 
 
-def test_no_guardrail_when_unset(monkeypatch):
+def test_refuses_to_run_without_a_guardrail(monkeypatch):
     monkeypatch.delenv("GUARDRAIL_ID", raising=False)
     monkeypatch.setenv("GUARDRAIL_VERSION", "2")
-    assert guardrail_settings() == {}
+    with pytest.raises(RuntimeError):
+        guardrail_settings()
+
+
+def test_agent_does_not_print_replies(monkeypatch):
+    monkeypatch.setenv("GUARDRAIL_ID", "gr-123")
+    monkeypatch.setenv("GUARDRAIL_VERSION", "2")
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    from strands.handlers.callback_handler import PrintingCallbackHandler
+
+    from src.agent import create_agent
+
+    assert not isinstance(create_agent().callback_handler, PrintingCallbackHandler)

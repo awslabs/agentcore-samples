@@ -61,10 +61,10 @@ exports.handler = async (event) => {
       
       try {
         await cognito.send(new AdminCreateUserCommand(createUserParams));
-        console.log(`User ${Username} created successfully`);
+        console.log('Initial user created');
       } catch (error) {
         if (error.name === 'UsernameExistsException') {
-          console.log(`User ${Username} already exists, skipping creation`);
+          console.log('Initial user already exists, skipping creation');
         } else {
           throw error;
         }
