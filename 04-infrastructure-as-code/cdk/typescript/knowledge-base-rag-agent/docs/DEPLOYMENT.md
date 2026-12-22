@@ -202,7 +202,7 @@ echo "Web Interface URL: $WEB_URL"
 ### 4.2 Sign In
 
 1. Open the CloudFront URL in your browser
-2. Sign in as the initial user. The deploy prints its email and password at the end; the password is also in Secrets Manager (`KnowledgeBaseRagAgent/InitialUserPassword`).
+2. Sign in as the initial user. The deploy prints its email at the end, and the command that reads the password from Secrets Manager (`KnowledgeBaseRagAgent/InitialUserPassword`).
 
 Self sign-up is off, so only an administrator creates users. To add one:
 

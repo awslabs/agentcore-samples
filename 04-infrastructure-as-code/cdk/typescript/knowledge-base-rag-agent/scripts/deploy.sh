@@ -183,35 +183,11 @@ echo "Retrieving deployment outputs..." >&2
 # Get outputs using AWS CLI since cdk doesn't have a direct output command
 INITIAL_EMAIL=$(get_cf_output "AgentCoreCognitoStack" "InitialUserEmail" "admin@example.com")
 
-# Get password from Secrets Manager instead of CloudFormation output
+# The password stays in Secrets Manager: printing it would leave it in
+# terminal scrollback and CI logs. Print the command that reads it instead.
 INITIAL_PASSWORD_SECRET_ARN=$(get_cf_output "AgentCoreCognitoStack" "InitialUserPasswordSecretArn" "")
-if [ -n "$INITIAL_PASSWORD_SECRET_ARN" ] && [ "$INITIAL_PASSWORD_SECRET_ARN" != "None" ]; then
-    # Get the secret value and extract the password field
-    SECRET_JSON=$(aws secretsmanager get-secret-value \
-        --secret-id "$INITIAL_PASSWORD_SECRET_ARN" \
-        --region "$AWS_DEPLOY_REGION" \
-        --query 'SecretString' \
-        --output text 2>/dev/null)
-    
-    if [ $? -eq 0 ] && [ -n "$SECRET_JSON" ]; then
-        # Parse the JSON to extract the password field
-        INITIAL_PASSWORD=$(echo "$SECRET_JSON" | jq -r '.password' 2>/dev/null)
-        
-        # If jq parsing fails or password is null, try alternative parsing
-        if [ $? -ne 0 ] || [ "$INITIAL_PASSWORD" = "null" ] || [ -z "$INITIAL_PASSWORD" ]; then
-            # Fallback: try to extract password using grep/sed if jq fails
-            INITIAL_PASSWORD=$(echo "$SECRET_JSON" | grep -o '"password":"[^"]*"' | sed 's/"password":"\([^"]*\)"/\1/' 2>/dev/null)
-        fi
-        
-        # Final fallback if all parsing fails
-        if [ -z "$INITIAL_PASSWORD" ] || [ "$INITIAL_PASSWORD" = "null" ]; then
-            INITIAL_PASSWORD="Check Secrets Manager: $INITIAL_PASSWORD_SECRET_ARN"
-        fi
-    else
-        INITIAL_PASSWORD="Error retrieving from Secrets Manager"
-    fi
-else
-    INITIAL_PASSWORD="Secrets Manager ARN not found"
+if [ -z "$INITIAL_PASSWORD_SECRET_ARN" ] || [ "$INITIAL_PASSWORD_SECRET_ARN" = "None" ]; then
+    INITIAL_PASSWORD_SECRET_ARN="KnowledgeBaseRagAgent/InitialUserPassword"
 fi
 
 # Get web console URL and CloudFront distribution ID
@@ -232,15 +208,8 @@ echo ""
 
 echo -e "${YELLOW}🔑 Login Credentials:${NC}"
 echo -e "  Email:    ${GREEN}${INITIAL_EMAIL}${NC}"
-echo -e "  Password: ${GREEN}${INITIAL_PASSWORD}${NC}"
-
-# If password retrieval failed, provide manual instructions
-if [[ "$INITIAL_PASSWORD" == *"Check Secrets Manager"* ]] || [[ "$INITIAL_PASSWORD" == *"Error"* ]] || [[ "$INITIAL_PASSWORD" == *"not found"* ]]; then
-    echo ""
-    echo -e "${YELLOW}💡 To manually retrieve the password:${NC}"
-    echo -e "   ${GREEN}aws secretsmanager get-secret-value --secret-id AgentCoreTemplate/InitialUserPassword --region ${AWS_DEPLOY_REGION} --query 'SecretString' --output text | jq -r '.password'${NC}"
-fi
-
+echo -e "  Password: in Secrets Manager. To read it:"
+echo -e "   ${GREEN}aws secretsmanager get-secret-value --secret-id '${INITIAL_PASSWORD_SECRET_ARN}' --region ${AWS_DEPLOY_REGION} --query SecretString --output text | jq -r .password${NC}"
 echo ""
 
 echo -e "${YELLOW}📝 Next steps:${NC}"

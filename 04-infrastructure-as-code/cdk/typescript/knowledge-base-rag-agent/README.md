@@ -102,7 +102,7 @@ Run `./scripts/check-prerequisites.sh` to check them.
    ./scripts/upload-documents.sh --examples --wait
    ```
 
-5. **Sign in**: open the CloudFront URL from the deployment output. The deploy prints the initial user's email and password at the end; the password is also in Secrets Manager (`KnowledgeBaseRagAgent/InitialUserPassword`).
+5. **Sign in**: open the CloudFront URL from the deployment output. The deploy prints the initial user's email at the end, and the command that reads the password from Secrets Manager (`KnowledgeBaseRagAgent/InitialUserPassword`).
 
 ## Managing the Knowledge Base
 
