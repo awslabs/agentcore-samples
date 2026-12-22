@@ -202,7 +202,7 @@ echo "Web Interface URL: $WEB_URL"
 ### 4.2 Sign In
 
 1. Open the CloudFront URL in your browser
-2. Sign in as the initial user. The deploy prints its email at the end, and the command that reads the password from Secrets Manager (`KnowledgeBaseRagAgent/InitialUserPassword`).
+2. Sign in as the initial user. The deploy prints its email at the end, and the command that reads the password from Secrets Manager (`KnowledgeBaseRagAgent/InitialUserPassword`). The password is temporary: at first sign-in the web console asks you to choose a new one (within 7 days, Cognito's temporary password limit).
 
 Self sign-up is off, so only an administrator creates users. To add one:
 

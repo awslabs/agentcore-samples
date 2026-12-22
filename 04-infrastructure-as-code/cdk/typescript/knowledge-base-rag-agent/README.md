@@ -27,6 +27,7 @@ The sample deploys:
 - **Managed knowledge base**: an Amazon Bedrock managed knowledge base. Bedrock runs the embedding model and the vector store, encrypted with the sample's KMS key. Documents come from an S3 data source.
 - **REST API**: API Gateway with a Cognito authorizer, and a Lambda function that calls the runtime with the signed-in user's access token.
 - **Web console**: a Next.js chat interface served from S3 through CloudFront.
+- **Bedrock Guardrail**: prompt attack, content, profanity and sensitive information filters on every model call.
 - **Observability**: X-Ray tracing and runtime application and usage logs.
 
 ```
@@ -102,7 +103,7 @@ Run `./scripts/check-prerequisites.sh` to check them.
    ./scripts/upload-documents.sh --examples --wait
    ```
 
-5. **Sign in**: open the CloudFront URL from the deployment output. The deploy prints the initial user's email at the end, and the command that reads the password from Secrets Manager (`KnowledgeBaseRagAgent/InitialUserPassword`).
+5. **Sign in**: open the CloudFront URL from the deployment output. The deploy prints the initial user's email at the end, and the command that reads the password from Secrets Manager (`KnowledgeBaseRagAgent/InitialUserPassword`). The password is temporary: at first sign-in the web console asks you to choose a new one (within 7 days, Cognito's temporary password limit).
 
 ## Managing the Knowledge Base
 
@@ -209,6 +210,10 @@ See the [Troubleshooting Guide](docs/TROUBLESHOOTING.md) for more.
 What the sample does:
 
 - **Authentication**: Cognito user pool (12-character password policy, self sign-up off: only an administrator creates users) with an API Gateway Cognito authorizer. AgentCore Runtime validates the user's access token itself; the chat Lambda holds no Bedrock or AgentCore permissions.
+- **Per-user isolation**: the agent verifies the access token's signature and takes the user from it, not from the request, and refuses a session that isn't the caller's. The chat Lambda refuses an access token that belongs to a different user than the ID token.
+- **Guardrail**: a Bedrock Guardrail blocks prompt attacks (in the user's message and in retrieved passages), harmful content, profanity and credentials, and masks email addresses and phone numbers.
+- **Edge**: API Gateway validates the chat request body and throttles every caller; CloudFront sends HSTS, a content security policy and anti-framing headers, and logs access (us-east-1).
+- **Supply chain**: the agent's Python packages install from a hash-pinned lock (`infrastructure/agent/requirements.lock`); regenerate it with `scripts/lock-agent-requirements.sh` after changing `requirements.txt`.
 - **Encryption at rest**: one customer managed KMS key, with rotation, for the S3 buckets that hold data, the managed knowledge base's vector store, AgentCore Memory, both DynamoDB tables, every log group, the initial-user secret and the alert SNS topic. The access logs bucket uses SSE-S3, which S3 log delivery requires.
 - **Encryption in transit**: every bucket denies non-TLS requests; CloudFront serves HTTPS only.
 - **Least privilege**: each role is scoped to the resources the sample creates (the configured model, this knowledge base, this memory, this key, these tables). A unit test synthesizes every stack and fails on any wildcard grant outside a short allowlist of actions that don't support resource-level permissions.

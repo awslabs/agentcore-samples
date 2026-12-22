@@ -23,18 +23,19 @@ This Bedrock AgentCore Template implements security controls following AWS best 
 - **Encryption in Transit** - Every bucket denies non-TLS requests; CloudFront serves HTTPS only
 - **Short-lived Tokens** - 1-hour access tokens with refresh capability
 - **Input Sanitization** - PII detection and masking in logs
-- **Bedrock Guardrail** - Every model call goes through a versioned guardrail, encrypted with the sample's key: a prompt attack filter on the user's message, content filters (sexual, violence, hate, insults, misconduct) on input and output, and the managed profanity word list
+- **Bedrock Guardrail** - Every model call goes through a versioned guardrail, encrypted with the sample's key: a prompt attack filter on the whole conversation, including the knowledge base passages the agent retrieves; content filters (sexual, violence, hate, insults, misconduct) on input and output; the managed profanity word list; and sensitive information filters that mask email addresses and phone numbers and block credentials, card and Social Security numbers
 - **Browser Token Storage** - The web console keeps Cognito tokens in `sessionStorage`, so they last only as long as the tab
 - **No Fixed API Host** - Without a configured API URL the web console uses its own `/api` path, so the ID token never goes to a host the deployment doesn't own
 - **Password Not Printed** - `deploy.sh` prints the command that reads the initial password from Secrets Manager, not the password
 - **Generic Errors** - The agent and the chat API return generic error messages; details go to the logs only
-- **No Hardcoded Secrets** - The initial user's password is in Secrets Manager (`KnowledgeBaseRagAgent/InitialUserPassword`)
+- **No Hardcoded Secrets** - The initial user's password is in Secrets Manager (`KnowledgeBaseRagAgent/InitialUserPassword`). It is temporary: Cognito makes the user choose a new one at first sign-in, so the stored copy stops working
+- **Pinned Agent Dependencies** - The agent's Python packages install from `requirements.lock` with `--require-hashes`, so a package that doesn't match its recorded hash fails the build
 
 ### 🛡️ Network Security
 - **CloudFront OAC** - Modern origin access control (not deprecated OAI)
 - **S3 Public Access Blocked** - All buckets secured with proper access policies
 - **CORS Configuration** - `CORS_ORIGINS` defaults to `*`; restrict it to your web console's origin
-- **Rate Limiting** - API Gateway throttling (100 req/sec, 200 burst)
+- **Rate Limiting** - API Gateway stage throttling for every caller (100 req/sec, 200 burst)
 - **Request Validation** - API Gateway checks the chat request body against a JSON schema (`message` 1-4000 characters, no other fields) before Lambda runs
 - **Security Headers** - CloudFront adds `Strict-Transport-Security`, a `Content-Security-Policy` that allows scripts from the site only and connections to the site and Cognito, `X-Frame-Options: DENY`, `X-Content-Type-Options` and a referrer policy
 - **Health Checks Run No Code** - `/api/health` and `/api/auth-health` are API Gateway mock integrations, so nothing logs the request or its token
@@ -113,7 +114,9 @@ These are accepted for a sample. Review each before real use.
 - **Default CloudFront certificate** - The `*.cloudfront.net` certificate allows CloudFront's legacy TLS security policy. Use a custom domain with an ACM certificate and `TLSv1.2_2021` to set the minimum TLS version.
 - **Public API endpoint** - API Gateway is a public regional endpoint, because the web console calls it from the browser. Every route except the health checks needs a Cognito token. Add AWS WAF, or a private API, for real use.
 - **One shared knowledge base** - Every signed-in user searches the same knowledge base. Only an administrator, with the upload script, adds documents to it. Use separate knowledge bases or metadata filters if users must not see each other's documents.
-- **Initial password** - The initial user's password is generated once into Secrets Manager and not rotated. Change it after the first sign-in, or delete the user and create your own users.
+- **Initial password** - The initial user's temporary password stays in Secrets Manager after it is replaced; it no longer signs in. Cognito expires an unused temporary password after 7 days: reset it with `aws cognito-idp admin-set-user-password` (without `--permanent`).
+- **Traces include prompts** - The agent's OpenTelemetry traces (CloudWatch Transaction Search) can hold prompts, retrieved passages and replies. Restrict who can read `aws/spans`, or turn tracing off with `ENABLE_TRACING=false`.
+- **Unused VPC** - The network stack creates a VPC with a NAT gateway that no resource in the sample uses yet. Remove the stack if you don't add VPC resources; the NAT gateway is charged by the hour.
 - **Tokens readable by page scripts** - Any script running in the page can read `sessionStorage`. The content security policy limits scripts to the site's own files, and the chat view renders Markdown without raw HTML.
 - **Development dependencies** - `npm audit` reports moderate advisories in `glob` and `minimatch`, used only by the lint and test tooling, never by deployed code. `sharp` (LGPL `libvips` binaries) is an optional Next.js dependency for image optimization, which the static export turns off, so it is not part of the built site.
 
