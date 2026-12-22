@@ -133,18 +133,9 @@ export class CognitoStack extends cdk.Stack {
       accessTokenValidity: cdk.Duration.hours(1), // Short-lived access tokens
       idTokenValidity: cdk.Duration.hours(1), // Short-lived ID tokens
       refreshTokenValidity: cdk.Duration.days(30), // Longer-lived refresh tokens
-      oAuth: {
-        flows: {
-          authorizationCodeGrant: true,
-          implicitCodeGrant: true,
-        },
-        scopes: [cognito.OAuthScope.EMAIL, cognito.OAuthScope.OPENID, cognito.OAuthScope.PROFILE],
-        callbackUrls: [
-          'http://localhost:3000/callback',
-          'https://knowledge-base-rag-agent.aws/callback',
-        ],
-        logoutUrls: ['http://localhost:3000/', 'https://knowledge-base-rag-agent.aws/'],
-      },
+      // The web console signs in through Amplify (SRP); there is no hosted
+      // UI, so no OAuth flows or redirect URLs
+      disableOAuth: true,
     });
 
     // Configure additional security settings on the User Pool Client (T-1)
@@ -217,7 +208,8 @@ export class CognitoStack extends cdk.Stack {
     // Create initial user for easy access
     this.initialUserEmail = 'admin@example.com';
 
-    // Create Secrets Manager secret for initial user password
+    // Create Secrets Manager secret for the initial user's temporary password.
+    // Cognito makes the user replace it at first sign-in.
     // Password meets enhanced policy requirements: 12+ chars, uppercase, lowercase, digits, symbols
     const templateKey = importTemplateKey(this);
     this.initialUserPasswordSecret = new secretsmanager.Secret(this, 'InitialUserPasswordSecret', {
@@ -265,11 +257,7 @@ export class CognitoStack extends cdk.Stack {
     createUserFunction.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
-        actions: [
-          'cognito-idp:AdminCreateUser',
-          'cognito-idp:AdminSetUserPassword',
-          'cognito-idp:AdminGetUser',
-        ],
+        actions: ['cognito-idp:AdminCreateUser'],
         resources: [this.userPool.userPoolArn],
       })
     );
