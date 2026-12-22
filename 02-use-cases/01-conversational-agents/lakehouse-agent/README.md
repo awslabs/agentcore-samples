@@ -133,87 +133,44 @@ To keep the notebooks legible, provider-specific content follows one convention:
 
 ### High-Level Architecture
 
-![Lakehouse Agent Architecture](Lakehouse-agent-architecture.png)
+![Lakehouse Agent architecture with Amazon Cognito](Lakehouse-agent-architecture.png)
 
-> **Note:** These diagrams are simplified and show the original single-gateway
-> Cognito view. The shipped system deploys two gateways (claims GW1 + notes GW2)
-> with two MCP runtimes, supports both Cognito and Okta (`IDP_PROVIDER`), and
-> carries claims identity via a group→role STS exchange (not a forwarded
-> `X-User-Principal` header). See [scenarios.md](scenarios.md) for the accurate
-> mechanism.
+*With `IDP_PROVIDER=cognito`.*
 
-### Authentication flow
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                        User Layer                               │
-│  ┌────────────────┐                                             │
-│  │ Streamlit UI   │ OAuth login via Cognito (USER CREDENTIALS)  │
-│  │ + Cognito Auth │ Client: lakehouse-client                    │
-│  └────────┬───────┘                                             │
-└───────────┼─────────────────────────────────────────────────────┘
-            │ Bearer Token (JWT with user identity)
-            │
-┌───────────▼─────────────────────────────────────────────────────┐
-│                      AI Agent Layer                             │
-│  ┌────────────────┐                                             │
-│  │Lakehouse Agent │ Strands-based conversational agent          │
-│  │ AgentCore      │ Natural language data processing            │
-│  │ Runtime        │ JWT Authorizer validates USER token         │
-│  └────────┬───────┘ Allowed: lakehouse-client (user auth)       │
-└───────────┼─────────────────────────────────────────────────────┘
-            │ Bearer Token + Tool Request
-            │
-┌───────────▼─────────────────────────────────────────────────────┐
-│                Gateway & Policy Layer                           │
-│  ┌──────────────────────────────────────────────────────────┐   │
-│  │  AgentCore Gateway + Interceptor Lambda                  │   │
-│  │  - Validates JWT tokens (USER token from agent)          │   │
-│  │  - Extracts user identity (email)                        │   │
-│  │  - Enforces scope-based tool access                      │   │
-│  │  - Adds user identity to request headers                 │   │
-│  │  JWT Inbound: lakehouse-client (user auth)               │   │
-│  │                                                          │   │
-│  │  OAuth Provider: lakehouse-mcp-m2m-oauth-provider        │   │
-│  │  - Gateway obtains M2M token for MCP Runtime             │   │
-│  │  - Client: lakehouse-m2m-client (M2M only)               │   │
-│  └────────┬─────────────────────────────────────────────────┘   │
-└───────────┼─────────────────────────────────────────────────────┘
-            │ M2M Token + User Identity + Tool Request
-            │
-┌───────────▼─────────────────────────────────────────────────────┐
-│                    Tool Execution Layer                         │
-│  ┌────────────────────────────────────────────────────────────┐ │
-│  │  MCP Server (AgentCore Runtime)                            │ │
-│  │  Athena connector for data queries                         │ │
-│  │  JWT Authorizer validates M2M token                        │ │
-│  │  Allowed: lakehouse-m2m-client (M2M only)                  │ │
-│  │  - Receives user_id from Gateway (X-User-Principal)        │ │
-│  │  - Executes Athena queries                                 │ │
-│  │  - Returns query results                                   │ │
-│  └────────┬───────────────────────────────────────────────────┘ │
-└───────────┼─────────────────────────────────────────────────────┘
-            │ Athena Query
-            │
-┌───────────▼────────────────────────────────────────────────────┐
-│                       Data Layer                               │
-│  ┌──────────────────────────────────────────────────────────┐  │
-│  │  AWS Athena + Glue Data Catalog                          │  │
-│  │  • lakehouse_db database                                 │  │
-│  │  • claims table                                          │  │
-│  │  • users table (metadata)                                │  │
-│  │  • Executes queries and returns results                  │  │
-│  │  • S3 backend for data storage                           │  │
-│  └──────────────────────────────────────────────────────────┘  │
-└────────────────────────────────────────────────────────────────┘
-```
+![Lakehouse Agent architecture with Okta](Lakehouse-agent-architecture-okta.png)
+
+*With `IDP_PROVIDER=okta`. Okta sits outside the AWS Cloud frame because it is not an AWS service.*
+
+### Request flow
+
+The numbers match the badges in both pictures. Where the two identity providers differ, the step says so.
+
+1. The user opens the Streamlit UI.
+2. The user signs in. Cognito: the UI signs the user in against the Cognito user pool. Okta: the browser signs in to Okta with PKCE. The UI keeps the user's access token.
+3. The UI calls the Lakehouse Agent on AgentCore Runtime with that token in the `Authorization` header. The runtime's JWT authorizer checks the token against the chosen identity provider (Cognito: by app client ID; Okta: by audience).
+4. The agent calls Amazon Bedrock for the model.
+5. The agent's MCP client calls the Claims Gateway with the same token. The gateway's JWT authorizer checks it against the chosen identity provider.
+6. The gateway passes each request to the interceptor Lambda. One Lambda icon stands for both claims interceptors: the REQUEST interceptor (steps 6 to 8) and the RESPONSE interceptor, which trims `tools/list` to the tools the caller's group may use and passes every other response through unchanged.
+7. The REQUEST interceptor validates the token and checks the requested tool against the caller's group in the Tenant-role-mapping table (DynamoDB). If the tool is allowed, it calls AWS STS AssumeRole for the group's tenant role. If no tenant role comes back, the request is denied with HTTP 403.
+8. The interceptor returns the request with the user ID and the tenant-role credentials.
+9. The gateway calls the Lakehouse MCP Server on Runtime with its own machine-to-machine token (Cognito: the M2M app client; Okta: client credentials with the `claims.query` scope), plus the user ID and the tenant-role credentials.
+10. The MCP server runs Athena as the tenant role, so the Lake Formation grants for that group apply, and every claims query is filtered on the caller's user ID.
+11. The agent's second MCP client calls the Notes Gateway with the same user token. Its JWT authorizer checks it against the chosen identity provider.
+12. Cognito: the Notes Gateway sends the token to the notes interceptor Lambda. Okta: the Notes Gateway sends the token, through its AgentCore Identity credential provider, to the Okta token endpoint for an on-behalf-of (OBO) token exchange.
+13. Cognito: the notes interceptor returns the caller's `sub`. Okta: Okta returns an OBO token for the same user.
+14. The gateway calls the OpenSearch MCP Server on Runtime. Cognito: with the gateway's M2M token plus the caller's `sub`. Okta: with the OBO token, from which the server reads `sub`.
+15. The server searches OpenSearch Serverless, filtered on the caller's `sub`.
+
+Not numbered: AgentCore Identity holds the gateways' OAuth credential providers. AgentCore Observability sends runtime logs to CloudWatch Logs. Parameter Store holds the deployment's settings. With Cognito only, the optional post-auth Lambda writes each sign-in to the Session logs table, which the admin `query_login_audit` tool reads.
 
 ### Data Flow Example: User Query
 
 ```
 1. User Login
-   Streamlit UI → Cognito → Returns JWT with user identity
+   Streamlit UI → Cognito (or Okta) → Returns JWT with user identity
    JWT contains: {
      "email": "policyholder001@example.com",
+     "cognito:groups": ["policyholders"],   ← Okta: "groups"
      "scope": "lakehouse-api/claims.query"
    }
 
@@ -226,17 +183,16 @@ To keep the notebooks legible, provider-specific content follows one convention:
      Authorization: Bearer <JWT_token>  ← Token in header for JWT validation
    Body:
      {
-       "prompt": "Show me all claims",
-       "bearer_token": "<JWT_token>"    ← Token also in body for agent to use
+       "prompt": "Show me all claims"     ← No token in the body; the agent reads the header
      }
 
 3. Agent Runtime Processing
-   a) JWT Authorizer validates token (signature, expiration, audience)
-   b) Agent code extracts token from payload (JWT authorizer consumes header)
-   c) Agent creates MCP client to Gateway with bearer token
+   a) JWT Authorizer validates token (signature, expiration; client ID on Cognito, audience on Okta)
+   b) Agent code reads the token from the forwarded Authorization header
+   c) Agent creates MCP clients to both gateways (claims and notes) with that token
    d) Agent uses AI to decide which tools to call
 
-   Agent → Gateway
+   Agent → Claims Gateway (its JWT authorizer validates the token first)
    POST /gateway
    Headers:
      Authorization: Bearer <JWT_token>  ← Same token passed through
@@ -248,16 +204,17 @@ To keep the notebooks legible, provider-specific content follows one convention:
    - Validates JWT signature ✓
    - Checks token expiration ✓
    - Extracts user identity: "policyholder001@example.com"
-   - Validates scope: "claims.query" ✓
-   - Adds header: X-User-Principal: policyholder001@example.com
+   - Checks the tool against the caller's group (Tenant-role-mapping) ✓
+   - Assumes the group's tenant role with AWS STS ✓
+   - Adds header: X-User-Identity: policyholder001@example.com (role credentials go in the body)
 
-   Gateway → MCP Server (with user context)
+   Gateway → MCP Server (gateway's own M2M token + user context)
 
 5. Tool Execution
    MCP Server:
-   - Extracts user from X-User-Principal header
-   - Executes Athena query
-   - Query: SELECT * FROM claims WHERE status = 'pending'
+   - Reads user_id and the tenant-role credentials from the request body
+   - Executes the Athena query as the tenant role (Lake Formation grants apply)
+   - Query: SELECT * FROM claims WHERE user_id = ? AND status = 'pending'
    - Returns results
 
 6. Athena Execution
@@ -270,10 +227,10 @@ To keep the notebooks legible, provider-specific content follows one convention:
 
 Key Points:
 ✅ Bearer token in Authorization header (for JWT validation at runtime entry)
-✅ Bearer token also in payload (for agent code to use with Gateway)
-   Note: JWT authorizer consumes Authorization header and doesn't pass it through
+✅ Agent reads the same token from the forwarded Authorization header
+   Note: the payload bearer_token field is only a logged fallback
 ✅ Token validated at agent entry (JWT authorizer)
-✅ Token validated at gateway entry (Interceptor Lambda)
+✅ Token validated at gateway entry (gateway JWT authorizer, then the interceptor Lambda)
 ✅ User identity propagated through entire chain
 ```
 
