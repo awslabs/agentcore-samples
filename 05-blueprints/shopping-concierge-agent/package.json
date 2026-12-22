@@ -28,7 +28,7 @@
     "@aws-amplify/backend-cli": "^1.0.4",
     "@vitejs/plugin-basic-ssl": "^2.1.0",
     "aws-cdk": "^2.110.1",
-    "aws-cdk-lib": "^2.110.1",
+    "aws-cdk-lib": "^2.279.0",
     "constructs": "^10.0.0",
     "typescript": "^5.0.0"
   },
