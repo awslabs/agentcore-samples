@@ -240,12 +240,9 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
     this.runtime.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
-        actions: [
-          'bedrock-agentcore:CreateEvent',
-          'bedrock-agentcore:GetEvent',
-          'bedrock-agentcore:DeleteEvent',
-          'bedrock-agentcore:ListEvents',
-        ],
+        // The agent only records turns (src/memory.py); add read actions here
+        // when it starts reading memory back
+        actions: ['bedrock-agentcore:CreateEvent'],
         resources: [memoryArn],
       })
     );

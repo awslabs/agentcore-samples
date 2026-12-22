@@ -37,6 +37,8 @@ export class MonitoringStack extends cdk.Stack {
       topicName: 'Knowledge-Base-RAG-Agent-Alerts',
       displayName: 'Knowledge Base RAG Agent Alerts',
       masterKey: importTemplateKey(this),
+      // Deny publishing over plain HTTP. Encryption at rest does not do this.
+      enforceSSL: true,
     });
 
     // Add email subscription (replace with actual email or use prop)

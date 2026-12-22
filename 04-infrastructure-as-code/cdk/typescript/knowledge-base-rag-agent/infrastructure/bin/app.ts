@@ -24,7 +24,6 @@ import {
   suppressApiGatewayWarnings,
   suppressCloudFrontWarnings,
   suppressVpcWarnings,
-  suppressSnsWarnings,
 } from '../lib/utils/nag-suppressions';
 
 // Load environment variables
@@ -237,5 +236,4 @@ if (process.env.CDK_NAG_ENABLED === 'true') {
   suppressApiGatewayWarnings(apiStack);
   suppressCloudFrontWarnings(webConsoleStack);
   suppressVpcWarnings(networkStack);
-  suppressSnsWarnings(monitoringStack);
 }

@@ -101,6 +101,26 @@ describe('request security', () => {
     expect(group?.props.KmsKeyId).toBeDefined();
   });
 
+  it('denies publishing to the alert topic without TLS', () => {
+    const policies = ofType('AWS::SNS::TopicPolicy');
+    const denies = policies.flatMap(p =>
+      p.props.PolicyDocument.Statement.filter(
+        (s: any) =>
+          s.Effect === 'Deny' && s.Condition?.Bool?.['aws:SecureTransport'] === 'false'
+      )
+    );
+    expect(denies.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('lets the agent only record memory events', () => {
+    const actions = ofType('AWS::IAM::Policy')
+      .filter(p => p.where.startsWith('AgentCoreRuntimeStack/'))
+      .flatMap(p => p.props.PolicyDocument.Statement)
+      .flatMap((s: any) => [s.Action].flat())
+      .filter((a: string) => a.startsWith('bedrock-agentcore:') && a.endsWith('Event'));
+    expect(actions).toEqual(['bedrock-agentcore:CreateEvent']);
+  });
+
   it('passes API errors through CloudFront unchanged', () => {
     const [dist] = ofType('AWS::CloudFront::Distribution');
     expect(dist.props.DistributionConfig.CustomErrorResponses).toBeUndefined();

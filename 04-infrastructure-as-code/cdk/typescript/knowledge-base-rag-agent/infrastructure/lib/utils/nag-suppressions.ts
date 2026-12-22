@@ -263,17 +263,3 @@ export function suppressVpcWarnings(stack: Stack): void {
     },
   ]);
 }
-
-/**
- * Apply suppressions for SNS warnings
- */
-export function suppressSnsWarnings(stack: Stack): void {
-  // Suppress SNS3: SSL Enforcement
-  // Justification: SNS topics with SSE enabled automatically enforce SSL
-  NagSuppressions.addStackSuppressions(stack, [
-    {
-      id: 'AwsSolutions-SNS3',
-      reason: 'SNS topics with encryption enabled automatically enforce SSL for publishers',
-    },
-  ]);
-}
