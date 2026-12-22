@@ -58,5 +58,9 @@
     "template"
   ],
   "author": "Your Name",
-  "license": "MIT"
+  "license": "MIT",
+  "overrides": {
+    "postcss": "8.5.35",
+    "parse5": "8.1.1"
+  }
 }
