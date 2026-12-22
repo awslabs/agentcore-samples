@@ -234,6 +234,17 @@ Key Points:
 ✅ User identity propagated through entire chain
 ```
 
+### Okta Cross App Access (ID-JAG)
+
+This sample's Okta path does not use Okta Cross App Access (XAA). The Notes Gateway gets its user-scoped token with an OAuth token exchange (RFC 8693): through AgentCore Identity, it sends the user's access token to Okta with a separate exchange client, and Okta returns a token for the same user (steps 12 and 13).
+
+Cross App Access also starts with a token exchange, but a different one: the agent trades the user's ID token for an Identity Assertion JWT Authorization Grant (ID-JAG), then presents it to the target app's own authorization server for an access token. The agent is registered in Okta as an AI Agent, and an Okta admin connects it to the apps it may call for the user.
+
+- To learn ID-JAG on its own, see [06-okta-xaa](../../../01-features/05-authenticate-and-authorize/06-okta-xaa).
+
+- To run the exchange in an AgentCore Gateway interceptor, see [08-okta-xaa-delegation-chain](../../../01-features/05-authenticate-and-authorize/08-okta-xaa-delegation-chain).
+
+
 ---
 
 ## Key Features
