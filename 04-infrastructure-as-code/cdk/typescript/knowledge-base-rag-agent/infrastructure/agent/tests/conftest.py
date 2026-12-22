@@ -6,7 +6,7 @@ import pytest
 # Import the agent's `src` package the way AgentCore does: from the package root.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 POOL_ID = "us-east-1_TestPool"
 CLIENT_ID = "test-client"

@@ -56,7 +56,8 @@ describe('AgentCoreRuntimeStack', () => {
       s =>
         actionsOf(s).includes('kms:Decrypt') &&
         JSON.stringify(s.Resource).includes('EncryptionKeyArn') &&
-        JSON.stringify(s).includes('bedrock.us-east-1.amazonaws.com')
+        (s as unknown as { Condition?: { StringEquals?: Record<string, string> } }).Condition
+          ?.StringEquals?.['kms:ViaService'] === 'bedrock.us-east-1.amazonaws.com'
     );
     expect(decrypt).toHaveLength(1);
     expect(actionsOf(decrypt[0])).toEqual(['kms:Decrypt']);

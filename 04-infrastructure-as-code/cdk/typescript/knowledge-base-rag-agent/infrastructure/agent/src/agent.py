@@ -9,6 +9,7 @@ import os
 
 from strands import Agent
 from strands.models import BedrockModel
+
 from src.tools.knowledge_base import search_knowledge_base
 
 logger = logging.getLogger(__name__)

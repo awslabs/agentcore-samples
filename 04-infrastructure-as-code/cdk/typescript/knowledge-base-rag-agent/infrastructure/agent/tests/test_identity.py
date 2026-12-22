@@ -6,7 +6,6 @@ from unittest import mock
 
 import jwt as pyjwt
 import pytest
-
 from conftest import CLIENT_ID, ISSUER, OTHER_KEY, SIGNING_KEY
 from src import main
 from src.identity import IdentityError, caller_from_context
@@ -52,12 +51,36 @@ def test_header_name_is_case_insensitive():
         context(iss="https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Other"),
         context(exp=int(time.time()) - 60),
         context(token=jwt({"sub": ALICE}, key=OTHER_KEY)),
-        context(token=pyjwt.encode({"sub": ALICE, "token_use": "access", "client_id": CLIENT_ID,
-                                    "iss": ISSUER, "iat": 1, "exp": 4102444800}, None, algorithm="none")),
+        context(
+            token=pyjwt.encode(
+                {
+                    "sub": ALICE,
+                    "token_use": "access",
+                    "client_id": CLIENT_ID,
+                    "iss": ISSUER,
+                    "iat": 1,
+                    "exp": 4102444800,
+                },
+                None,
+                algorithm="none",
+            )
+        ),
         SimpleNamespace(request_headers={"Authorization": "Bearer not-a-jwt"}, session_id=f"{ALICE}-1"),
     ],
-    ids=["no-headers", "empty-headers", "no-context", "not-bearer", "id-token", "no-sub", "other-client",
-         "other-issuer", "expired", "forged-signature", "alg-none", "not-jwt"],
+    ids=[
+        "no-headers",
+        "empty-headers",
+        "no-context",
+        "not-bearer",
+        "id-token",
+        "no-sub",
+        "other-client",
+        "other-issuer",
+        "expired",
+        "forged-signature",
+        "alg-none",
+        "not-jwt",
+    ],
 )
 def test_refuses_without_a_valid_access_token(ctx):
     with pytest.raises(IdentityError):
@@ -93,8 +116,9 @@ def runtime():
         agents.append(agent)
         return agent
 
-    with mock.patch.object(main, "get_memory_manager", return_value=memory), mock.patch.object(
-        main, "create_agent", side_effect=make_agent
+    with (
+        mock.patch.object(main, "get_memory_manager", return_value=memory),
+        mock.patch.object(main, "create_agent", side_effect=make_agent),
     ):
         yield SimpleNamespace(memory=memory, agents=agents)
 

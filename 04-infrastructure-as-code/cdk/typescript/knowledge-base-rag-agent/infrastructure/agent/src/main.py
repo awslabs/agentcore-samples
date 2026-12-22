@@ -11,6 +11,7 @@ import logging
 import os
 
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
+
 from src.agent import create_agent
 from src.identity import IdentityError, caller_from_context
 from src.memory import MemoryManager

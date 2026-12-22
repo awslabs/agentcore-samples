@@ -17,8 +17,9 @@ calling the runtime directly.
 """
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional
+from typing import Any, Optional
 
 import jwt
 
@@ -76,7 +77,7 @@ def _verified_claims(token: str) -> dict:
     return claims
 
 
-def _header(headers: Optional[Mapping[str, str]], name: str) -> str:
+def _header(headers: Mapping[str, str] | None, name: str) -> str:
     for key, value in (headers or {}).items():
         if key.lower() == name.lower():
             return value or ""

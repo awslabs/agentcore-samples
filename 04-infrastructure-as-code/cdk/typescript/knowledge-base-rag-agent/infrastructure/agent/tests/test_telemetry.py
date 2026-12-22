@@ -32,13 +32,20 @@ def recorded_text(monkeypatch, opt_in):
     t = strands_tracer.Tracer()
     messages = [{"role": "user", "content": [{"text": "PROMPT-MARKER"}]}]
     agent = t.start_agent_span(
-        messages=messages, agent_name="a", model_id="m", tools=[], custom_trace_attributes={},
+        messages=messages,
+        agent_name="a",
+        model_id="m",
+        tools=[],
+        custom_trace_attributes={},
         system_prompt="SYSTEM-MARKER",
     )
     model = t.start_model_invoke_span(messages=messages, parent_span=agent, model_id="m")
     t.end_model_invoke_span(
-        model, {"role": "assistant", "content": [{"text": "REPLY-MARKER"}]},
-        {"inputTokens": 1, "outputTokens": 1, "totalTokens": 2}, {"latencyMs": 1}, "end_turn",
+        model,
+        {"role": "assistant", "content": [{"text": "REPLY-MARKER"}]},
+        {"inputTokens": 1, "outputTokens": 1, "totalTokens": 2},
+        {"latencyMs": 1},
+        "end_turn",
     )
     t.end_agent_span(agent, None)
     spans = EXPORTER.get_finished_spans()
