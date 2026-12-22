@@ -42,7 +42,7 @@ describe('encryption and access logging', () => {
       all.filter(r => r.type === 'AWS::Logs::LogGroup').map(g => [g.where.split('/')[1], g])
     );
     const fns = ofType('AWS::Lambda::Function').filter(f => !exempt.test(f.where));
-    expect(fns.length).toBeGreaterThanOrEqual(5);
+    expect(fns.length).toBeGreaterThanOrEqual(4);
     const missing = fns
       .filter(f => {
         const ref = f.props.LoggingConfig?.LogGroup?.Ref;
@@ -68,7 +68,7 @@ describe('encryption and access logging', () => {
     // CDK's own handlers pick their runtime; check the template's functions and layer
     const cdkOwned = /CustomS3AutoDeleteObjects|CustomCDKBucketDeployment|Providerframework/;
     const fns = ofType('AWS::Lambda::Function').filter(f => !cdkOwned.test(f.where));
-    expect(fns.length).toBeGreaterThanOrEqual(3);
+    expect(fns.length).toBeGreaterThanOrEqual(2);
     expect(
       fns.filter(f => f.props.Runtime !== 'nodejs24.x').map(f => `${f.where} ${f.props.Runtime}`)
     ).toEqual([]);

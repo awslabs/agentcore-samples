@@ -14,6 +14,22 @@ from src.tools.knowledge_base import search_knowledge_base
 logger = logging.getLogger(__name__)
 
 
+def guardrail_settings() -> dict:
+    """BedrockModel settings for the guardrail in GUARDRAIL_ID and GUARDRAIL_VERSION."""
+    guardrail_id = os.environ.get("GUARDRAIL_ID")
+    guardrail_version = os.environ.get("GUARDRAIL_VERSION")
+    if not guardrail_id or not guardrail_version:
+        logger.warning("No guardrail configured (GUARDRAIL_ID and GUARDRAIL_VERSION)")
+        return {}
+    return {
+        "guardrail_id": guardrail_id,
+        "guardrail_version": guardrail_version,
+        # Evaluate the user's message, not the knowledge base passages the
+        # agent retrieves; model output is always evaluated.
+        "guardrail_latest_message": True,
+    }
+
+
 def create_agent() -> Agent:
     """
     Create and configure the Strands agent.
@@ -27,11 +43,8 @@ def create_agent() -> Agent:
 
     logger.info(f"Creating agent with model: {model_id} in region: {region}")
 
-    # Configure the Bedrock model
-    model = BedrockModel(
-        model_id=model_id,
-        region_name=region,
-    )
+    # Configure the Bedrock model, with the template's guardrail when set
+    model = BedrockModel(model_id=model_id, region_name=region, **guardrail_settings())
 
     # Define the system prompt
     system_prompt = """You are a helpful AI assistant powered by Amazon Bedrock AgentCore.

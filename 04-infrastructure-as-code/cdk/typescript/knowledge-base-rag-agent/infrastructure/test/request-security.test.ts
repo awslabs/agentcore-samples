@@ -1,0 +1,108 @@
+/**
+ * Request security test
+ *
+ * Synthesizes every stack and checks how requests are authenticated, logged
+ * and served: the agent receives the validated access token, the health
+ * checks run no code, and CloudFront logs access and sends security headers.
+ */
+
+import { synthApp, SynthesizedApp } from './helpers/synth-app';
+
+describe('request security', () => {
+  let app: SynthesizedApp;
+  const all: { where: string; type: string; props: any }[] = [];
+
+  beforeAll(() => {
+    app = synthApp();
+    for (const [stack, t] of Object.entries(app.templates)) {
+      for (const [id, r] of Object.entries<any>(t.Resources ?? {})) {
+        all.push({ where: `${stack}/${id}`, type: r.Type, props: r.Properties ?? {} });
+      }
+    }
+  }, 180000);
+
+  afterAll(() => app?.cleanup());
+
+  const ofType = (type: string) => all.filter(r => r.type === type);
+
+  it('forwards the validated Authorization header to the agent', () => {
+    const [runtime] = ofType('AWS::BedrockAgentCore::Runtime');
+    expect(runtime.props.RequestHeaderConfiguration).toEqual({
+      RequestHeaderAllowlist: ['Authorization'],
+    });
+  });
+
+  it('applies a versioned guardrail with prompt attack and profanity filters', () => {
+    const [g] = ofType('AWS::Bedrock::Guardrail');
+    const filters = g.props.ContentPolicyConfig.FiltersConfig;
+    expect(filters).toContainEqual({
+      Type: 'PROMPT_ATTACK',
+      InputStrength: 'HIGH',
+      OutputStrength: 'NONE',
+    });
+    expect(g.props.WordPolicyConfig.ManagedWordListsConfig).toEqual([{ Type: 'PROFANITY' }]);
+    expect(g.props.KmsKeyArn).toBeDefined();
+    expect(ofType('AWS::Bedrock::GuardrailVersion')).toHaveLength(1);
+    const [runtime] = ofType('AWS::BedrockAgentCore::Runtime');
+    expect(Object.keys(runtime.props.EnvironmentVariables)).toEqual(
+      expect.arrayContaining(['GUARDRAIL_ID', 'GUARDRAIL_VERSION'])
+    );
+  });
+
+  it('answers health checks from API Gateway, with no Lambda behind them', () => {
+    const resources = ofType('AWS::ApiGateway::Resource');
+    const ids = new Set(
+      resources
+        .filter(r => ['health', 'auth-health'].includes(r.props.PathPart))
+        .map(r => r.where.split('/')[1])
+    );
+    expect(ids.size).toBe(2);
+    const methods = ofType('AWS::ApiGateway::Method').filter(m => ids.has(m.props.ResourceId?.Ref));
+    expect(methods).toHaveLength(2);
+    for (const m of methods) expect(m.props.Integration.Type).toBe('MOCK');
+  });
+
+  it('validates the chat request body in API Gateway', () => {
+    const [model] = ofType('AWS::ApiGateway::Model');
+    expect(model.props.Schema.required).toEqual(['message']);
+    expect(model.props.Schema.additionalProperties).toBe(false);
+    expect(model.props.Schema.properties.message.maxLength).toBe(4000);
+    expect(model.props.Schema.properties.sessionId.type).toBe('string');
+    const chat = ofType('AWS::ApiGateway::Method').filter(
+      m => m.props.HttpMethod === 'POST' && m.props.RequestModels
+    );
+    expect(chat).toHaveLength(1);
+    expect(chat[0].props.RequestValidatorId).toBeDefined();
+  });
+
+  it('delivers CloudFront access logs to an encrypted log group', () => {
+    const sources = ofType('AWS::Logs::DeliverySource').filter(s =>
+      JSON.stringify(s.props.ResourceArn).includes(':distribution/')
+    );
+    expect(sources).toHaveLength(1);
+    expect(sources[0].props.LogType).toBe('ACCESS_LOGS');
+    const sourceName = sources[0].props.Name;
+    const deliveries = ofType('AWS::Logs::Delivery').filter(
+      d => d.props.DeliverySourceName === sourceName
+    );
+    expect(deliveries).toHaveLength(1);
+    const destId = deliveries[0].props.DeliveryDestinationArn['Fn::GetAtt'][0];
+    const dest = all.find(r => r.where.endsWith(`/${destId}`))!;
+    const groupId = dest.props.DestinationResourceArn['Fn::GetAtt'][0];
+    const group = all.find(r => r.where.endsWith(`/${groupId}`));
+    expect(group?.props.KmsKeyId).toBeDefined();
+  });
+
+  it('sends HSTS, a content security policy and other security headers', () => {
+    const policies = ofType('AWS::CloudFront::ResponseHeadersPolicy');
+    expect(policies).toHaveLength(1);
+    const h = policies[0].props.ResponseHeadersPolicyConfig.SecurityHeadersConfig;
+    expect(h.StrictTransportSecurity.AccessControlMaxAgeSec).toBe(31536000);
+    expect(h.FrameOptions.FrameOption).toBe('DENY');
+    expect(h.ContentTypeOptions).toBeDefined();
+    const csp = h.ContentSecurityPolicy.ContentSecurityPolicy;
+    expect(csp).toContain("script-src 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).not.toMatch(/script-src[^;]*unsafe/);
+  });
+});

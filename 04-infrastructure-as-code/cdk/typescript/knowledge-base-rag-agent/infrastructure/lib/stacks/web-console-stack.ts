@@ -2,6 +2,7 @@ import * as cdk from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as kms from 'aws-cdk-lib/aws-kms';
+import * as logs from 'aws-cdk-lib/aws-logs';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
@@ -66,9 +67,54 @@ export class WebConsoleStack extends cdk.Stack {
       bedrockApiGateway: apiGateway,
       webBucketOrigin: webBucketOrigin,
       apiStageName: 'v1',
+      // The site loads only its own scripts and talks only to its own /api
+      // path and Cognito. MUI injects style elements, hence 'unsafe-inline'
+      // for styles only.
+      contentSecurityPolicy: [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data:",
+        "font-src 'self' data:",
+        `connect-src 'self' https://cognito-idp.${this.region}.amazonaws.com https://cognito-identity.${this.region}.amazonaws.com`,
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "object-src 'none'",
+      ].join('; '),
     });
 
     const distribution = corsCloudFront.distribution;
+
+    // CloudFront access logs (standard logging v2) to an encrypted log group.
+    // CloudFront log deliveries can be created only in us-east-1, so a stack
+    // in another Region skips them and says so at synth.
+    if (this.region === 'us-east-1') {
+      const accessLogGroup = new logs.LogGroup(this, 'CloudFrontAccessLogGroup', {
+        logGroupName: '/aws/vendedlogs/cloudfront/knowledge-base-rag-agent',
+        encryptionKey,
+        retention: logs.RetentionDays.ONE_WEEK,
+        removalPolicy: cdk.RemovalPolicy.DESTROY,
+      });
+      const logSource = new logs.CfnDeliverySource(this, 'CloudFrontLogSource', {
+        name: 'knowledge-base-rag-agent-cloudfront',
+        logType: 'ACCESS_LOGS',
+        resourceArn: `arn:${this.partition}:cloudfront::${this.account}:distribution/${distribution.distributionId}`,
+      });
+      const logDestination = new logs.CfnDeliveryDestination(this, 'CloudFrontLogDestination', {
+        name: 'knowledge-base-rag-agent-cloudfront-logs',
+        destinationResourceArn: accessLogGroup.logGroupArn,
+      });
+      const logDelivery = new logs.CfnDelivery(this, 'CloudFrontLogDelivery', {
+        deliverySourceName: logSource.name,
+        deliveryDestinationArn: logDestination.attrArn,
+      });
+      logDelivery.addDependency(logSource);
+    } else {
+      cdk.Annotations.of(this).addWarning(
+        'CloudFront access logging is configured only when deploying to us-east-1.'
+      );
+    }
 
     // Create configuration file for the web app
     const webConfig = {

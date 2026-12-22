@@ -9,7 +9,7 @@ import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as path from 'path';
-import { encryptedLogGroup, importTemplateKey } from '../utils/shared-resources';
+import { importTemplateKey } from '../utils/shared-resources';
 // Note: Using standard CDK constructs instead of custom constructs for simplicity
 
 /**
@@ -253,8 +253,27 @@ export class ApiStack extends cdk.Stack {
     // CORS preflight OPTIONS method is automatically added by defaultCorsPreflightOptions
     // No need to manually add OPTIONS method
 
+    // API Gateway rejects a malformed chat request before it reaches Lambda
+    const chatRequestModel = this.api.addModel('ChatRequestModel', {
+      contentType: 'application/json',
+      modelName: 'ChatRequest',
+      schema: {
+        schema: apigateway.JsonSchemaVersion.DRAFT4,
+        type: apigateway.JsonSchemaType.OBJECT,
+        required: ['message'],
+        additionalProperties: false,
+        properties: {
+          message: { type: apigateway.JsonSchemaType.STRING, minLength: 1, maxLength: 4000 },
+          // Omitted on a conversation's first message. API Gateway's validator
+          // rejects a null here even with type [string, null].
+          sessionId: { type: apigateway.JsonSchemaType.STRING, minLength: 33, maxLength: 256 },
+        },
+      },
+    });
+
     // T-3 DoS Protection: Add method-level throttling for chat endpoint
     chatInvokeResource.addMethod('POST', new apigateway.LambdaIntegration(this.chatFunction), {
+      requestModels: { 'application/json': chatRequestModel },
       methodResponses: [
         {
           statusCode: '200',
@@ -291,40 +310,27 @@ export class ApiStack extends cdk.Stack {
       }
     );
 
-    // Create a simple health check Lambda for testing
-    const healthCheckLambda = new lambda.Function(this, 'HealthCheckFunction', {
-      functionName: 'AgentCoreApi-HealthCheck',
-      runtime: lambda.Runtime.NODEJS_24_X,
-      handler: 'index.handler',
-      code: lambda.Code.fromInline(`
-        exports.handler = async (event) => {
-          console.log('Health check called:', JSON.stringify(event, null, 2));
-          return {
-            statusCode: 200,
-            headers: {
-              'Content-Type': 'application/json',
-              'Access-Control-Allow-Origin': '*',
-              'Access-Control-Allow-Methods': 'OPTIONS,GET',
-              'Access-Control-Allow-Headers': 'Content-Type'
-            },
-            body: JSON.stringify({
+    // Health checks answer from API Gateway itself: no Lambda to invoke and
+    // nothing that logs the request, its token or its claims.
+    const healthIntegration = new apigateway.MockIntegration({
+      requestTemplates: { 'application/json': '{"statusCode": 200}' },
+      integrationResponses: [
+        {
+          statusCode: '200',
+          responseTemplates: {
+            'application/json': JSON.stringify({
               status: 'healthy',
-              timestamp: new Date().toISOString(),
-              message: 'API Gateway is working correctly'
-            })
-          };
-        };
-      `),
-      timeout: cdk.Duration.seconds(10),
-      memorySize: 128,
-      // T-3 DoS Protection: Set reserved concurrency for health check function
-      reservedConcurrentExecutions: 10, // Lower limit for health check function
-      logGroup: encryptedLogGroup(this, 'HealthCheckLogGroup', encryptionKey),
+              timestamp: '$context.requestTime',
+              message: 'API Gateway is working correctly',
+            }),
+          },
+        },
+      ],
     });
 
     // Create health check endpoint (no auth required for testing)
     const healthResource = apiRoot.addResource('health');
-    healthResource.addMethod('GET', new apigateway.LambdaIntegration(healthCheckLambda), {
+    healthResource.addMethod('GET', healthIntegration, {
       methodResponses: [
         {
           statusCode: '200',
@@ -337,7 +343,7 @@ export class ApiStack extends cdk.Stack {
 
     // Create authenticated health check endpoint to test Cognito auth
     const authHealthResource = apiRoot.addResource('auth-health');
-    authHealthResource.addMethod('GET', new apigateway.LambdaIntegration(healthCheckLambda), {
+    authHealthResource.addMethod('GET', healthIntegration, {
       methodResponses: [
         {
           statusCode: '200',
@@ -382,11 +388,6 @@ export class ApiStack extends cdk.Stack {
 
     // Grant API Gateway permission to invoke Lambda functions (explicit permissions)
     this.chatFunction.addPermission('ApiGatewayInvoke', {
-      principal: new iam.ServicePrincipal('apigateway.amazonaws.com'),
-      sourceArn: this.api.arnForExecuteApi(),
-    });
-
-    healthCheckLambda.addPermission('ApiGatewayInvokeHealth', {
       principal: new iam.ServicePrincipal('apigateway.amazonaws.com'),
       sourceArn: this.api.arnForExecuteApi(),
     });

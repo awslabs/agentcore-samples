@@ -1,6 +1,8 @@
 import * as cdk from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import * as agentcore from 'aws-cdk-lib/aws-bedrockagentcore';
+import * as bedrock from 'aws-cdk-lib/aws-bedrock';
+import { createHash } from 'crypto';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as kms from 'aws-cdk-lib/aws-kms';
@@ -75,6 +77,47 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       }),
     });
 
+    // Bedrock Guardrail on every model call: blocks prompt attacks in the
+    // user's message, harmful content in either direction, and profanity.
+    const blocked = "Sorry, I can't help with that request.";
+    const filter = (type: string, inputStrength = 'HIGH', outputStrength = 'HIGH') => ({
+      type,
+      inputStrength,
+      outputStrength,
+    });
+    const guardrailPolicies = {
+      blockedInputMessaging: blocked,
+      blockedOutputsMessaging: blocked,
+      contentPolicyConfig: {
+        filtersConfig: [
+          filter('SEXUAL'),
+          filter('VIOLENCE'),
+          filter('HATE'),
+          filter('INSULTS'),
+          filter('MISCONDUCT'),
+          // Prompt attack filtering applies to input only
+          filter('PROMPT_ATTACK', 'HIGH', 'NONE'),
+        ],
+      },
+      wordPolicyConfig: { managedWordListsConfig: [{ type: 'PROFANITY' }] },
+    };
+    const guardrail = new bedrock.CfnGuardrail(this, 'Guardrail', {
+      name: 'knowledge-base-rag-agent',
+      description: 'Content, prompt attack and profanity filters for the RAG agent',
+      kmsKeyArn: encryptionKeyArn,
+      ...guardrailPolicies,
+    });
+    // The description carries a hash of the policies, so changing them
+    // publishes a new version and the agent moves to it.
+    const policiesHash = createHash('sha256')
+      .update(JSON.stringify(guardrailPolicies))
+      .digest('hex')
+      .slice(0, 12);
+    const guardrailVersion = new bedrock.CfnGuardrailVersion(this, 'GuardrailVersion', {
+      guardrailIdentifier: guardrail.attrGuardrailId,
+      description: `Policies ${policiesHash}`,
+    });
+
     // Runtime logs: application logs (each invocation) and usage logs
     // (session resource use). A /aws/vendedlogs/ log group in the same
     // account needs no delivery resource policy.
@@ -94,12 +137,17 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
         props.userPool,
         [props.userPoolClient]
       ),
+      // Forward the validated access token so the agent can take the user from
+      // its sub claim instead of trusting a user ID in the request payload.
+      requestHeaderConfiguration: { allowlistedHeaders: ['Authorization'] },
       // Environment variables for the agent
       environmentVariables: {
         MODEL_ID: modelId,
         KNOWLEDGE_BASE_ID: knowledgeBaseId,
         MEMORY_ID: memoryId,
         AWS_REGION: this.region,
+        GUARDRAIL_ID: guardrail.attrGuardrailId,
+        GUARDRAIL_VERSION: guardrailVersion.attrVersion,
       },
       // Observability: traces from opentelemetry-instrument, plus logs
       tracingEnabled: props.tracingEnabled ?? true,
@@ -136,6 +184,15 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
         effect: iam.Effect.ALLOW,
         actions: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
         resources: modelResources,
+      })
+    );
+
+    // Apply this template's guardrail, and only it
+    this.runtime.addToRolePolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.ALLOW,
+        actions: ['bedrock:ApplyGuardrail'],
+        resources: [guardrail.attrGuardrailArn],
       })
     );
 

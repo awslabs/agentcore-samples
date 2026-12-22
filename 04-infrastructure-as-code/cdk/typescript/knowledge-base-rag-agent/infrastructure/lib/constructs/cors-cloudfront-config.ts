@@ -10,6 +10,8 @@ export interface CorsCloudFrontConfigProps {
   allowedOrigins?: string[];
   webBucketOrigin: cloudfront.IOrigin;
   apiStageName?: string;
+  /** Content-Security-Policy header for every response */
+  contentSecurityPolicy: string;
 }
 
 export class CorsCloudFrontConfig extends Construct {
@@ -46,6 +48,23 @@ export class CorsCloudFrontConfig extends Construct {
         accessControlAllowCredentials: true,
         accessControlMaxAge: cdk.Duration.seconds(600),
         originOverride: true,
+      },
+      securityHeadersBehavior: {
+        strictTransportSecurity: {
+          accessControlMaxAge: cdk.Duration.days(365),
+          includeSubdomains: true,
+          override: true,
+        },
+        contentTypeOptions: { override: true },
+        frameOptions: { frameOption: cloudfront.HeadersFrameOption.DENY, override: true },
+        referrerPolicy: {
+          referrerPolicy: cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN,
+          override: true,
+        },
+        contentSecurityPolicy: {
+          contentSecurityPolicy: props.contentSecurityPolicy,
+          override: true,
+        },
       },
     });
 
