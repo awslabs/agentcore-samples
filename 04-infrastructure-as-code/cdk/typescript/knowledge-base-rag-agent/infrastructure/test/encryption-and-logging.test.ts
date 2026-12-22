@@ -53,15 +53,30 @@ describe('encryption and access logging', () => {
     expect(missing).toEqual([]);
   });
 
-  it('pre-creates encrypted log groups for the agent runtime endpoints', () => {
-    const endpointGroups = ofType('AWS::Logs::LogGroup').filter(g =>
+  it('encrypts and limits retention of the agent runtime endpoint log groups', () => {
+    // AgentCore creates the DEFAULT group itself, so custom resources create
+    // each group if missing and then set the key and retention on it
+    // Each call is a JSON string, joined around tokens such as the runtime ID
+    const callJson = (create: any): string =>
+      typeof create === 'string'
+        ? create
+        : create['Fn::Join'][1].map((p: unknown) => (typeof p === 'string' ? p : 'TOKEN')).join('');
+    const calls = ofType('Custom::AWS')
+      .map(r => JSON.parse(callJson(r.props.Create)))
+      .filter((c: any) => c.service === 'CloudWatchLogs');
+    const byAction = (a: string) => calls.filter((c: any) => c.action === a);
+    expect(byAction('createLogGroup')).toHaveLength(2);
+    expect(byAction('associateKmsKey')).toHaveLength(2);
+    expect(byAction('putRetentionPolicy')).toHaveLength(2);
+    for (const c of byAction('putRetentionPolicy')) expect(c.parameters.retentionInDays).toBe(7);
+    for (const c of byAction('createLogGroup')) {
+      expect(c.ignoreErrorCodesMatching).toBe('ResourceAlreadyExistsException');
+    }
+    // No LogGroup resource for them: it would race AgentCore and fail on create
+    const raced = ofType('AWS::Logs::LogGroup').filter(g =>
       JSON.stringify(g.props.LogGroupName ?? '').includes('/aws/bedrock-agentcore/runtimes/')
     );
-    expect(endpointGroups).toHaveLength(2);
-    for (const g of endpointGroups) {
-      expect(usesKey(g.props.KmsKeyId)).toBe(true);
-      expect(g.props.RetentionInDays).toBe(7);
-    }
+    expect(raced).toEqual([]);
   });
 
   it('runs every template Lambda on a supported Node.js runtime', () => {

@@ -4,12 +4,14 @@ import * as agentcore from 'aws-cdk-lib/aws-bedrockagentcore';
 import * as bedrock from 'aws-cdk-lib/aws-bedrock';
 import { createHash } from 'crypto';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
+import * as cr from 'aws-cdk-lib/custom-resources';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as kms from 'aws-cdk-lib/aws-kms';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as path from 'path';
 import { pythonArm64Bundling } from '../utils/python-arm64-bundling';
+import { encryptedLogGroup } from '../utils/shared-resources';
 
 export interface AgentCoreRuntimeStackProps extends cdk.StackProps {
   userPool: cognito.IUserPool;
@@ -262,17 +264,73 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
     );
 
     // AgentCore writes each endpoint's stdout to
-    // /aws/bedrock-agentcore/runtimes/<runtime id>-<endpoint>, creating the log
-    // group on first invocation, unencrypted and kept forever. Pre-create
-    // them with the template key and a one-week retention.
+    // /aws/bedrock-agentcore/runtimes/<runtime id>-<endpoint>, and creates the
+    // DEFAULT group itself while the runtime starts: unencrypted and kept
+    // forever. A LogGroup resource would race it and fail with AlreadyExists
+    // on a fresh deploy, so after the runtime exists, create each group if
+    // missing and set the template key and a one-week retention either way.
     const runtimeKey = kms.Key.fromKeyArn(this, 'ImportedRuntimeLogKey', encryptionKeyArn);
+    const logSetupLogGroup = encryptedLogGroup(this, 'EndpointLogSetupLogGroup', runtimeKey);
     for (const endpoint of ['DEFAULT', 'default']) {
-      new logs.LogGroup(this, `EndpointLogGroup${endpoint}`, {
-        logGroupName: `/aws/bedrock-agentcore/runtimes/${this.runtime.agentRuntimeId}-${endpoint}`,
-        encryptionKey: runtimeKey,
-        retention: logs.RetentionDays.ONE_WEEK,
-        removalPolicy: cdk.RemovalPolicy.DESTROY,
+      const logGroupName = `/aws/bedrock-agentcore/runtimes/${this.runtime.agentRuntimeId}-${endpoint}`;
+      const logGroupArn = this.formatArn({
+        service: 'logs',
+        resource: 'log-group',
+        resourceName: `${logGroupName}:*`,
+        arnFormat: cdk.ArnFormat.COLON_RESOURCE_NAME,
       });
+      const policy = cr.AwsCustomResourcePolicy.fromStatements([
+        new iam.PolicyStatement({
+          actions: [
+            'logs:CreateLogGroup',
+            'logs:AssociateKmsKey',
+            'logs:PutRetentionPolicy',
+            'logs:DeleteLogGroup',
+          ],
+          resources: [logGroupArn],
+        }),
+      ]);
+      const step = (id: string, call: cr.AwsSdkCall, onDelete?: cr.AwsSdkCall) => {
+        const resource = new cr.AwsCustomResource(this, `EndpointLogGroup${endpoint}${id}`, {
+          onCreate: call,
+          onUpdate: call,
+          onDelete,
+          policy,
+          logGroup: logSetupLogGroup,
+          installLatestAwsSdk: false,
+        });
+        resource.node.addDependency(this.runtime);
+        return resource;
+      };
+      const physicalResourceId = cr.PhysicalResourceId.of(logGroupName);
+      const create = step(
+        'Create',
+        {
+          service: 'CloudWatchLogs',
+          action: 'createLogGroup',
+          parameters: { logGroupName, kmsKeyId: encryptionKeyArn },
+          physicalResourceId,
+          ignoreErrorCodesMatching: 'ResourceAlreadyExistsException',
+        },
+        {
+          service: 'CloudWatchLogs',
+          action: 'deleteLogGroup',
+          parameters: { logGroupName },
+          ignoreErrorCodesMatching: 'ResourceNotFoundException',
+        }
+      );
+      step('Key', {
+        service: 'CloudWatchLogs',
+        action: 'associateKmsKey',
+        parameters: { logGroupName, kmsKeyId: encryptionKeyArn },
+        physicalResourceId,
+      }).node.addDependency(create);
+      step('Retention', {
+        service: 'CloudWatchLogs',
+        action: 'putRetentionPolicy',
+        parameters: { logGroupName, retentionInDays: 7 },
+        physicalResourceId,
+      }).node.addDependency(create);
     }
 
     // Create the default endpoint
