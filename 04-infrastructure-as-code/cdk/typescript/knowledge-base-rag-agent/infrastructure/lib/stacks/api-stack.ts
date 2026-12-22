@@ -17,14 +17,12 @@ import { importTemplateKey } from '../utils/shared-resources';
  *
  * This stack implements multiple layers of protection against Denial of Service attacks:
  *
- * 1. API Gateway Rate Limiting:
- *    - 100 requests/second per user (rate limit)
- *    - 200 requests burst capacity
- *    - 10,000 requests/day quota per user
+ * 1. API Gateway stage throttling: 100 requests/second, 200 burst. The
+ *    limit is shared by every caller, not per user, so one client can use
+ *    all of it; add AWS WAF rate-based rules for per-client limits.
  *
  * 2. Lambda Reserved Concurrency:
  *    - Chat Function: 50 concurrent executions max
- *    - Health Check Function: 10 concurrent executions max
  *    - Setup Functions: 5 concurrent executions max
  *
  * 3. Request Validation:
@@ -402,12 +400,11 @@ export class ApiStack extends cdk.Stack {
       parameterName: `${paramPrefix}/RateLimitConfig`,
       description: 'API Gateway rate limiting configuration for DoS protection (T-3)',
       stringValue: JSON.stringify({
+        scope: 'stage, shared by all callers',
         rateLimit: 100,
         burstLimit: 200,
-        dailyQuota: 10000,
         lambdaConcurrency: {
           chatFunction: 50,
-          healthCheckFunction: 10,
         },
       }),
     });

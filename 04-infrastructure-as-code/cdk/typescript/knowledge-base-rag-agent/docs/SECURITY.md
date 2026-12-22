@@ -35,7 +35,7 @@ This Bedrock AgentCore Template implements security controls following AWS best 
 - **CloudFront OAC** - Modern origin access control (not deprecated OAI)
 - **S3 Public Access Blocked** - All buckets secured with proper access policies
 - **CORS Configuration** - `CORS_ORIGINS` defaults to `*`; restrict it to your web console's origin
-- **Rate Limiting** - API Gateway stage throttling for every caller (100 req/sec, 200 burst)
+- **Rate Limiting** - API Gateway stage throttling (100 req/sec, 200 burst). The limit is shared by all callers, not per user; add AWS WAF rate-based rules for per-client limits
 - **Request Validation** - API Gateway checks the chat request body against a JSON schema (`message` 1-4000 characters, no other fields) before Lambda runs
 - **Security Headers** - CloudFront adds `Strict-Transport-Security`, a `Content-Security-Policy` that allows scripts from the site only and connections to the site and Cognito, `X-Frame-Options: DENY`, `X-Content-Type-Options` and a referrer policy
 - **Health Checks Run No Code** - `/api/health` and `/api/auth-health` are API Gateway mock integrations, so nothing logs the request or its token
