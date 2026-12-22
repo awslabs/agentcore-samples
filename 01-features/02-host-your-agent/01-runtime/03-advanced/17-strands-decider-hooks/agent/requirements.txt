@@ -2,5 +2,5 @@
 # the Dockerfile, where it's installed from the CPU-only index.
 strands-decider[cpu]==0.3.0
 bedrock-agentcore==1.25.4
-transformers==5.22.2
+transformers==5.25.0
 peft==0.21.2
