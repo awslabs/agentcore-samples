@@ -106,10 +106,9 @@ const Chat: React.FC = () => {
           ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
           ...(accessToken ? { 'X-AgentCore-Token': accessToken } : {}),
         },
-        body: JSON.stringify({
-          message,
-          sessionId,
-        }),
+        // Leave sessionId out until the API has issued one: API Gateway
+        // validates the body and accepts only a string there
+        body: JSON.stringify(sessionId ? { message, sessionId } : { message }),
       });
 
       if (!response.ok) {

@@ -1,3 +1,5 @@
+import { DEFAULT_API_URL } from './amplify-config';
+
 // Utility to load configuration from config.json
 let configCache: any = null;
 
@@ -26,5 +28,7 @@ export const loadConfig = async (): Promise<any> => {
 
 export const getApiUrl = async (): Promise<string> => {
   const config = await loadConfig();
-  return config.NEXT_PUBLIC_BEDROCK_AGENT_API_URL || config.apiUrl || 'https://fcozro5za9.execute-api.us-east-1.amazonaws.com/v1';
+  // Default to the site's own /api path, never a fixed host: the request
+  // carries the user's ID token.
+  return config.NEXT_PUBLIC_BEDROCK_AGENT_API_URL || config.apiUrl || DEFAULT_API_URL;
 };
