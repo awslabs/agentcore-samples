@@ -12,6 +12,7 @@ import os
 
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from src.agent import create_agent
+from src.identity import IdentityError, caller_from_context
 from src.memory import MemoryManager
 
 # Configure logging
@@ -21,17 +22,10 @@ logger = logging.getLogger(__name__)
 # Create the AgentCore app
 app = BedrockAgentCoreApp()
 
-# Initialize the agent (lazy initialization)
-_agent = None
+# One memory client per process. The agent itself is built per invocation:
+# a Strands Agent keeps its conversation in memory, and one runtime process
+# can serve several users' sessions.
 _memory_manager = None
-
-
-def get_agent():
-    """Lazy initialization of the agent."""
-    global _agent
-    if _agent is None:
-        _agent = create_agent()
-    return _agent
 
 
 def get_memory_manager():
@@ -46,25 +40,30 @@ def get_memory_manager():
 
 
 @app.entrypoint
-def invoke(payload: dict) -> dict:
+def invoke(payload: dict, context=None) -> dict:
     """
     Handler for agent invocation.
 
     Args:
         payload: Request payload containing:
             - prompt: User message
-            - session_id: Optional session ID for conversation continuity
-            - user_id: Optional user ID for personalization
+        context: AgentCore request context. The user comes from the access
+            token AgentCore validated, and the session from the runtime
+            session header; payload user_id and session_id are ignored.
 
     Returns:
         Response containing the agent's reply
     """
     try:
-        # Extract request parameters
-        prompt = payload.get("prompt", "")
-        session_id = payload.get("session_id", "default")
-        user_id = payload.get("user_id", "anonymous")
+        caller = caller_from_context(context)
+    except IdentityError as e:
+        logger.warning(f"Refused invocation: {e}")
+        return {"response": "Not authorized.", "status": "error"}
 
+    user_id = caller.user_id
+    session_id = caller.session_id
+    try:
+        prompt = payload.get("prompt", "")
         if not prompt:
             return {
                 "response": "Please provide a prompt.",
@@ -72,10 +71,9 @@ def invoke(payload: dict) -> dict:
                 "status": "error",
             }
 
-        logger.info(f"Processing request - session: {session_id}, user: {user_id}")
+        logger.info(f"Processing request - session: {session_id[:8]}..., user: {user_id[:8]}...")
 
-        # Get agent and memory manager
-        agent = get_agent()
+        agent = create_agent()
         memory_manager = get_memory_manager()
 
         # Retrieve conversation history from memory
@@ -87,13 +85,8 @@ def invoke(payload: dict) -> dict:
         relevant_memories = memory_manager.retrieve_memories(actor_id=user_id, query=prompt)
 
         # Build context for the agent
-        context = _build_context(conversation_history, relevant_memories)
-
-        # Invoke the agent
-        if context:
-            full_prompt = f"{context}\n\nUser: {prompt}"
-        else:
-            full_prompt = prompt
+        history = _build_context(conversation_history, relevant_memories)
+        full_prompt = f"{history}\n\nUser: {prompt}" if history else prompt
 
         response = agent(full_prompt)
 
@@ -115,7 +108,7 @@ def invoke(payload: dict) -> dict:
             assistant_message=response_text,
         )
 
-        logger.info(f"Request completed - session: {session_id}")
+        logger.info(f"Request completed - session: {session_id[:8]}...")
 
         return {
             "response": response_text,
@@ -123,11 +116,12 @@ def invoke(payload: dict) -> dict:
             "status": "success",
         }
 
-    except Exception as e:
-        logger.error(f"Error processing request: {str(e)}", exc_info=True)
+    except Exception:
+        # The detail goes to the log only; the caller gets a generic message.
+        logger.exception("Error processing request")
         return {
-            "response": f"An error occurred: {str(e)}",
-            "session_id": payload.get("session_id", "default"),
+            "response": "Sorry, something went wrong. Please try again.",
+            "session_id": session_id,
             "status": "error",
         }
 

@@ -1,0 +1,118 @@
+"""Tests for the caller identity and session binding (src/identity.py, src/main.py)."""
+
+import base64
+import json
+from types import SimpleNamespace
+from unittest import mock
+
+import pytest
+
+from src import main
+from src.identity import IdentityError, caller_from_context
+
+ALICE = "11111111-aaaa-4aaa-8aaa-111111111111"
+BOB = "22222222-bbbb-4bbb-8bbb-222222222222"
+
+
+def jwt(claims: dict) -> str:
+    def part(obj):
+        return base64.urlsafe_b64encode(json.dumps(obj).encode()).rstrip(b"=").decode()
+
+    return f"{part({'alg': 'RS256'})}.{part(claims)}.signature"
+
+
+def context(sub=ALICE, session=None, token_use="access", header="Authorization", scheme="Bearer"):
+    claims = {"sub": sub, "token_use": token_use, "client_id": "client"}
+    return SimpleNamespace(
+        request_headers={header: f"{scheme} {jwt(claims)}"},
+        session_id=session if session is not None else f"{sub}-1766300000000-0123456789abcdef",
+    )
+
+
+def test_user_comes_from_the_token_and_session_from_the_runtime():
+    caller = caller_from_context(context())
+    assert caller.user_id == ALICE
+    assert caller.session_id.startswith(f"{ALICE}-")
+
+
+def test_header_name_is_case_insensitive():
+    assert caller_from_context(context(header="authorization")).user_id == ALICE
+
+
+@pytest.mark.parametrize(
+    "ctx",
+    [
+        SimpleNamespace(request_headers=None, session_id=f"{ALICE}-1"),
+        SimpleNamespace(request_headers={}, session_id=f"{ALICE}-1"),
+        None,
+        context(scheme="Basic"),
+        context(token_use="id"),
+        context(sub=""),
+        SimpleNamespace(request_headers={"Authorization": "Bearer not-a-jwt"}, session_id=f"{ALICE}-1"),
+        SimpleNamespace(request_headers={"Authorization": "Bearer a.%%%.c"}, session_id=f"{ALICE}-1"),
+    ],
+    ids=["no-headers", "empty-headers", "no-context", "not-bearer", "id-token", "no-sub", "not-jwt", "bad-claims"],
+)
+def test_refuses_without_a_usable_access_token(ctx):
+    with pytest.raises(IdentityError):
+        caller_from_context(ctx)
+
+
+@pytest.mark.parametrize(
+    "session",
+    [f"{BOB}-1766300000000-0123456789abcdef", ALICE, "", f"x{ALICE}-1", "default"],
+    ids=["other-users-session", "bare-sub", "empty", "prefix-not-at-start", "default"],
+)
+def test_refuses_a_session_the_caller_does_not_own(session):
+    with pytest.raises(IdentityError):
+        caller_from_context(context(session=session))
+
+
+@pytest.fixture
+def runtime():
+    """main.invoke with the model and memory replaced by fakes."""
+    memory = mock.Mock()
+    memory.get_conversation_history.return_value = []
+    memory.retrieve_memories.return_value = []
+    agents = []
+
+    def make_agent():
+        agent = mock.Mock(return_value=SimpleNamespace(message={"content": [{"text": "answer"}]}))
+        agents.append(agent)
+        return agent
+
+    with mock.patch.object(main, "get_memory_manager", return_value=memory), mock.patch.object(
+        main, "create_agent", side_effect=make_agent
+    ):
+        yield SimpleNamespace(memory=memory, agents=agents)
+
+
+def test_payload_user_and_session_are_ignored(runtime):
+    result = main.invoke({"prompt": "hi", "user_id": BOB, "session_id": f"{BOB}-1"}, context())
+    assert result["status"] == "success"
+    for call in runtime.memory.method_calls:
+        assert call.kwargs["actor_id"] == ALICE
+        if "session_id" in call.kwargs:
+            assert call.kwargs["session_id"].startswith(f"{ALICE}-")
+
+
+def test_refused_invocation_touches_nothing(runtime):
+    result = main.invoke({"prompt": "hi", "user_id": ALICE}, context(session=f"{BOB}-1"))
+    assert result == {"response": "Not authorized.", "status": "error"}
+    assert runtime.memory.method_calls == []
+    assert runtime.agents == []
+
+
+def test_each_invocation_gets_its_own_agent(runtime):
+    main.invoke({"prompt": "first"}, context())
+    main.invoke({"prompt": "second"}, context(sub=BOB))
+    assert len(runtime.agents) == 2
+    assert runtime.agents[0] is not runtime.agents[1]
+    runtime.agents[1].assert_called_once_with("second")
+
+
+def test_errors_do_not_reach_the_caller(runtime):
+    runtime.memory.retrieve_memories.side_effect = RuntimeError("arn:aws:secret internal detail")
+    result = main.invoke({"prompt": "hi"}, context())
+    assert result["status"] == "error"
+    assert "internal detail" not in result["response"]

@@ -1,8 +1,8 @@
-# Bedrock AgentCore Runtime SDK
-bedrock-agentcore>=0.1.0
+# Bedrock AgentCore Runtime SDK (request context with forwarded headers)
+bedrock-agentcore>=1.30.0
 
-# Strands Agents SDK
-strands-agents>=0.1.0
+# Strands Agents SDK (guardrail_latest_message)
+strands-agents>=1.70.0
 
 # AWS SDK (managedSearchConfiguration for managed knowledge bases)
 boto3>=1.45.5

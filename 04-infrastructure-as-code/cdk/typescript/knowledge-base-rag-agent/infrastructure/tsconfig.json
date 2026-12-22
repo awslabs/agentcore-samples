@@ -11,6 +11,6 @@
     "noUnusedParameters": false,
     "strictPropertyInitialization": false
   },
-  "include": ["bin/**/*.ts", "lib/**/*.ts", "test/**/*.ts", "src/functions/chat/headers.ts"],
+  "include": ["bin/**/*.ts", "lib/**/*.ts", "test/**/*.ts", "src/functions/chat/headers.ts", "src/functions/chat/token-binding.ts"],
   "exclude": ["node_modules", "cdk.out", "dist", "coverage"]
 }

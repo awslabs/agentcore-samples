@@ -3,6 +3,7 @@ import { DynamoDBClient, PutItemCommand, QueryCommand } from '@aws-sdk/client-dy
 import { Logger } from '@aws-lambda-powertools/logger';
 import { randomBytes } from 'crypto';
 import { getHeader } from './headers';
+import { accessTokenMismatch } from './token-binding';
 
 // Initialize logger for security audit trails
 const logger = new Logger({ serviceName: 'chat-service' });
@@ -22,6 +23,8 @@ interface ChatResponse {
 interface AuthContext {
   userId: string;
   email?: string;
+  /** App client ID the verified ID token was issued to */
+  clientId?: string;
 }
 
 // Security validation errors
@@ -53,7 +56,6 @@ function extractUserContext(event: APIGatewayProxyEvent): AuthContext {
   if (!userId) {
     logger.error('Missing user ID in JWT claims', {
       requestId: event.requestContext.requestId,
-      claims: event.requestContext.authorizer?.claims,
     });
     throw new AuthorizationError('Invalid authentication token - missing user ID');
   }
@@ -64,7 +66,7 @@ function extractUserContext(event: APIGatewayProxyEvent): AuthContext {
     requestId: event.requestContext.requestId,
   });
 
-  return { userId, email };
+  return { userId, email, clientId: event.requestContext.authorizer?.claims?.aud };
 }
 
 /**
@@ -122,7 +124,9 @@ function sanitizeInput(input: string): string {
 async function invokeAgentCoreRuntime(
   runtimeArn: string,
   sessionId: string,
-  payload: { prompt: string; session_id: string; user_id: string },
+  // The agent takes the user from the access token and the session from the
+  // session header, so the payload carries only the prompt
+  payload: { prompt: string },
   bearerToken: string
 ): Promise<string> {
   const region = process.env.AWS_REGION || 'us-east-1';
@@ -344,36 +348,23 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       throw new AuthorizationError('Missing X-AgentCore-Token header');
     }
 
-    // Use the access token for AgentCore Runtime (it validates 'client_id' claim)
-    const bearerToken = accessToken;
-
-    // Debug: decode and log token claims (without signature verification)
-    try {
-      const tokenParts = bearerToken.split('.');
-      if (tokenParts.length === 3) {
-        const payload = JSON.parse(Buffer.from(tokenParts[1], 'base64').toString('utf-8'));
-        logger.info('Token claims', {
-          token_use: payload.token_use,
-          client_id: payload.client_id,
-          aud: payload.aud,
-          iss: payload.iss,
-          requestId,
-        });
-      }
-    } catch (e) {
-      logger.warn('Could not decode token for debugging', { error: (e as Error).message });
+    // The access token must belong to the user the authorizer verified
+    const mismatch = accessTokenMismatch(accessToken, {
+      sub: userContext.userId,
+      aud: userContext.clientId,
+    });
+    if (mismatch) {
+      logger.warn('Refused X-AgentCore-Token', { reason: mismatch, requestId });
+      throw new AuthorizationError('X-AgentCore-Token does not match the signed-in user');
     }
+    const bearerToken = accessToken;
 
     const runtimeArn = process.env.AGENTCORE_RUNTIME_ARN!;
 
     const responseText = await invokeAgentCoreRuntime(
       runtimeArn,
       currentSessionId,
-      {
-        prompt: message,
-        session_id: currentSessionId,
-        user_id: userContext.userId,
-      },
+      { prompt: message },
       bearerToken
     );
 
