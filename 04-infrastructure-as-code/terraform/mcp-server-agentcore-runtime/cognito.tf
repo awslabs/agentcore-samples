@@ -18,6 +18,18 @@ resource "aws_cognito_user_pool" "mcp_user_pool" {
     attribute_data_type = "String"
     required            = false
     mutable             = true
+
+    string_attribute_constraints {
+      min_length = 0
+      max_length = 2048
+    }
+  }
+
+  # A user pool's schema can't change after creation. Ignore schema drift so
+  # pools created before string_attribute_constraints was declared (which
+  # Terraform otherwise tries, and fails, to update) apply cleanly again.
+  lifecycle {
+    ignore_changes = [schema]
   }
 
   tags = {
