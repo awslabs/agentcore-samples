@@ -83,11 +83,13 @@ describe('request security', () => {
     expect(model.props.Schema.additionalProperties).toBe(false);
     expect(model.props.Schema.properties.message.maxLength).toBe(4000);
     expect(model.props.Schema.properties.sessionId.type).toBe('string');
-    const chat = ofType('AWS::ApiGateway::Method').filter(
-      m => m.props.HttpMethod === 'POST' && m.props.RequestModels
-    );
-    expect(chat).toHaveLength(1);
-    expect(chat[0].props.RequestValidatorId).toBeDefined();
+    // Every POST route takes that body; none may skip validation
+    const posts = ofType('AWS::ApiGateway::Method').filter(m => m.props.HttpMethod === 'POST');
+    expect(posts.length).toBeGreaterThanOrEqual(2);
+    for (const m of posts) {
+      expect(m.props.RequestModels?.['application/json']).toBeDefined();
+      expect(m.props.RequestValidatorId).toBeDefined();
+    }
   });
 
   it('delivers CloudFront access logs to an encrypted log group', () => {

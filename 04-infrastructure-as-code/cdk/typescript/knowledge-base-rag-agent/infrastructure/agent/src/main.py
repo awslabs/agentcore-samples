@@ -23,6 +23,9 @@ logger = logging.getLogger(__name__)
 # Create the AgentCore app
 app = BedrockAgentCoreApp()
 
+# The chat API's limit (API Gateway request model and the chat Lambda)
+MAX_PROMPT_LENGTH = 4000
+
 # One memory client per process. The agent itself is built per invocation:
 # a Strands Agent keeps its conversation in memory, and one runtime process
 # can serve several users' sessions.
@@ -64,10 +67,14 @@ def invoke(payload: dict, context=None) -> dict:
     user_id = caller.user_id
     session_id = caller.session_id
     try:
-        prompt = payload.get("prompt", "")
-        if not prompt:
+        prompt = payload.get("prompt", "") if isinstance(payload, dict) else ""
+        # The runtime is reachable directly, not only through the chat API, so
+        # apply the API's checks here too: a string of 1 to MAX_PROMPT_LENGTH
+        # characters. A list of content blocks would let the caller mark which
+        # part the guardrail evaluates.
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > MAX_PROMPT_LENGTH:
             return {
-                "response": "Please provide a prompt.",
+                "response": f"Please provide a prompt of 1 to {MAX_PROMPT_LENGTH} characters.",
                 "session_id": session_id,
                 "status": "error",
             }

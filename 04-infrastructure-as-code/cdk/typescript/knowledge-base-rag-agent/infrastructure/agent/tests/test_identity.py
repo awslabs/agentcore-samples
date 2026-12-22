@@ -152,3 +152,34 @@ def test_errors_do_not_reach_the_caller(runtime):
     result = main.invoke({"prompt": "hi"}, context())
     assert result["status"] == "error"
     assert "internal detail" not in result["response"]
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        [{"guardContent": {"text": {"text": "hello"}}}, {"text": "unfiltered"}],
+        {"text": "hi"},
+        42,
+        "",
+        "   ",
+        "x" * (main.MAX_PROMPT_LENGTH + 1),
+    ],
+    ids=["content-block-list", "dict", "number", "empty", "blank", "too-long"],
+)
+def test_refuses_a_prompt_the_chat_api_would_refuse(runtime, prompt):
+    # The runtime is reachable directly, so it applies the chat API's checks itself
+    result = main.invoke({"prompt": prompt}, context())
+    assert result["status"] == "error"
+    assert runtime.agents == []
+    assert runtime.memory.method_calls == []
+
+
+def test_accepts_a_prompt_at_the_length_limit(runtime):
+    result = main.invoke({"prompt": "x" * main.MAX_PROMPT_LENGTH}, context())
+    assert result["status"] == "success"
+    runtime.agents[0].assert_called_once_with("x" * main.MAX_PROMPT_LENGTH)
+
+
+def test_refuses_a_payload_that_is_not_an_object(runtime):
+    assert main.invoke(["not", "a", "dict"], context())["status"] == "error"
+    assert runtime.agents == []

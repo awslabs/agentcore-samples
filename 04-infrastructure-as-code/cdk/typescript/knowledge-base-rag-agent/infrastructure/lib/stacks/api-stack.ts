@@ -245,6 +245,12 @@ export class ApiStack extends cdk.Stack {
       },
     });
 
+    // One validator for every route that takes the chat body
+    const bodyValidator = this.api.addRequestValidator('BodyValidator', {
+      validateRequestBody: true,
+      validateRequestParameters: true,
+    });
+
     // T-3 DoS Protection: Add method-level throttling for chat endpoint
     chatInvokeResource.addMethod('POST', new apigateway.LambdaIntegration(this.chatFunction), {
       requestModels: { 'application/json': chatRequestModel },
@@ -259,10 +265,7 @@ export class ApiStack extends cdk.Stack {
       authorizer,
       authorizationType: apigateway.AuthorizationType.COGNITO,
       // Method-level throttling provides additional protection beyond usage plan
-      requestValidatorOptions: {
-        validateRequestBody: true,
-        validateRequestParameters: true,
-      },
+      requestValidator: bodyValidator,
     });
 
     // Create knowledge base endpoints
@@ -281,6 +284,9 @@ export class ApiStack extends cdk.Stack {
         ],
         authorizer,
         authorizationType: apigateway.AuthorizationType.COGNITO,
+        // Same handler and body as chat, so the same validation
+        requestModels: { 'application/json': chatRequestModel },
+        requestValidator: bodyValidator,
       }
     );
 
