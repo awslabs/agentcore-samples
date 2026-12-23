@@ -17,7 +17,7 @@ when {
   context has input
   && !(context.input has reason)
   && context.input has total
-  && context.input.total >= 2000
+  && context.input.total.greaterThanOrEqual(decimal("2000.0"))
 };
 ```
 
@@ -29,7 +29,7 @@ The guardrail must be independent of the agents. Gating on the input means the `
 
 1. **Guard `context has input` FIRST.** Referencing `context.input` unconditionally fails the policy-engine *create* for actions like `AgentCore::Action::"Http"` that carry no `input` attribute — and `IGNORE_ALL_FINDINGS` does **not** suppress that. Cedar `&&` short-circuits, so the `has input` guard must come first.
 2. **Scope to the save path.** A bare `total >= 2000` would block *every* tool carrying a `total`, including `human_review` (the safe fallback). `!(context.input has reason)` scopes it: `save_expense` has no `reason`, `human_review` requires one.
-3. **Fail closed on ambiguity.** A fractional total makes the decimal-vs-Long comparison error; the forbid then fails closed and routes that save to review — a safe, conservative "when in doubt, review."
+3. **Compare as `decimal`.** `total` is a JSON Schema `number`, which Cedar types as `decimal`. Cedar has no `>=` for `decimal`, so the threshold uses `.greaterThanOrEqual(decimal("2000.0"))`. Writing `>= 2000` compares a `decimal` with a `Long`: every evaluation errors, the forbid fails closed, and every `save_expense` is denied — including a $15.90 coffee.
 
 ## Alternatives Considered
 

@@ -77,3 +77,12 @@ def parse_payload(payload: Any) -> dict:
             except (json.JSONDecodeError, TypeError):
                 pass  # natural-language prompt — keep as-is
     return payload
+
+
+def decimal_arg(value):
+    """Send a tool `number` as a float. Cedar types a JSON Schema `number` as
+    `decimal`, and the Gateway rejects an integer literal for it ("numeric
+    parameters must include a decimal point"), so 12 has to go out as 12.0."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return value
+    return float(value)

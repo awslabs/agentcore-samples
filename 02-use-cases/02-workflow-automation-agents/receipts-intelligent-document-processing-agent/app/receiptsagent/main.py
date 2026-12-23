@@ -34,7 +34,7 @@ from memory.session import get_memory_session_manager
 from mcp.client.streamable_http import streamablehttp_client
 from model.ladder import classify_model_error, get_active_rung, next_rung, rung_for
 from model.load import load_model
-from parsing import build_run_event, parse_payload
+from parsing import build_run_event, decimal_arg, parse_payload
 from strands import Agent
 from strands.tools.mcp import MCPClient
 from tools.ocr import analyze_receipt
@@ -301,7 +301,7 @@ def _process(payload, context=None):
             "merchant": expense["merchant"],
             "transaction_date": expense["transaction_date"],
             "currency": expense["currency"],
-            "total": expense["total"],
+            "total": decimal_arg(expense["total"]),
             "category": expense["category"],
             "line_items": expense["line_items"],
             "rung": rung,
@@ -318,9 +318,9 @@ def _process(payload, context=None):
                 name=save_name,
                 arguments={
                     **common,
-                    "subtotal": expense["subtotal"],
-                    "tax": expense["tax"],
-                    "tip": expense["tip"],
+                    "subtotal": decimal_arg(expense["subtotal"]),
+                    "tax": decimal_arg(expense["tax"]),
+                    "tip": decimal_arg(expense["tip"]),
                     "payment_method": expense["payment_method"],
                     "status": "processed",
                 },

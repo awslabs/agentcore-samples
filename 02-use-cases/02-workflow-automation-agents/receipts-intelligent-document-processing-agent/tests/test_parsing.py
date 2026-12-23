@@ -4,7 +4,7 @@ stub. No AWS, no runtime; pure-function tests."""
 import json
 
 import pytest
-from parsing import parse_payload
+from parsing import decimal_arg, parse_payload
 
 pytestmark = pytest.mark.unit
 
@@ -53,3 +53,16 @@ def test_real_payload_with_prompt_key_not_clobbered():
 def test_non_str_non_dict_coerced_to_prompt(bad):
     out = parse_payload(bad)
     assert "prompt" in out
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [(12, "12.0"), (2000, "2000.0"), (15.9, "15.9"), (0, "0.0")],
+)
+def test_decimal_arg_serializes_with_a_decimal_point(value, expected):
+    assert json.dumps(decimal_arg(value)) == expected
+
+
+@pytest.mark.parametrize("value", [None, "12", True])
+def test_decimal_arg_leaves_non_numbers_alone(value):
+    assert decimal_arg(value) is value
