@@ -17,6 +17,7 @@ import uuid
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 
 REGION = os.environ.get("AWS_REGION", "us-west-2")
 STACK = os.environ.get("RECEIPTS_STACK", "AgentCore-ReceiptsAgent-dev")
@@ -28,7 +29,7 @@ def _outputs():
     cfn = boto3.client("cloudformation", region_name=REGION)
     try:
         outs = cfn.describe_stacks(StackName=STACK)["Stacks"][0].get("Outputs", [])
-    except Exception:
+    except ClientError:
         pytest.skip(f"stack {STACK} not deployed")
     return {o["OutputKey"]: o["OutputValue"] for o in outs}
 

@@ -30,8 +30,8 @@ from config import (
 )
 from gateway_auth import get_gateway_token
 from identity import verify_identity
-from memory.session import get_memory_session_manager
 from mcp.client.streamable_http import streamablehttp_client
+from memory.session import get_memory_session_manager
 from model.ladder import classify_model_error, get_active_rung, next_rung, rung_for
 from model.load import load_model
 from parsing import build_run_event, decimal_arg, parse_payload
@@ -132,7 +132,7 @@ def invoke(payload, context):
     user_id = parsed.get("user_id", "anonymous")
     try:
         result = _process(payload)
-    except Exception as exc:  # noqa: BLE001 — record the failure, then re-raise
+    except Exception as exc:
         log.error("unhandled processing error: %s", exc)
         _emit_run_ledger(s3_uri, user_id, {"status": "error", "error": str(exc)})
         raise
@@ -185,7 +185,7 @@ def _process(payload, context=None):
     # 1) OCR.
     try:
         ocr = analyze_receipt(s3_uri)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - any OCR failure returns an error result
         log.error("OCR failed: %s", exc)
         return {"error": f"OCR failed: {exc}", "s3_uri": s3_uri, "rung": rung}
 
@@ -198,7 +198,7 @@ def _process(payload, context=None):
     if features.get("memoryRead"):
         try:
             session_manager = get_memory_session_manager(session_id, user_id)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - memory is optional; run without it
             log.warning("Memory unavailable: %s", exc)
 
     extractor_prompt = (
@@ -553,7 +553,7 @@ def _is_denied(result) -> bool:
     """
     try:
         status = result.get("status") if isinstance(result, dict) else getattr(result, "status", None)
-    except Exception:
+    except Exception:  # noqa: BLE001 - an unreadable result is treated as not denied by status
         status = None
     if status == "error":
         return True
@@ -564,7 +564,7 @@ def _is_denied(result) -> bool:
 def _stringify(result) -> str:
     try:
         return json.dumps(result, default=str)[:2000]
-    except Exception:
+    except (TypeError, ValueError):
         return str(result)[:2000]
 
 
