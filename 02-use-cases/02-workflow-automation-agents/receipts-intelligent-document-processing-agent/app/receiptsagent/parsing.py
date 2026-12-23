@@ -51,9 +51,11 @@ def build_run_event(s3_uri: str, user_id: str, result: dict) -> dict:
 def parse_payload(payload: Any) -> dict:
     """Normalize an invoke payload into a dict.
 
-    Handles the `agentcore dev` wrapper, which delivers `{"prompt": "<json>"}`
-    where the inner string is the real JSON payload. Also tolerates a bare JSON
-    string and a natural-language prompt.
+    AgentCore CLI v1 (`agentcore invoke --runtime ... --payload`, `agentcore dev`)
+    forwards the payload to the Runtime as is, so a JSON object arrives as a dict.
+    Callers that send `{"prompt": "<json>"}` (the v0 `agentcore dev "<json>"`
+    wrapper) are still unwrapped. Also tolerates a bare JSON string and a
+    natural-language prompt.
     """
     if isinstance(payload, str):
         try:
@@ -64,7 +66,7 @@ def parse_payload(payload: Any) -> dict:
     if not isinstance(payload, dict):
         return {"prompt": str(payload)}
 
-    # Unwrap the {"prompt": "<json>"} dev wrapper when it hides the real payload.
+    # Unwrap a {"prompt": "<json>"} wrapper when it hides the real payload.
     if "prompt" in payload and "s3_uri" not in payload:
         prompt_value = payload.get("prompt")
         if isinstance(prompt_value, str):
@@ -75,3 +77,12 @@ def parse_payload(payload: Any) -> dict:
             except (json.JSONDecodeError, TypeError):
                 pass  # natural-language prompt — keep as-is
     return payload
+
+
+def decimal_arg(value):
+    """Send a tool `number` as a float. Cedar types a JSON Schema `number` as
+    `decimal`, and the Gateway rejects an integer literal for it ("numeric
+    parameters must include a decimal point"), so 12 has to go out as 12.0."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return value
+    return float(value)

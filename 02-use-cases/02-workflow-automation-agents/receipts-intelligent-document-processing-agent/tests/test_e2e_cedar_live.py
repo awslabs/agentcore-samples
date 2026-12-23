@@ -17,6 +17,7 @@ import uuid
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 
 REGION = os.environ.get("AWS_REGION", "us-west-2")
 STACK = os.environ.get("RECEIPTS_STACK", "AgentCore-ReceiptsAgent-dev")
@@ -28,7 +29,7 @@ def _outputs():
     cfn = boto3.client("cloudformation", region_name=REGION)
     try:
         outs = cfn.describe_stacks(StackName=STACK)["Stacks"][0].get("Outputs", [])
-    except Exception:
+    except ClientError:
         pytest.skip(f"stack {STACK} not deployed")
     return {o["OutputKey"]: o["OutputValue"] for o in outs}
 
@@ -105,15 +106,32 @@ def _call_save_expense(total: float) -> "tuple[bool, str]":
     return denied, raw
 
 
-def test_over_threshold_save_is_denied_by_cedar():
-    # Integer total to isolate the int-vs-decimal Cedar typing question.
-    denied, raw = _call_save_expense(5000)
-    assert denied, f"$5000 save_expense should be DENIED by BlockExcessiveExpense; got: {raw[:400]}"
+# `total` is a JSON Schema `number`, so Cedar types it as `decimal`. Cover whole
+# and fractional totals on both sides of the threshold: a policy written with a
+# Long comparison errors on these, and the forbid then fails closed on all of them.
+# The Gateway also rejects an integer literal for a `number`, so the agent sends
+# every amount as a float (parsing.decimal_arg) and these tests do the same.
+EVAL_ERROR = "policy evaluation errors"
 
 
-def test_under_threshold_save_is_allowed():
+@pytest.mark.parametrize("total", [2000.0, 2500.0, 5000.5])
+def test_over_threshold_save_is_denied_by_cedar(total):
+    denied, raw = _call_save_expense(total)
+    assert denied, f"${total} save_expense should be DENIED by BlockExcessiveExpense; got: {raw[:400]}"
+    assert EVAL_ERROR not in raw, f"${total} was denied by a Cedar evaluation error, not the threshold: {raw[:400]}"
+
+
+@pytest.mark.parametrize("total", [12.0, 15.9, 1999.99])
+def test_under_threshold_save_is_allowed(total):
+    denied, raw = _call_save_expense(total)
+    assert not denied, f"${total} save_expense should be ALLOWED; got: {raw[:400]}"
+
+
+def test_integer_literal_total_fails_closed():
+    """An integer literal for a `number` parameter is a Gateway format error, and
+    the forbid fails closed: the save is denied, never allowed."""
     denied, raw = _call_save_expense(12)
-    assert not denied, f"$12 save_expense should be ALLOWED; got: {raw[:400]}"
+    assert denied, f"an integer-literal total should fail closed; got: {raw[:400]}"
 
 
 def _call_tool(tool_suffix: str, args: dict) -> "tuple[bool, str]":

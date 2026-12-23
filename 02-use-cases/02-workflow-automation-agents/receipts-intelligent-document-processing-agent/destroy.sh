@@ -5,10 +5,11 @@ set -euo pipefail
 # Receipts IDP Agent — Teardown
 # Usage: ./destroy.sh [region]
 #
-# The stack is CDK-managed (created by `agentcore deploy`), and this CLI version
-# has no `agentcore destroy`. Tear down via CloudFormation delete-stack — the most
-# reliable path (verified: `cdk destroy` can silently no-op depending on the CDK
-# CLI version, whereas delete-stack always acts on the named stack). With
+# The stack is CDK-managed (created by `agentcore deploy`). AgentCore CLI v1 has no
+# `destroy` command: its teardown is `agentcore remove all` + `agentcore deploy --yes`,
+# which empties agentcore.json. This script leaves the project files alone and
+# deletes the stack with CloudFormation delete-stack instead; a later ./deploy.sh
+# creates a new stack. With
 # destroyOnDelete (the sample default) the DynamoDB tables and S3 bucket go too,
 # leaving nothing billable behind.
 #
@@ -27,6 +28,7 @@ export AWS_REGION="$REGION"
 export AWS_DEFAULT_REGION="$REGION"
 
 echo "🧹 Destroying $STACK in $REGION..."
+echo "⚠️  This deletes the whole stack, including the DynamoDB tables and the S3 inbox and their data."
 
 if ! aws cloudformation describe-stacks --stack-name "$STACK" --region "$REGION" >/dev/null 2>&1; then
   echo "✅ Stack $STACK not present — nothing to destroy."

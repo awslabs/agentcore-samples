@@ -54,7 +54,7 @@ To change a rung's model: edit the profile, create a new hosted config version, 
 Two policies on the Gateway's policy engine (`agentcore.json` → `policyEngines`), both `IGNORE_ALL_FINDINGS` ([ADR-0013](decisions/0013-ignore-all-findings-policy-validation.md)):
 
 - **`AllowAllTools`** — `permit(principal, action, resource is AgentCore::Gateway)`. Allow-all baseline.
-- **`BlockExcessiveExpense`** — forbids a `save_expense` with `total >= 2000`, routing it to review instead ([ADR-0012](decisions/0012-cedar-on-tool-input.md)). To change the threshold, edit the `>= 2000` in the policy statement. To add a category block, add another `forbid` keyed on `context.input.category` (guard `context has input` first).
+- **`BlockExcessiveExpense`** — forbids a `save_expense` with `total` at or above `decimal("2000.0")`, routing it to review instead ([ADR-0012](decisions/0012-cedar-on-tool-input.md)). To change the threshold, edit the `decimal("2000.0")` literal in the policy statement (keep it a quoted decimal; `total` is a Cedar `decimal`). To add a category block, add another `forbid` keyed on `context.input.category` (guard `context has input` first).
 
 ## Tuning knobs
 
@@ -67,4 +67,4 @@ The *shapes* are settled; these *values* are tuned against your account's real B
 | Drain pacing | `infra-construct.ts` → `DRAIN_MIN/MAX_SECONDS` | `1`–`3` s | Jittered sleep per replayed receipt; concurrency=1 + batch=1 bound the rate. |
 | Drain timeout / queue visibility | `infra-construct.ts` | `4` min / `6` min | Visibility must exceed the drain timeout so an in-flight replay holds its message. |
 | AppConfig deployment strategy | `infra-construct.ts` → `LadderStrategy` | all-at-once, no bake | A production deploy adds a bake window + an alarm rollback. |
-| Cedar threshold | `agentcore.json` → `BlockExcessiveExpense` | `2000` | The auto-persist ceiling. |
+| Cedar threshold | `agentcore.json` → `BlockExcessiveExpense` | `decimal("2000.0")` | The auto-persist ceiling. |
