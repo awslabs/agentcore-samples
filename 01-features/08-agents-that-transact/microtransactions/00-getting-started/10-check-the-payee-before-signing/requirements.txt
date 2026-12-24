@@ -1,0 +1,14 @@
+# AgentCore SDK. pre_sign_policy is honored by both the Strands plugin and the LangGraph middleware.
+bedrock-agentcore[strands-agents]>=1.25.2
+boto3>=1.43.5
+botocore>=1.43.5
+
+# Strands Agents SDK
+strands-agents>=1.0.0
+strands-agents-tools>=0.2.0
+
+# Reads payTo and amount from x402 v1, x402 v2 and MPP 402s, and asks a public delivery record.
+# No dependencies of its own, MIT licensed.
+teppi-client>=0.2.1
+
+python-dotenv>=1.0.0
