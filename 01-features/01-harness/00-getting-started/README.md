@@ -138,11 +138,16 @@ from utils.iam import delete_harness_role
 delete_harness_role()
 ```
 
-If you created the CLI project above, delete what it deployed from the project directory. `remove all` empties the project and the next `deploy` deletes its stack and every resource in it, so run it only in this sample project:
+If you created the CLI project above (including via interactive mode), run the cleanup commands from the same AgentCore project directory where you originally ran `agentcore deploy`. `remove all` empties the project and the next `deploy` deletes its stack and every resource in it, so run it only in this sample project:
 
 ```bash
+# Preview what will be reset before removing anything
+agentcore remove all --dry-run
+
+# Reset the project schemas, apply the removal, and verify status
 agentcore remove all
 agentcore deploy
+agentcore status
 ```
 
 ## Running the Python Scripts
