@@ -27,18 +27,20 @@ Skills are especially valuable with smaller/cheaper models that lack built-in kn
 of specialized file formats. The skill provides the knowledge the model needs.
 
 ```python
-# Install skill on the VM
+# Install skill on the VM under /home (where the harness loads skills)
 client.invoke_agent_runtime_command(
     agentRuntimeArn=harness_arn,
     runtimeSessionId=session_id,
-    body={"command": "npx skills add https://github.com/anthropics/skills --skill xlsx --yes"},
+    body={
+        "command": "mkdir -p /home && cd /home && npx skills add https://github.com/anthropics/skills --skill xlsx --yes"
+    },
 )
 
 # Use skill in an invocation
 client.invoke_harness(
     harnessArn=harness_arn,
     runtimeSessionId=session_id,
-    skills=[{"path": ".agents/skills/xlsx"}],
+    skills=[{"path": "/home/.agents/skills/xlsx"}],
     messages=[...],
 )
 ```
@@ -99,7 +101,7 @@ download entirely.
 **Solution**: The command downloads from GitHub. Ensure outbound HTTPS is available from your microVM. First-run may take 2-3 minutes.
 
 ### Issue: Skill not found error during invocation
-**Solution**: Verify the path exists: `ls -la .agents/skills/xlsx/`. Run the installation in the same session you're invoking from.
+**Solution**: Verify the path exists at `/home/.agents/skills/xlsx/`: `ls -la /home/.agents/skills/xlsx/`. `invoke_agent_runtime_command` can start in a different working directory than `/home` (where the harness resolves relative skill paths), so `cd /home` before running `npx skills add` and pass `skills=[{"path": "/home/.agents/skills/xlsx"}]` in the same session.
 
 ### Issue: `ConflictException: Cannot update agent ... while it is CREATING`
 **Solution**: The harness was not READY before the next call was made. Creating a harness

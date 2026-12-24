@@ -19,6 +19,8 @@ from resources import REGION
 
 NODE_CONTAINER = "public.ecr.aws/docker/library/node:slim"
 MODEL_ID = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
+SKILL_INSTALL_DIR = "/home"
+SKILL_PATH = f"{SKILL_INSTALL_DIR}/.agents/skills/xlsx"
 
 _skill_installed: dict[str, bool] = {}
 
@@ -130,11 +132,12 @@ def _install_skill_path(client, control, harness_id: str, harness_arn: str, sess
     _run_command(
         client, harness_arn, session_id,
         "apt-get update -qq && apt-get install git -y -qq > /dev/null 2>&1 && "
+        f"mkdir -p {SKILL_INSTALL_DIR} && cd {SKILL_INSTALL_DIR} && "
         "npx skills add https://github.com/anthropics/skills --skill xlsx --yes 2>&1 | tail -3"
     )
 
     # Verify
-    verify = _run_command(client, harness_arn, session_id, "ls .agents/skills/xlsx/ 2>/dev/null && echo OK || echo MISSING")
+    verify = _run_command(client, harness_arn, session_id, f"ls {SKILL_PATH}/ 2>/dev/null && echo OK || echo MISSING")
     if "OK" in verify:
         _skill_installed[session_id] = True
         print("[skills] Skill installed successfully")
@@ -182,7 +185,7 @@ def _generate_report_inner(harness_arn: str, harness_id: str, session_id: str, c
     response = client.invoke_harness(
         harnessArn=harness_arn,
         runtimeSessionId=session_id,
-        skills=[{"path": ".agents/skills/xlsx"}],
+        skills=[{"path": SKILL_PATH}],
         messages=[{"role": "user", "content": [{"text": _build_prompt(city)}]}],
         model={"bedrockModelConfig": {"modelId": MODEL_ID}},
         timeoutSeconds=300,
