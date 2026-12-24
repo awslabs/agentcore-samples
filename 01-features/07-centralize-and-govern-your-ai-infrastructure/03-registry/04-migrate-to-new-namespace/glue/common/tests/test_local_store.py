@@ -14,14 +14,16 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from migration_common.local_store import LocalStore
+from migration_common.local_store import LocalStore, _to_fs_path
 from migration_common.storage import JsonArrayWriter
 from migration_common.util import json_dumps
 
@@ -49,7 +51,7 @@ class LocalStoreBasics(unittest.TestCase):
     def test_location_is_a_usable_path(self):
         location = self.store.location("reports/run_id=r1/summary.json")
         self.assertTrue(location.startswith(str(Path(self.temp.name).resolve())))
-        self.assertTrue(location.endswith("reports/run_id=r1/summary.json"))
+        self.assertTrue(location.endswith(str(Path("reports/run_id=r1/summary.json"))))
         self.assertEqual(self.store.location(), str(Path(self.temp.name).resolve()))
 
     def test_a_key_cannot_escape_the_staging_directory(self):
@@ -170,6 +172,87 @@ class ReportWritersWorkAgainstTheLocalStore(unittest.TestCase):
         # Each part is a self-contained JSON array, as the reports promise.
         first = json.loads((Path(temp.name) / keys[0]).read_text(encoding="utf-8"))
         self.assertIsInstance(first, list)
+
+
+class WindowsExtendedLengthPaths(unittest.TestCase):
+    """Deeply nested staging paths (>260 chars) must work on Windows without FileNotFoundError."""
+
+    def test_to_fs_path_prefixes_drive_and_unc_paths_idempotently(self):
+        drive = Path(r"C:\some\deep\workspace\file.json")
+        if os.name == "nt":
+            prefixed = str(_to_fs_path(drive, is_windows=True))
+            self.assertEqual(prefixed, r"\\?\C:\some\deep\workspace\file.json")
+            self.assertEqual(str(_to_fs_path(Path(prefixed), is_windows=True)), prefixed)
+            unc = Path(r"\\server\share\dir\file.json")
+            self.assertEqual(str(_to_fs_path(unc, is_windows=True)), r"\\?\UNC\server\share\dir\file.json")
+        else:
+            self.assertEqual(_to_fs_path(drive, is_windows=False), drive)
+
+    def test_lock_and_round_trip_work_beyond_260_characters(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.addCleanup(shutil.rmtree, _to_fs_path(Path(temp.name)), ignore_errors=True)
+        store = LocalStore(temp.name)
+        deep_segments = "/".join([f"segment_{i:02d}_abcdefghijklmnop" for i in range(8)])
+        lock_key = f"state/locks/{deep_segments}/transform-load-attempt=63d5b70a-8484-49c0-86a4-fcbf0020ce2a.json"
+        self.assertGreaterEqual(len(store.location(lock_key)), 260)
+
+        store.put_json_if_absent(lock_key, {"runId": "deep-run", "dryRun": True})
+        self.assertEqual(store.get_json(lock_key), {"runId": "deep-run", "dryRun": True})
+        self.assertIn(lock_key, store.list_keys("state/locks/"))
+
+        jsonl_key = f"runs/{deep_segments}/part-00000.jsonl"
+        manifest = store.put_json_lines(jsonl_key, [{"recordId": "rec-1"}])
+        inspected = store.inspect_json_lines_object(manifest)
+        self.assertEqual(inspected["sha256"], manifest["sha256"])
+
+    def test_store_root_itself_beyond_260_characters(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.addCleanup(shutil.rmtree, _to_fs_path(Path(temp.name)), ignore_errors=True)
+        deep_root = Path(temp.name).joinpath(*[f"root_{i:02d}_{'x' * 32}" for i in range(7)])
+        self.assertGreaterEqual(len(str(deep_root)), 260)
+
+        store = LocalStore(deep_root)
+        store.put_json_if_absent("state/locks/deep-root.json", {"ok": True})
+        self.assertEqual(store.get_json("state/locks/deep-root.json"), {"ok": True})
+        self.assertEqual(store.list_keys("state/"), ["state/locks/deep-root.json"])
+
+    def test_put_json_if_absent_serializes_before_creating_lock_file(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        store = LocalStore(temp.name)
+        key = "state/locks/unserializable.json"
+        with self.assertRaises(TypeError):
+            store.put_json_if_absent(key, {"bad": object()})
+        self.assertIsNone(store.get_json_if_present(key))
+        store.put_json_if_absent(key, {"ok": True})
+        self.assertEqual(store.get_json(key), {"ok": True})
+
+    def test_concurrent_put_json_leaves_no_partial_files(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        store = LocalStore(temp.name)
+        key = "reports/run_id=r1/concurrent.json"
+        errors: list[BaseException] = []
+
+        def writer(worker_id: int) -> None:
+            try:
+                for step in range(15):
+                    store.put_json(key, {"worker": worker_id, "step": step})
+            except BaseException as exc:  # noqa: BLE001 - capture worker failures
+                errors.append(exc)
+
+        threads = [threading.Thread(target=writer, args=(i,)) for i in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        self.assertEqual(errors, [])
+        self.assertIn("worker", store.get_json(key))
+        partials = [p.name for p in (Path(temp.name) / "reports/run_id=r1").iterdir() if p.name.endswith(".partial")]
+        self.assertEqual(partials, [])
 
 
 if __name__ == "__main__":

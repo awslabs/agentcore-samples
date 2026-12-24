@@ -26,6 +26,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
+import uuid
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
@@ -34,12 +36,32 @@ from .storage import JsonLinesObject
 from .util import json_dumps
 
 
+def _to_fs_path(path: Path, *, is_windows: bool | None = None) -> Path:
+    """Return a filesystem-safe path, adding the Windows extended-length prefix when needed.
+
+    On Windows, paths at or above MAX_PATH (260 characters) can fail in ``os.open``,
+    ``Path.mkdir``, or ``os.replace`` with ``FileNotFoundError`` even when the parent
+    directory exists. Prefixing resolved paths with ``\\\\?\\`` (or ``\\\\?\\UNC\\``
+    for network shares) removes the legacy 260-character limit while leaving POSIX
+    paths unchanged.
+    """
+    windows = (os.name == "nt") if is_windows is None else is_windows
+    if not windows:
+        return path
+    raw = os.path.abspath(str(path))
+    if raw.startswith("\\\\?\\"):
+        return Path(raw)
+    if raw.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + raw[2:])
+    return Path("\\\\?\\" + raw)
+
+
 class LocalStore:
     """Filesystem-backed twin of :class:`~migration_common.storage.S3Store`."""
 
     def __init__(self, root: str | os.PathLike[str]) -> None:
         self.root = Path(root).expanduser().resolve()
-        self.root.mkdir(parents=True, exist_ok=True)
+        _to_fs_path(self.root).mkdir(parents=True, exist_ok=True)
         # Reports interpolate this into artifact locations. Naming it `bucket` keeps the two stores
         # interchangeable for callers that still format a location themselves.
         self.bucket = str(self.root)
@@ -58,13 +80,33 @@ class LocalStore:
 
     def _write_bytes(self, key: str, body: bytes) -> Path:
         path = self._path(key)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # Write to a sibling temp file and replace, so a reader never sees a half-written report and
-        # an interrupted run leaves the previous content intact.
-        temporary = path.with_name(f".{path.name}.partial")
-        temporary.write_bytes(body)
-        os.replace(temporary, path)
+        fs_path = _to_fs_path(path)
+        fs_path.parent.mkdir(parents=True, exist_ok=True)
+        # Write to a unique sibling temp file and replace, so concurrent writers cannot collide
+        # on the temp path, a reader never sees a half-written report, and failures leave no partial file.
+        temporary = _to_fs_path(path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.partial"))
+        try:
+            temporary.write_bytes(body)
+            self._replace_atomic(temporary, fs_path)
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
         return path
+
+    @staticmethod
+    def _replace_atomic(source: Path, destination: Path) -> None:
+        """Atomically replace ``destination`` with ``source``, tolerating transient Windows locks."""
+        attempts = 8 if os.name == "nt" else 1
+        delay_s = 0.005
+        for attempt in range(attempts):
+            try:
+                os.replace(source, destination)
+                return
+            except PermissionError:
+                if attempt + 1 >= attempts:
+                    raise
+                time.sleep(delay_s)
+                delay_s *= 2
 
     # -- writes ------------------------------------------------------------------------------
     def put_json(self, key: str, value: Any) -> None:
@@ -77,14 +119,20 @@ class LocalStore:
 
     def put_json_if_absent(self, key: str, value: Any) -> None:
         """Write JSON only if ``key`` does not exist yet (the run/attempt lock)."""
+        payload = json_dumps(value, indent=2)
         path = self._path(key)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        fs_path = _to_fs_path(path)
+        fs_path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            descriptor = os.open(fs_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError as error:
             raise RuntimeError(f"Immutable local file already exists: {path}") from error
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(json_dumps(value, indent=2))
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                handle.write(payload)
+        except BaseException:
+            fs_path.unlink(missing_ok=True)
+            raise
 
     def put_json_lines(self, key: str, values: Iterable[Any]) -> dict[str, Any]:
         """Write ``values`` as JSONL; return key, count, hash, size, and the hash as ``versionId``."""
@@ -116,20 +164,22 @@ class LocalStore:
         """
         head, separator, _ = prefix.rpartition("/")
         base = self._path(head) if separator else self.root
-        if not base.is_dir():
+        fs_root = _to_fs_path(self.root)
+        fs_base = _to_fs_path(base)
+        if not fs_base.is_dir():
             return []
         keys: list[str] = []
-        for path in base.rglob("*"):
+        for path in fs_base.rglob("*"):
             if path.is_symlink() or not path.is_file():
                 continue
-            key = path.relative_to(self.root).as_posix()
+            key = path.relative_to(fs_root).as_posix()
             if key.startswith(prefix):
                 keys.append(key)
         return sorted(keys)
 
     def get_json(self, key: str) -> Any:
         """Read and JSON-decode the file at ``key``."""
-        return json.loads(self._path(key).read_text(encoding="utf-8"))
+        return json.loads(_to_fs_path(self._path(key)).read_text(encoding="utf-8"))
 
     def get_json_if_present(self, key: str) -> Any:
         """Read and JSON-decode the file at ``key``, or return ``None`` when it does not exist."""
@@ -142,12 +192,13 @@ class LocalStore:
         """Recompute a staged file's count, hash and size from what is on disk right now."""
         key = _required_text(expected, "key")
         path = self._path(key)
-        if not path.is_file():
+        fs_path = _to_fs_path(path)
+        if not fs_path.is_file():
             raise RuntimeError(f"Staged object is missing: {path}")
         digest = hashlib.sha256()
         size_bytes = 0
         record_count = 0
-        with path.open("rb") as handle:
+        with fs_path.open("rb") as handle:
             for line in handle:
                 digest.update(line)
                 size_bytes += len(line)
@@ -176,7 +227,7 @@ class LocalStore:
         for expected in objects:
             key = _required_text(expected, "key")
             path = self._path(key)
-            with path.open("r", encoding="utf-8") as handle:
+            with _to_fs_path(path).open("r", encoding="utf-8") as handle:
                 for raw_line in handle:
                     if not raw_line.strip():
                         continue
