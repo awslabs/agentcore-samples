@@ -186,6 +186,8 @@ Recheck the project name and saved target before deploying again.
 - Deployment failure? Inspect CloudFormation events; do not bypass IAM controls.
 - Audits or model changes? See [DEPLOYMENT.md](DEPLOYMENT.md), not a blanket `Resource: "*"` grant.
 
+To connect a runtime to a DynamoDB table in the same CloudFormation stack, try [Extend the CLI-generated stack](../04-infrastructure-as-code/cdk/typescript/extend-cli-stack/).
+
 Continue with [AgentCore CLI](https://github.com/aws/agentcore-cli),
 [Runtime](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agents-tools-runtime.html)
 and [Strands](https://strandsagents.com/). Persistence or real business actions need separate
