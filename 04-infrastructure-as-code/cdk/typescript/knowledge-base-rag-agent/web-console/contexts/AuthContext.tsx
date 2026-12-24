@@ -1,4 +1,12 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  ReactNode,
+} from 'react';
 import {
   signIn as amplifySignIn,
   confirmSignIn,
@@ -128,7 +136,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
     try {
       const session = await fetchAuthSession({ forceRefresh: true });
-      
+
       if (session.tokens) {
         console.log('Session refreshed successfully');
         refreshAttempts.current = 0; // Reset on success
@@ -137,12 +145,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       }
     } catch (error) {
       console.error('Error refreshing session:', error);
-      
+
       // Exponential backoff before retry
       const backoffDelay = Math.min(1000 * Math.pow(2, refreshAttempts.current), 30000);
-      
+
       if (refreshAttempts.current < maxRefreshAttempts) {
-        console.log(`Retrying refresh in ${backoffDelay}ms (attempt ${refreshAttempts.current}/${maxRefreshAttempts})`);
+        console.log(
+          `Retrying refresh in ${backoffDelay}ms (attempt ${refreshAttempts.current}/${maxRefreshAttempts})`
+        );
         setTimeout(() => {
           setIsRefreshing(false);
           refreshSession();

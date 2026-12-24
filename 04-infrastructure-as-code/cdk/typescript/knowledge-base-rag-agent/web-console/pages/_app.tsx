@@ -75,13 +75,15 @@ function MyApp({ Component, pageProps }: AppProps) {
   // Show loading until Amplify is configured
   if (!amplifyConfigured) {
     return (
-      <div style={{ 
-        display: 'flex', 
-        justifyContent: 'center', 
-        alignItems: 'center', 
-        height: '100vh',
-        fontFamily: 'Arial, sans-serif'
-      }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          height: '100vh',
+          fontFamily: 'Arial, sans-serif',
+        }}
+      >
         Loading...
       </div>
     );

@@ -4,6 +4,7 @@ import { Logger } from '@aws-lambda-powertools/logger';
 import { randomBytes } from 'crypto';
 import { getHeader } from './headers';
 import { accessTokenMismatch } from './token-binding';
+import { allowedOrigins, corsHeaders } from './cors';
 
 // Initialize logger for security audit trails
 const logger = new Logger({ serviceName: 'chat-service' });
@@ -34,6 +35,16 @@ class AuthorizationError extends Error {
     this.name = 'AuthorizationError';
   }
 }
+
+class NotFoundError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'NotFoundError';
+  }
+}
+
+/** The only API resource this function serves (infrastructure/lib/stacks/api-stack.ts). */
+const CHAT_ROUTE = '/api/chat/invoke';
 
 class ValidationError extends Error {
   constructor(message: string) {
@@ -213,86 +224,17 @@ async function invokeAgentCoreRuntime(
   }
 }
 
-/**
- * Get chat history for the authenticated user
- */
-async function getChatHistory(userId: string, sessionId?: string): Promise<unknown[]> {
-  try {
-    let queryParams;
-
-    if (sessionId) {
-      const isValidSession = await validateSessionOwnership(sessionId, userId);
-      if (!isValidSession) {
-        throw new AuthorizationError('Access denied - session not found or unauthorized');
-      }
-
-      queryParams = {
-        TableName: process.env.CHAT_HISTORY_TABLE || 'AgentCore-ChatHistory',
-        KeyConditionExpression: 'sessionId = :sessionId',
-        ExpressionAttributeValues: {
-          ':sessionId': { S: sessionId },
-        },
-        ScanIndexForward: true,
-        Limit: 50,
-      };
-    } else {
-      queryParams = {
-        TableName: process.env.CHAT_HISTORY_TABLE || 'AgentCore-ChatHistory',
-        IndexName: 'UserIdIndex',
-        KeyConditionExpression: 'userId = :userId',
-        ExpressionAttributeValues: {
-          ':userId': { S: userId },
-        },
-        ScanIndexForward: false,
-        Limit: 20,
-      };
-    }
-
-    const result = await dynamoClient.send(new QueryCommand(queryParams));
-    return result.Items || [];
-  } catch (error) {
-    logger.error('Error retrieving chat history', {
-      userId: userId.substring(0, 8) + '...',
-      sessionId: sessionId ? sessionId.substring(0, 8) + '...' : undefined,
-      error: error instanceof Error ? error.message : 'Unknown error',
-    });
-    throw error;
-  }
-}
-
 export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> => {
   const requestId = event.requestContext.requestId;
+  const cors = corsHeaders(event.headers, allowedOrigins(process.env.ALLOWED_ORIGINS));
 
   try {
     const userContext = extractUserContext(event);
 
-    // Handle GET requests for chat history
-    if (event.httpMethod === 'GET') {
-      const sessionId = event.queryStringParameters?.sessionId;
-
-      logger.info('Retrieving chat history', {
-        userId: userContext.userId.substring(0, 8) + '...',
-        sessionId: sessionId ? sessionId.substring(0, 8) + '...' : 'all',
-        requestId,
-      });
-
-      const history = await getChatHistory(userContext.userId, sessionId);
-
-      return {
-        statusCode: 200,
-        headers: {
-          'Content-Type': 'application/json',
-          'Access-Control-Allow-Origin': '*',
-          'Access-Control-Allow-Methods': 'OPTIONS,POST,GET',
-          'Access-Control-Allow-Headers': 'Content-Type',
-        },
-        body: JSON.stringify({ history }),
-      };
-    }
-
-    // Handle POST requests for chat
-    if (event.httpMethod !== 'POST') {
-      throw new ValidationError('Method not allowed');
+    // This function serves one route. Anything else is refused rather than
+    // falling through to the chat path.
+    if (event.resource !== CHAT_ROUTE || event.httpMethod !== 'POST') {
+      throw new NotFoundError('Not found');
     }
 
     const body: ChatRequest = JSON.parse(event.body || '{}');
@@ -405,9 +347,7 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       statusCode: 200,
       headers: {
         'Content-Type': 'application/json',
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'OPTIONS,POST,GET',
-        'Access-Control-Allow-Headers': 'Content-Type',
+        ...cors,
       },
       body: JSON.stringify(response),
     };
@@ -423,9 +363,7 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
         statusCode: 403,
         headers: {
           'Content-Type': 'application/json',
-          'Access-Control-Allow-Origin': '*',
-          'Access-Control-Allow-Methods': 'OPTIONS,POST,GET',
-          'Access-Control-Allow-Headers': 'Content-Type',
+          ...cors,
         },
         body: JSON.stringify({
           error: 'Access denied',
@@ -434,14 +372,20 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       };
     }
 
+    if (error instanceof NotFoundError) {
+      return {
+        statusCode: 404,
+        headers: { 'Content-Type': 'application/json', ...cors },
+        body: JSON.stringify({ error: 'Not found' }),
+      };
+    }
+
     if (error instanceof ValidationError) {
       return {
         statusCode: 400,
         headers: {
           'Content-Type': 'application/json',
-          'Access-Control-Allow-Origin': '*',
-          'Access-Control-Allow-Methods': 'OPTIONS,POST,GET',
-          'Access-Control-Allow-Headers': 'Content-Type',
+          ...cors,
         },
         body: JSON.stringify({
           error: 'Invalid request',
@@ -454,9 +398,7 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       statusCode: 500,
       headers: {
         'Content-Type': 'application/json',
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'OPTIONS,POST,GET',
-        'Access-Control-Allow-Headers': 'Content-Type',
+        ...cors,
       },
       body: JSON.stringify({
         error: 'Internal server error',

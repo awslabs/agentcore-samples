@@ -1,11 +1,14 @@
 # Deployment Guide - Bedrock AgentCore Template
 
-This guide provides step-by-step instructions for deploying the Bedrock AgentCore Template. It is sample code for non-production use.
+This guide provides step-by-step instructions for deploying the Bedrock
+AgentCore Template. It is sample code for non-production use.
 
 ## Overview
 
 The deployment process consists of four main phases:
-1. **Environment Preparation** - Set up prerequisites and configure your environment
+
+1. **Environment Preparation** - Set up prerequisites and configure your
+   environment
 2. **Infrastructure Deployment** - Deploy AWS resources using CDK
 3. **Knowledge Base Configuration** - Upload documents for RAG
 4. **Application Testing** - Validate functionality
@@ -37,7 +40,9 @@ uv --version
 jq --version
 ```
 
-Docker is not needed. The agent is deployed as direct code: CDK builds a zip of the agent and its dependencies on your machine with `uv pip install --python-platform aarch64-manylinux2014 --python-version 3.13 --only-binary=:all:`.
+Docker is not needed. The agent is deployed as direct code: CDK builds a zip of
+the agent and its dependencies on your machine with
+`uv pip install --python-platform aarch64-manylinux2014 --python-version 3.13 --only-binary=:all:`.
 
 ### 1.2 Repository Setup
 
@@ -47,11 +52,13 @@ git clone https://github.com/awslabs/agentcore-samples.git
 cd agentcore-samples/04-infrastructure-as-code/cdk/typescript/knowledge-base-rag-agent
 ```
 
-`./scripts/deploy.sh` installs dependencies and builds the web console, so you don't need to run those steps yourself.
+`./scripts/deploy.sh` installs dependencies and builds the web console, so you
+don't need to run those steps yourself.
 
 ### 1.3 Environment Configuration
 
-Deployment settings are environment variables. `infrastructure/.env.example` lists them:
+Deployment settings are environment variables. `infrastructure/.env.example`
+lists them:
 
 ```bash
 # Copy environment template
@@ -63,21 +70,17 @@ nano infrastructure/.env
 
 **Environment Variables:**
 
-| Variable | Purpose |
-|---|---|
-| `AWS_REGION` | Deploy Region |
-| `CDK_DEFAULT_ACCOUNT` | Deploy account |
-| `AGENTCORE_MODEL_ID` | Model or inference profile (default `us.anthropic.claude-sonnet-5-5`) |
-| `ENABLE_TRACING` | Set `false` to deploy without X-Ray tracing |
-| `LAMBDA_TIMEOUT_SECONDS` | Chat Lambda timeout |
-| `LAMBDA_MEMORY_MB` | Chat Lambda memory |
-| `VPC_CIDR` | VPC CIDR range |
-| `VPC_MAX_AZS` | Number of Availability Zones |
-| `ALERT_EMAIL` | Email subscribed to the alert SNS topic |
-| `ENABLE_MONITORING` | CloudWatch dashboard and alarms |
-| `CORS_ENABLED` | Turn CORS on or off |
-| `CORS_ORIGINS` | Allowed origins (default `*`) |
-| `CDK_NAG_ENABLED` | Run cdk-nag checks at synth |
+| Variable              | Purpose                                                                                                   |
+| --------------------- | --------------------------------------------------------------------------------------------------------- |
+| `AWS_REGION`          | Deploy Region (then `AWS_DEFAULT_REGION`, then your AWS CLI profile; deploy stops if none is set)         |
+| `CDK_DEFAULT_ACCOUNT` | Deploy account                                                                                            |
+| `AGENTCORE_MODEL_ID`  | Model or inference profile (default `us.anthropic.claude-sonnet-5-5`)                                     |
+| `ENABLE_TRACING`      | Set `false` to deploy without X-Ray tracing                                                               |
+| `VPC_CIDR`            | VPC CIDR range                                                                                            |
+| `VPC_MAX_AZS`         | Number of Availability Zones                                                                              |
+| `ALERT_EMAIL`         | Email subscribed to the alert SNS topic                                                                   |
+| `CORS_ORIGINS`        | Exact origins allowed to call the API cross-origin, comma separated (default none; a wildcard is refused) |
+| `CDK_NAG_ENABLED`     | Run cdk-nag checks at synth                                                                               |
 
 ### 1.4 AWS Account Preparation
 
@@ -92,7 +95,8 @@ aws bedrock list-foundation-models --region us-east-1 --by-provider anthropic \
   --query 'modelSummaries[?contains(modelId, `claude-sonnet-5-5`)].modelId'
 ```
 
-To deploy without tracing instead, set `ENABLE_TRACING=false`. `deploy.sh` bootstraps CDK for you.
+To deploy without tracing instead, set `ENABLE_TRACING=false`. `deploy.sh`
+bootstraps CDK for you.
 
 ## Phase 2: Infrastructure Deployment
 
@@ -115,22 +119,27 @@ npm run synth
 ./scripts/deploy.sh
 ```
 
-The script installs dependencies, builds the web console, bootstraps CDK, checks Transaction Search and deploys every stack. `npx cdk deploy --all` from `infrastructure/` also works.
+The script installs dependencies, builds the web console, bootstraps CDK, checks
+Transaction Search and deploys every stack. `npx cdk deploy --all` from
+`infrastructure/` also works.
 
 **Deployment Order:**
+
 1. **SharedResourcesStack** - Common resources and Lambda layers
 2. **NetworkStack** - VPC and networking (if enabled)
 3. **StorageStack** - S3 buckets and KMS key
 4. **CognitoStack** - User authentication
 5. **DatabaseStack** - DynamoDB tables
-6. **KnowledgeBaseStack** (`AgentCoreKnowledgeBaseStack`) - Managed Bedrock knowledge base and its S3 data source
+6. **KnowledgeBaseStack** (`AgentCoreKnowledgeBaseStack`) - Managed Bedrock
+   knowledge base and its S3 data source
 7. **MemoryStack** - AgentCore Memory
 8. **RuntimeStack** - AgentCore Runtime (direct code deployment)
 9. **ApiStack** - API Gateway and Lambda
 10. **MonitoringStack** - CloudWatch dashboards
 11. **WebConsoleStack** - CloudFront and web UI
 
-**Expected Duration:** 30-40 minutes for a first deploy; the managed knowledge base takes about 20 of that.
+**Expected Duration:** 30-40 minutes for a first deploy; the managed knowledge
+base takes about 20 of that.
 
 ### 2.3 Verify Deployment
 
@@ -142,7 +151,9 @@ aws cloudformation describe-stacks \
 ```
 
 **Key Outputs:**
-- `ApiEndpoint` - API Gateway URL, ending in `/v1/` (also in SSM `/AgentCoreTemplate/ApiEndpoint`)
+
+- `ApiEndpoint` - API Gateway URL, ending in `/v1/` (also in SSM
+  `/AgentCoreTemplate/ApiEndpoint`)
 - `WebsiteUrl` - CloudFront URL (from WebConsoleStack)
 - `UserPoolId` - Cognito User Pool ID
 - `UserPoolClientId` - Cognito app client ID, used to get tokens for the API
@@ -202,7 +213,11 @@ echo "Web Interface URL: $WEB_URL"
 ### 4.2 Sign In
 
 1. Open the CloudFront URL in your browser
-2. Sign in as the initial user. The deploy prints its email at the end, and the command that reads the password from Secrets Manager (`KnowledgeBaseRagAgent/InitialUserPassword`). The password is temporary: at first sign-in the web console asks you to choose a new one (within 7 days, Cognito's temporary password limit).
+2. Sign in as the initial user. The deploy prints its email at the end, and the
+   command that reads the password from Secrets Manager
+   (`KnowledgeBaseRagAgent/InitialUserPassword`). The password is temporary: at
+   first sign-in the web console asks you to choose a new one (within 7 days,
+   Cognito's temporary password limit).
 
 Self sign-up is off, so only an administrator creates users. To add one:
 
@@ -215,6 +230,7 @@ Cognito emails the new user a temporary password.
 ### 4.3 Test Agent Functionality
 
 **Test Scenarios:**
+
 1. "Hello, how can you help me?"
 2. "What is Amazon Bedrock AgentCore and what does its runtime provide?"
 3. "What memory strategies does AgentCore support?"
@@ -232,33 +248,38 @@ API_URL=${API_URL%/}
 curl -X GET "$API_URL/api/health"
 ```
 
-For chat requests, which need an ID token and an access token, see [API_USAGE.md](API_USAGE.md).
+For chat requests, which need an ID token and an access token, see
+[API_USAGE.md](API_USAGE.md).
 
 ## Troubleshooting
 
 ### Common Issues
 
 **CDK Bootstrap Required:**
+
 ```bash
 npx cdk bootstrap aws://ACCOUNT-ID/REGION
 ```
 
 **Deploy stops with "CloudWatch Transaction Search is not enabled":**
+
 ```bash
 ./scripts/enable-transaction-search.sh
 # or deploy without tracing
 ENABLE_TRACING=false ./scripts/deploy.sh
 ```
 
-**Synth fails with "Bundling the AgentCore agent needs uv on PATH":**
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/).
+**Synth fails with "Bundling the AgentCore agent needs uv on PATH":** Install
+[uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 **Bedrock Model Access Denied:**
+
 1. Go to Amazon Bedrock console
 2. Navigate to "Model access"
 3. Request access to Claude Sonnet 5.5
 
 **AgentCore Runtime Not Starting:**
+
 ```bash
 # The agent's own output
 aws logs tail /aws/bedrock-agentcore/runtimes/<runtime-id>-DEFAULT --follow
@@ -283,7 +304,10 @@ cd infrastructure
 npx cdk destroy --all
 ```
 
-**Note:** This deletes most data, including the knowledge base, AgentCore Memory and user accounts. The data bucket and the DynamoDB tables (`AgentCore-ChatHistory`, `AgentCore-Sessions`) use `RemovalPolicy.RETAIN` and remain; delete them yourself if you don't need them. Transaction Search stays enabled for the account and Region.
+**Note:** This deletes most data, including the knowledge base, AgentCore Memory
+and user accounts. The data bucket and the DynamoDB table `AgentCore-Sessions`
+use `RemovalPolicy.RETAIN` and remain; delete them yourself if you don't need
+them. Transaction Search stays enabled for the account and Region.
 
 ## Next Steps
 
@@ -291,9 +315,12 @@ After successful deployment:
 
 1. **Customize Agent** - Modify `infrastructure/agent/src/agent.py`
 2. **Add Tools** - Create new tools in `infrastructure/agent/src/tools/`
-3. **Add Dependencies** - Edit `infrastructure/agent/requirements.txt`; each package needs a Linux arm64 wheel, and the zipped package must stay under 250 MB
+3. **Add Dependencies** - Edit `infrastructure/agent/requirements.txt`; each
+   package needs a Linux arm64 wheel, and the zipped package must stay under 250
+   MB
 4. **Upload Content** - Add your documents to the knowledge base
-5. **Configure Memory** - Adjust memory strategies in `agentcore-memory-stack.ts`
+5. **Configure Memory** - Adjust memory strategies in
+   `agentcore-memory-stack.ts`
 6. **Brand Web UI** - Customize the web interface in `web-console/`
 
 ## Security Validation
@@ -317,4 +344,5 @@ For detailed security information, see [SECURITY.md](SECURITY.md).
 
 ---
 
-*This guide covers the steps for deploying the Bedrock AgentCore Template. For architecture details, see [ARCHITECTURE.md](ARCHITECTURE.md).*
+_This guide covers the steps for deploying the Bedrock AgentCore Template. For
+architecture details, see [ARCHITECTURE.md](ARCHITECTURE.md)._

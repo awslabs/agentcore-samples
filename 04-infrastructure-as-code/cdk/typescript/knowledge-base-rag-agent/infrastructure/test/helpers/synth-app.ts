@@ -22,9 +22,10 @@ export interface SynthesizedApp {
   cleanup(): void;
 }
 
-export function synthApp(): SynthesizedApp {
+/** Synthesize the app; `env` adds or overrides environment variables (undefined unsets). */
+export function synthApp(env: Record<string, string | undefined> = {}): SynthesizedApp {
   const outdir = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-rag-synth-'));
-  execFileSync('npx', ['--no-workspaces', 'ts-node', '--prefer-ts-exts', 'bin/app.ts'], {
+  execFileSync('npx', ['ts-node', '--prefer-ts-exts', 'bin/app.ts'], {
     cwd: path.join(__dirname, '..', '..'),
     env: {
       ...process.env,
@@ -32,6 +33,7 @@ export function synthApp(): SynthesizedApp {
       CDK_DEFAULT_ACCOUNT: '111111111111',
       AWS_REGION: 'us-east-1',
       CDK_NAG_ENABLED: 'false',
+      ...env,
       // Skip asset bundling: these tests read templates, not packages
       CDK_CONTEXT_JSON: JSON.stringify({
         'aws:cdk:bundling-stacks': [],

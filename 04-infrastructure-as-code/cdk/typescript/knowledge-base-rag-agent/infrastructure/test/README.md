@@ -31,6 +31,7 @@ test/
 ### All Tests (Fast)
 
 ```bash
+npm run build --workspace=web-console   # the stack tests synthesize the web console stack
 npm run test --workspace=infrastructure
 ```
 

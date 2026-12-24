@@ -65,9 +65,11 @@ describe('encryption and access logging', () => {
       .map(r => JSON.parse(callJson(r.props.Create)))
       .filter((c: any) => c.service === 'CloudWatchLogs');
     const byAction = (a: string) => calls.filter((c: any) => c.action === a);
-    expect(byAction('createLogGroup')).toHaveLength(2);
-    expect(byAction('associateKmsKey')).toHaveLength(2);
-    expect(byAction('putRetentionPolicy')).toHaveLength(2);
+    // One endpoint, the DEFAULT one the chat Lambda calls
+    expect(byAction('createLogGroup')).toHaveLength(1);
+    expect(byAction('associateKmsKey')).toHaveLength(1);
+    expect(byAction('putRetentionPolicy')).toHaveLength(1);
+    expect(byAction('createLogGroup')[0].parameters.logGroupName).toMatch(/-DEFAULT$/);
     for (const c of byAction('putRetentionPolicy')) expect(c.parameters.retentionInDays).toBe(7);
     for (const c of byAction('createLogGroup')) {
       expect(c.ignoreErrorCodesMatching).toBe('ResourceAlreadyExistsException');
@@ -114,9 +116,10 @@ describe('encryption and access logging', () => {
     expect(deployments[0].props.SourceObjectKeys).toHaveLength(2);
   });
 
-  it('encrypts both DynamoDB tables with the template key', () => {
+  it('encrypts the sessions table with the template key', () => {
     const tables = ofType('AWS::DynamoDB::Table');
-    expect(tables).toHaveLength(2);
+    expect(tables).toHaveLength(1);
+    expect(tables[0].props.TableName).toBe('AgentCore-Sessions');
     for (const t of tables) {
       expect(t.props.SSESpecification).toMatchObject({ SSEEnabled: true, SSEType: 'KMS' });
       expect(usesKey(t.props.SSESpecification.KMSMasterKeyId)).toBe(true);

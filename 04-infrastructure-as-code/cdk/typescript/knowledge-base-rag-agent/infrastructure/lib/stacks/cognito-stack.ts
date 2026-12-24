@@ -123,8 +123,9 @@ export class CognitoStack extends cdk.Stack {
     // Create User Pool Client with enhanced security settings (T-1)
     this.userPoolClient = this.userPool.addClient('WebClient', {
       userPoolClientName: 'AgentCoreTemplate-WebClient',
+      // The web console signs in with SRP (Amplify's default), so the password
+      // never leaves the browser; plain USER_PASSWORD_AUTH stays off.
       authFlows: {
-        userPassword: true,
         userSrp: true,
       },
       // Enhanced security settings to prevent credential stuffing (T-1)
@@ -146,7 +147,6 @@ export class CognitoStack extends cdk.Stack {
 
     // Configure authentication flow policy to prevent certain attack vectors
     cfnUserPoolClient.addPropertyOverride('ExplicitAuthFlows', [
-      'ALLOW_USER_PASSWORD_AUTH',
       'ALLOW_USER_SRP_AUTH',
       'ALLOW_REFRESH_TOKEN_AUTH',
     ]);

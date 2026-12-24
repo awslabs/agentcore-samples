@@ -1,0 +1,7 @@
+node_modules/
+.next/
+build/
+out/
+coverage/
+playwright-report/
+test-results/

@@ -2,48 +2,113 @@
 
 ## Security Features Implemented
 
-This Bedrock AgentCore Template implements security controls following AWS best practices and the Well-Architected Framework security pillar. It is sample code for non-production use; see [Production Hardening](#production-hardening) for what it leaves to you.
+This Bedrock AgentCore Template implements security controls following AWS best
+practices and the Well-Architected Framework security pillar. It is sample code
+for non-production use; see [Production Hardening](#production-hardening) for
+what it leaves to you.
 
 ### 🔐 Authentication & Authorization
+
 - **AWS Cognito User Pool** - Secure user authentication with email verification
-- **Enhanced Password Policy** - 12-character minimum with complexity requirements
-- **Self Sign-up Off** - Only an administrator creates users, so strangers can't create accounts and run up model costs
-- **API Gateway Authorizers** - The Cognito authorizer validates the ID token (`Authorization: Bearer <ID token>`) on protected endpoints
-- **AgentCore Runtime Token Validation** - The chat Lambda passes the user's Cognito access token (`X-AgentCore-Token`) to AgentCore Runtime over HTTPS, and the runtime validates it (OAuth)
-- **Token Bound to the Signed-In User** - The chat Lambda refuses an `X-AgentCore-Token` whose `sub` or app client differs from the ID token the authorizer verified
-- **Agent Identity From the Token** - AgentCore Runtime forwards the validated `Authorization` header (request header allowlist), and the agent takes the user from its `sub` claim. It ignores any `user_id` or `session_id` in the payload, and refuses a runtime session ID that doesn't start with the caller's `sub`, so a user calling the runtime directly can't reach another user's memory or session
-- **One Agent per Invocation** - The agent is built for each request, so no conversation state is shared between users served by the same runtime process
-- **Chat Lambda Has No Bedrock or AgentCore Permissions** - Its only grants are `dynamodb:PutItem` and `dynamodb:Query` on `AgentCore-ChatHistory` and `AgentCore-Sessions`, plus KMS decrypt through DynamoDB
-- **IAM Least Privilege** - Roles are scoped to the sample's own resources. The runtime can call `bedrock:Retrieve` on this knowledge base only, use this memory only, use this key only, and invoke only the configured model. A unit test synthesizes every stack and fails on wildcard grants outside a short allowlist of actions that don't support resource-level permissions.
-- **Service Role Trust** - The runtime, memory and knowledge base roles trust their service only for this account, with `aws:SourceAccount` and `aws:SourceArn` conditions
+- **Enhanced Password Policy** - 12-character minimum with complexity
+  requirements
+- **Self Sign-up Off** - Only an administrator creates users, so strangers can't
+  create accounts and run up model costs
+- **API Gateway Authorizers** - The Cognito authorizer validates the ID token
+  (`Authorization: Bearer <ID token>`) on protected endpoints
+- **AgentCore Runtime Token Validation** - The chat Lambda passes the user's
+  Cognito access token (`X-AgentCore-Token`) to AgentCore Runtime over HTTPS,
+  and the runtime validates it (OAuth)
+- **Token Bound to the Signed-In User** - The chat Lambda refuses an
+  `X-AgentCore-Token` whose `sub` or app client differs from the ID token the
+  authorizer verified
+- **Agent Identity From the Token** - AgentCore Runtime forwards the validated
+  `Authorization` header (request header allowlist), and the agent takes the
+  user from its `sub` claim. It ignores any `user_id` or `session_id` in the
+  payload, and refuses a runtime session ID that doesn't start with the caller's
+  `sub`, so a user calling the runtime directly can't reach another user's
+  memory or session
+- **One Agent per Invocation** - The agent is built for each request, so no
+  conversation state is shared between users served by the same runtime process
+- **Chat Lambda Has No Bedrock or AgentCore Permissions** - Its only grants are
+  `dynamodb:PutItem` and `dynamodb:Query` on `AgentCore-Sessions`, which records
+  who owns each chat session, plus KMS decrypt through DynamoDB
+- **IAM Least Privilege** - Roles are scoped to the sample's own resources. The
+  runtime can call `bedrock:Retrieve` on this knowledge base only, use this
+  memory only, use this key only, and invoke only the configured model. A unit
+  test synthesizes every stack and fails on wildcard grants outside a short
+  allowlist of actions that don't support resource-level permissions.
+- **Service Role Trust** - The runtime, memory and knowledge base roles trust
+  their service only for this account, with `aws:SourceAccount` and
+  `aws:SourceArn` conditions
 
 ### 🔒 Data Protection
-- **Encryption at Rest** - One customer managed KMS key, with rotation on, encrypts the data, knowledge base and website buckets, the managed knowledge base's vector store, AgentCore Memory, both DynamoDB tables, every log group, the initial-user secret and the alert SNS topic
-- **Access Logs Bucket** - A separate bucket receives S3 server access logs from every other bucket. It uses SSE-S3, which S3 log delivery requires, has ACLs disabled, and expires objects after 90 days.
-- **Encryption in Transit** - Every bucket denies non-TLS requests; CloudFront serves HTTPS only
+
+- **Encryption at Rest** - One customer managed KMS key, with rotation on,
+  encrypts the data, knowledge base and website buckets, the managed knowledge
+  base's vector store, AgentCore Memory, both DynamoDB tables, every log group,
+  the initial-user secret and the alert SNS topic
+- **Access Logs Bucket** - A separate bucket receives S3 server access logs from
+  every other bucket. It uses SSE-S3, which S3 log delivery requires, has ACLs
+  disabled, and expires objects after 90 days.
+- **Encryption in Transit** - Every bucket denies non-TLS requests; CloudFront
+  serves HTTPS only
 - **Short-lived Tokens** - 1-hour access tokens with refresh capability
 - **Input Sanitization** - PII detection and masking in logs
-- **Bedrock Guardrail** - Every model call goes through a versioned guardrail, encrypted with the sample's key: a prompt attack filter on the whole conversation, including the knowledge base passages the agent retrieves; content filters (sexual, violence, hate, insults, misconduct) on input and output; the managed profanity word list; and sensitive information filters that mask email addresses and phone numbers and block credentials, card and Social Security numbers
-- **Browser Token Storage** - The web console keeps Cognito tokens in `sessionStorage`, so they last only as long as the tab
-- **No Fixed API Host** - Without a configured API URL the web console uses its own `/api` path, so the ID token never goes to a host the deployment doesn't own
-- **Password Not Printed** - `deploy.sh` prints the command that reads the initial password from Secrets Manager, not the password
-- **Generic Errors** - The agent and the chat API return generic error messages; details go to the logs only
-- **No Hardcoded Secrets** - The initial user's password is in Secrets Manager (`KnowledgeBaseRagAgent/InitialUserPassword`). It is temporary: Cognito makes the user choose a new one at first sign-in, so the stored copy stops working
-- **Pinned Agent Dependencies** - The agent's Python packages install from `requirements.lock` with `--require-hashes`, so a package that doesn't match its recorded hash fails the build
+- **Bedrock Guardrail** - Every model call goes through a versioned guardrail,
+  encrypted with the sample's key: a prompt attack filter on the whole
+  conversation, including the knowledge base passages the agent retrieves;
+  content filters (sexual, violence, hate, insults, misconduct) on input and
+  output; the managed profanity word list; and sensitive information filters
+  that mask email addresses and phone numbers and block credentials, card and
+  Social Security numbers
+- **Browser Token Storage** - The web console keeps Cognito tokens in
+  `sessionStorage`, so they last only as long as the tab
+- **No Fixed API Host** - Without a configured API URL the web console uses its
+  own `/api` path, so the ID token never goes to a host the deployment doesn't
+  own
+- **Password Not Printed** - `deploy.sh` prints the command that reads the
+  initial password from Secrets Manager, not the password
+- **Generic Errors** - The agent and the chat API return generic error messages;
+  details go to the logs only
+- **No Hardcoded Secrets** - The initial user's password is in Secrets Manager
+  (`KnowledgeBaseRagAgent/InitialUserPassword`). It is temporary: Cognito makes
+  the user choose a new one at first sign-in, so the stored copy stops working
+- **Pinned Agent Dependencies** - The agent's Python packages install from
+  `requirements.lock` with `--require-hashes`, so a package that doesn't match
+  its recorded hash fails the build
 
 ### 🛡️ Network Security
+
 - **CloudFront OAC** - Modern origin access control (not deprecated OAI)
 - **S3 Public Access Blocked** - All buckets secured with proper access policies
-- **CORS Configuration** - `CORS_ORIGINS` defaults to `*`; restrict it to your web console's origin
-- **Rate Limiting** - API Gateway stage throttling (100 req/sec, 200 burst). The limit is shared by all callers, not per user; add AWS WAF rate-based rules for per-client limits
-- **Request Validation** - API Gateway checks the chat request body against a JSON schema (`message` 1-4000 characters, no other fields) before Lambda runs
-- **Security Headers** - CloudFront adds `Strict-Transport-Security`, a `Content-Security-Policy` that allows scripts from the site only and connections to the site and Cognito, `X-Frame-Options: DENY`, `X-Content-Type-Options` and a referrer policy
-- **Health Checks Run No Code** - `/api/health` and `/api/auth-health` are API Gateway mock integrations, so nothing logs the request or its token
+- **CORS Off by Default** - The web console and the API share one CloudFront
+  origin, so the API sends no CORS headers. `CORS_ORIGINS` accepts exact origins
+  only (a wildcard fails the deploy), never allows credentials, and allows the
+  headers the console sends
+- **Rate Limiting** - API Gateway stage throttling (100 req/sec, 200 burst). The
+  limit is shared by all callers, not per user; add AWS WAF rate-based rules for
+  per-client limits
+- **Request Validation** - API Gateway checks the chat request body against a
+  JSON schema (`message` 1-4000 characters, no other fields) before Lambda runs
+- **Security Headers** - CloudFront adds `Strict-Transport-Security`, a
+  `Content-Security-Policy` that allows scripts from the site only and
+  connections to the site and Cognito, `X-Frame-Options: DENY`,
+  `X-Content-Type-Options` and a referrer policy
+- **Health Checks Run No Code** - `/api/health` and `/api/auth-health` are API
+  Gateway mock integrations, so nothing logs the request or its token
 
 ### 📊 Monitoring & Compliance
-- **CloudWatch Logging** - S3 server access logs, API Gateway access logs, runtime and Lambda logs, and X-Ray traces. API Gateway data trace (full request and response bodies) is off, so chat messages and tokens are not written to logs.
-- **CloudFront Access Logs** - Standard logging (v2) to an encrypted CloudWatch log group. CloudFront log deliveries can be created only in us-east-1; in another Region the stack skips them and warns at synth.
-- **Log Retention** - Log groups are kept for one week (the network log group for one month) and encrypted with the KMS key
+
+- **CloudWatch Logging** - S3 server access logs, API Gateway access logs,
+  runtime and Lambda logs, and X-Ray traces. API Gateway data trace (full
+  request and response bodies) is off, so chat messages and tokens are not
+  written to logs.
+- **CloudFront Access Logs** - Standard logging (v2) to an encrypted CloudWatch
+  log group. CloudFront log deliveries can be created only in us-east-1; in
+  another Region the stack skips them and warns at synth.
+- **Log Retention** - Log groups are kept for one week (the network log group
+  for one month) and encrypted with the KMS key
 - **Session Tracking** - User-scoped session management with DynamoDB
 - **Resource-Level Authorization** - Users can only access their own data
 - **Audit-Ready** - All security events logged for compliance
@@ -53,6 +118,7 @@ This Bedrock AgentCore Template implements security controls following AWS best 
 After deployment, validate that security controls are working properly:
 
 ### 1. Verify S3 Bucket Security
+
 ```bash
 # Get bucket name from CloudFormation outputs
 BUCKET_NAME=$(aws ssm get-parameter \
@@ -67,6 +133,7 @@ aws s3api get-bucket-encryption --bucket $BUCKET_NAME
 ```
 
 ### 2. Test API Authentication
+
 ```bash
 # Get API endpoint (ends in /v1/)
 API_ENDPOINT=$(aws ssm get-parameter \
@@ -83,6 +150,7 @@ curl "${API_ENDPOINT}api/health"
 ```
 
 ### 3. Verify HTTPS Enforcement
+
 ```bash
 # Get CloudFront domain
 CLOUDFRONT_DOMAIN=$(aws cloudformation describe-stacks \
@@ -95,6 +163,7 @@ curl -I ${CLOUDFRONT_DOMAIN/https:/http:}
 ```
 
 ### 4. Check Cognito Password Policy
+
 ```bash
 # Get User Pool ID
 USER_POOL_ID=$(aws cloudformation describe-stacks \
@@ -111,82 +180,135 @@ aws cognito-idp describe-user-pool --user-pool-id $USER_POOL_ID \
 
 These are accepted for a sample. Review each before real use.
 
-- **Default CloudFront certificate** - The `*.cloudfront.net` certificate allows CloudFront's legacy TLS security policy. Use a custom domain with an ACM certificate and `TLSv1.2_2021` to set the minimum TLS version.
-- **Public API endpoint** - API Gateway is a public regional endpoint, because the web console calls it from the browser. Every route except the health checks needs a Cognito token. Add AWS WAF, or a private API, for real use.
-- **One shared knowledge base** - Every signed-in user searches the same knowledge base. Only an administrator, with the upload script, adds documents to it. Use separate knowledge bases or metadata filters if users must not see each other's documents.
-- **Initial password** - The initial user's temporary password stays in Secrets Manager after it is replaced; it no longer signs in. Cognito expires an unused temporary password after 7 days: reset it with `aws cognito-idp admin-set-user-password` (without `--permanent`).
-- **Traces** - The runtime keeps chat text out of its OpenTelemetry traces (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false`, and Strands span redaction through `OTEL_SEMCONV_STABILITY_OPT_IN`); spans keep timing, token counts and tool names. They go to the account-wide `aws/spans` log group, which this sample does not create or encrypt with its key. To debug with full prompts, remove those two variables in a non-production account. AgentCore's own application logs (`/aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent`) still record each request's prompt; that log group is encrypted with the sample's key and kept one week. Drop the `APPLICATION_LOGS` entry in the runtime stack if prompts must not be logged at all.
-- **Direct runtime calls** - A signed-in user can call AgentCore Runtime directly with their own access token, skipping API Gateway's throttling. The agent applies the same checks as the chat API (verified token, own session, a text prompt of at most 4000 characters), but there is no per-user request quota at the runtime; AgentCore's service quotas are the limit.
-- **Knowledge base role trust** - The knowledge base's service role trusts Bedrock for any knowledge base in this account and Region (`knowledge-base/*`), not only this one: the role must exist before the knowledge base, whose ID is assigned at creation. Only principals that can create knowledge bases and pass this role can use that.
-- **Unused VPC** - The network stack creates a VPC with a NAT gateway that no resource in the sample uses yet. Remove the stack if you don't add VPC resources; the NAT gateway is charged by the hour.
-- **Tokens readable by page scripts** - Any script running in the page can read `sessionStorage`. The content security policy limits scripts to the site's own files, and the chat view renders Markdown without raw HTML.
-- **Development dependencies** - `npm audit` reports moderate advisories in `glob` and `minimatch`, used only by the lint and test tooling, never by deployed code. `sharp` (LGPL `libvips` binaries) is an optional Next.js dependency for image optimization, which the static export turns off, so it is not part of the built site.
+- **Default CloudFront certificate** - The `*.cloudfront.net` certificate allows
+  CloudFront's legacy TLS security policy. Use a custom domain with an ACM
+  certificate and `TLSv1.2_2021` to set the minimum TLS version.
+- **Public API endpoint** - API Gateway is a public regional endpoint, because
+  the web console calls it from the browser. Every route except the health
+  checks needs a Cognito token. Add AWS WAF, or a private API, for real use.
+- **One shared knowledge base** - Every signed-in user searches the same
+  knowledge base. Only an administrator, with the upload script, adds documents
+  to it. Use separate knowledge bases or metadata filters if users must not see
+  each other's documents.
+- **Initial password** - The initial user's temporary password stays in Secrets
+  Manager after it is replaced; it no longer signs in. Cognito expires an unused
+  temporary password after 7 days: reset it with
+  `aws cognito-idp admin-set-user-password` (without `--permanent`).
+- **Traces** - The runtime keeps chat text out of its OpenTelemetry traces
+  (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false`, and Strands span
+  redaction through `OTEL_SEMCONV_STABILITY_OPT_IN`); spans keep timing, token
+  counts and tool names. They go to the account-wide `aws/spans` log group,
+  which this sample does not create or encrypt with its key. To debug with full
+  prompts, remove those two variables in a non-production account. AgentCore's
+  own application logs
+  (`/aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent`) still record
+  each request's prompt; that log group is encrypted with the sample's key and
+  kept one week. Drop the `APPLICATION_LOGS` entry in the runtime stack if
+  prompts must not be logged at all.
+- **Direct runtime calls** - A signed-in user can call AgentCore Runtime
+  directly with their own access token, skipping API Gateway's throttling. The
+  agent applies the same checks as the chat API (verified token, own session, a
+  text prompt of at most 4000 characters), but there is no per-user request
+  quota at the runtime; AgentCore's service quotas are the limit.
+- **Knowledge base role trust** - The knowledge base's service role trusts
+  Bedrock for any knowledge base in this account and Region
+  (`knowledge-base/*`), not only this one: the role must exist before the
+  knowledge base, whose ID is assigned at creation. Only principals that can
+  create knowledge bases and pass this role can use that.
+- **Unused VPC** - The network stack creates a VPC with a NAT gateway that no
+  resource in the sample uses yet. Remove the stack if you don't add VPC
+  resources; the NAT gateway is charged by the hour.
+- **Tokens readable by page scripts** - Any script running in the page can read
+  `sessionStorage`. The content security policy limits scripts to the site's own
+  files, and the chat view renders Markdown without raw HTML.
+- **Development dependencies** - `npm audit` reports moderate advisories in
+  `glob` and `minimatch`, used only by the lint and test tooling, never by
+  deployed code. `sharp` (LGPL `libvips` binaries) is an optional Next.js
+  dependency for image optimization, which the static export turns off, so it is
+  not part of the built site.
 
 ## Production Hardening
 
-This sample is not production-hardened. Before real use, implement at least these:
+This sample is not production-hardened. Before real use, implement at least
+these:
 
 - **Keep Cognito self sign-up off**, and add MFA or your own identity provider
-- **Restrict `CORS_ORIGINS`** to your web console's origin
-- **Set `RemovalPolicy.RETAIN`** on the data stores you need to keep (only the data bucket and the DynamoDB tables keep their data on `cdk destroy`)
-- **Meet your organization's** logging retention, alerting and incident response requirements
+- **Set `RemovalPolicy.RETAIN`** on the data stores you need to keep (only the
+  data bucket and the DynamoDB table keep their data on `cdk destroy`)
+- **Meet your organization's** logging retention, alerting and incident response
+  requirements
 
 Also consider:
 
 ### 🔒 Enhanced Access Control
-- **Multi-Factor Authentication (MFA)** - Enable MFA for all Cognito users, or use your own identity provider
+
+- **Multi-Factor Authentication (MFA)** - Enable MFA for all Cognito users, or
+  use your own identity provider
 - **IP Allowlisting** - Restrict admin access to specific IP ranges
 - **VPC Integration** - Deploy Lambda functions in private subnets
 - **VPC Endpoints** - Use VPC endpoints for AWS service communication
 
 ### 🛡️ Advanced Threat Protection
+
 - **AWS WAF** - Add Web Application Firewall to CloudFront and API Gateway
 - **AWS GuardDuty** - Enable threat detection and monitoring
 - **AWS Security Hub** - Centralized security findings and compliance
 - **AWS Config** - Monitor configuration compliance
 
 ### 🔐 Enhanced Data Protection
-- **Key Management** - The sample creates one customer managed KMS key; review its key policy and decide whether to use separate keys per data store
+
+- **Key Management** - The sample creates one customer managed KMS key; review
+  its key policy and decide whether to use separate keys per data store
 - **S3 Versioning** - Enable versioning for data recovery
 - **Cross-Region Backup** - Implement disaster recovery procedures
 
 ### 📊 Advanced Monitoring
+
 - **CloudWatch Alarms** - Set up alerts for security events
 - **AWS CloudTrail Insights** - Detect unusual API activity patterns
 - **Custom Metrics** - Monitor business-specific security metrics
 - **Automated Response** - Use Lambda for automated incident response
 
 ### 🏢 Compliance & Governance
-- **AWS Organizations** - Use Service Control Policies (SCPs) for account governance
+
+- **AWS Organizations** - Use Service Control Policies (SCPs) for account
+  governance
 - **AWS Audit Manager** - Automate compliance evidence collection
 - **Resource Tagging** - Implement comprehensive tagging strategy
 - **Cost Allocation** - Monitor security-related costs
 
 ## Compliance
 
-This template implements security controls that map to parts of these compliance frameworks. As sample code, it does not by itself make a deployment compliant:
+This template implements security controls that map to parts of these compliance
+frameworks. As sample code, it does not by itself make a deployment compliant:
 
 - **SOC 2 Type II** - Logical access controls, encryption, monitoring
 - **ISO 27001** - Information security management system controls
 - **NIST Cybersecurity Framework** - Identify, Protect, Detect, Respond, Recover
 - **GDPR/CCPA** - Data protection and privacy controls (PII sanitization)
 
-All AWS services used are covered by AWS compliance programs including SOC, ISO, PCI DSS, HIPAA, and FedRAMP.
+All AWS services used are covered by AWS compliance programs including SOC, ISO,
+PCI DSS, HIPAA, and FedRAMP.
 
 ## Security Resources
 
 ### AWS Security Documentation
+
 - [AWS Well-Architected Security Pillar](https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/)
 - [Amazon Bedrock Security](https://docs.aws.amazon.com/bedrock/latest/userguide/security.html)
 - [AWS Cognito Security Best Practices](https://docs.aws.amazon.com/cognito/latest/developerguide/security.html)
 - [IAM Best Practices](https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html)
 
 ### Security Tools
-- [AWS Security Hub](https://aws.amazon.com/security-hub/) - Centralized security findings
+
+- [AWS Security Hub](https://aws.amazon.com/security-hub/) - Centralized
+  security findings
 - [AWS GuardDuty](https://aws.amazon.com/guardduty/) - Threat detection
 - [AWS Config](https://aws.amazon.com/config/) - Configuration compliance
 - [AWS CloudTrail](https://aws.amazon.com/cloudtrail/) - API activity logging
 
 ---
 
-**Note:** This is sample code for non-production use. Before any real use, review the "Production Hardening" section and implement additional controls based on your specific security requirements and compliance needs.
+**Note:** This is sample code for non-production use. Before any real use,
+review the "Production Hardening" section and implement additional controls
+based on your specific security requirements and compliance needs.

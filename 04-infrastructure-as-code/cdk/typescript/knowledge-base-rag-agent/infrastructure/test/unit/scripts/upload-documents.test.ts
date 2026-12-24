@@ -41,7 +41,10 @@ describe('upload-documents.sh', () => {
     });
   const copies = () =>
     fs.existsSync(calls)
-      ? fs.readFileSync(calls, 'utf-8').split('\n').filter(l => l.startsWith('s3 cp'))
+      ? fs
+          .readFileSync(calls, 'utf-8')
+          .split('\n')
+          .filter(l => l.startsWith('s3 cp'))
       : [];
 
   it('uploads a directory of regular files without following symlinks', () => {

@@ -1,4 +1,9 @@
-import { signIn as amplifySignIn, signOut as amplifySignOut, getCurrentUser as amplifyGetCurrentUser, fetchAuthSession } from 'aws-amplify/auth';
+import {
+  signIn as amplifySignIn,
+  signOut as amplifySignOut,
+  getCurrentUser as amplifyGetCurrentUser,
+  fetchAuthSession,
+} from 'aws-amplify/auth';
 
 // Sign in
 export const signIn = async (username: string, password: string) => {

@@ -104,40 +104,81 @@ class MemoryManager:
 
     def get_conversation_history(self, actor_id: str, session_id: str, max_results: int = 10) -> List[dict]:
         """
-        Retrieve conversation history from short-term memory.
+        Return this session's recent turns from short-term memory, oldest first.
 
-        Note: AgentCore Memory doesn't have a direct list_events API in the
-        data plane. Conversation history is managed internally by AgentCore
-        and used for memory extraction. For now, return empty list.
-
-        Args:
-            actor_id: The user/actor identifier
-            session_id: The session identifier
-            max_results: Maximum number of events to retrieve
+        Each stored event holds one user turn and one assistant turn
+        (store_interaction). ListEvents is scoped to the actor and session in
+        the request path, and both come from the verified caller (identity.py),
+        so one user can never read another's events.
 
         Returns:
-            List of conversation events (empty for now)
+            A list of {"role": "user"|"assistant", "content": str}; empty when
+            memory is off or the call fails.
         """
-        # AgentCore manages conversation history internally
-        # The events we store are processed by extraction strategies
-        return []
+        if not self.memory_id:
+            return []
+        try:
+            response = self.client.list_events(
+                memoryId=self.memory_id,
+                actorId=actor_id,
+                sessionId=session_id,
+                includePayloads=True,
+                maxResults=max_results,
+            )
+        except (ClientError, Exception) as e:
+            logger.error(f"Error listing events: {e}")
+            return []
+
+        events = sorted(response.get("events", []), key=lambda e: e.get("eventTimestamp") or 0)
+        turns = []
+        for event in events:
+            for item in event.get("payload", []):
+                conversational = item.get("conversational") or {}
+                text = (conversational.get("content") or {}).get("text")
+                role = (conversational.get("role") or "").lower()
+                if text and role in ("user", "assistant"):
+                    turns.append({"role": role, "content": text})
+        return turns
 
     def retrieve_memories(self, actor_id: str, query: str, max_results: int = 5) -> List[str]:
         """
-        Retrieve relevant long-term memories based on a query.
+        Return long-term memories about this actor that are relevant to the query.
 
-        Note: Memory retrieval requires the get_memory_record API which
-        retrieves specific records. For semantic search across memories,
-        AgentCore uses the configured extraction strategies automatically.
-
-        Args:
-            actor_id: The user/actor identifier
-            query: The search query
-            max_results: Maximum number of memories to retrieve
-
-        Returns:
-            List of relevant memory strings (empty for now - AgentCore handles this internally)
+        The memory's strategies write to namespaces that start with the actor
+        (see actor_namespaces and agentcore-memory-stack.ts), so the search is
+        limited to the caller's own records. AgentCore extracts long-term
+        records from stored events in the background, a minute or more after a
+        turn, so a brand-new fact is not retrievable straight away.
         """
-        # AgentCore Memory extraction strategies handle this automatically
-        # The Runtime has access to memories through its configuration
-        return []
+        if not self.memory_id or not query:
+            return []
+        memories: List[str] = []
+        for namespace in actor_namespaces(actor_id):
+            try:
+                response = self.client.retrieve_memory_records(
+                    memoryId=self.memory_id,
+                    namespace=namespace,
+                    searchCriteria={"searchQuery": query[:1000], "topK": max_results},
+                    maxResults=max_results,
+                )
+            except (ClientError, Exception) as e:
+                logger.error(f"Error retrieving memory records: {e}")
+                continue
+            for record in response.get("memoryRecordSummaries", []):
+                text = (record.get("content") or {}).get("text")
+                if text and text not in memories:
+                    memories.append(text)
+        return memories[:max_results]
+
+
+# Long-term memory namespaces. They must match the strategies' namespaces in
+# infrastructure/lib/stacks/agentcore-memory-stack.ts, with {actorId} filled in.
+# Each starts with the actor, so a search names one user's records only.
+LONG_TERM_NAMESPACES = ("/actors/{actorId}/facts", "/actors/{actorId}/preferences")
+
+
+def actor_namespaces(actor_id: str) -> List[str]:
+    """The long-term memory namespaces holding one actor's records."""
+    if not actor_id or "/" in actor_id:
+        raise ValueError("actor id must be non-empty and contain no '/'")
+    return [ns.replace("{actorId}", actor_id) for ns in LONG_TERM_NAMESPACES]

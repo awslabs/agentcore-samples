@@ -43,7 +43,15 @@ if (process.env.CDK_NAG_ENABLED === 'true') {
 }
 
 // Environment configuration
-const region = process.env.AWS_REGION || 'us-east-1';
+// The Region comes from the same places, in the same order, as scripts/deploy.sh
+// and the AWS CLI: AWS_REGION, AWS_DEFAULT_REGION, then the CLI profile (which
+// the CDK CLI passes in as CDK_DEFAULT_REGION). No silent default: a wrong one
+// would split the deployment across Regions.
+const region =
+  process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || process.env.CDK_DEFAULT_REGION;
+if (!region) {
+  throw new Error('No AWS Region set. Set AWS_REGION, or a region in your AWS CLI profile.');
+}
 const account = process.env.CDK_DEFAULT_ACCOUNT;
 const env = { account, region };
 
@@ -55,21 +63,19 @@ const config = {
   // Observability: set ENABLE_TRACING=false if Transaction Search is off
   tracingEnabled: process.env.ENABLE_TRACING !== 'false',
 
-  // Lambda settings
-  lambdaTimeoutSeconds: parseInt(process.env.LAMBDA_TIMEOUT_SECONDS || '300'),
-  lambdaMemoryMB: parseInt(process.env.LAMBDA_MEMORY_MB || '1024'),
-
   // Network settings
   vpcCidr: process.env.VPC_CIDR || '10.0.0.0/18',
   vpcMaxAzs: parseInt(process.env.VPC_MAX_AZS || '2'),
 
   // Monitoring settings
   alertEmail: process.env.ALERT_EMAIL || 'admin@example.com',
-  enableMonitoring: process.env.ENABLE_MONITORING === 'true',
 
-  // API settings
-  corsEnabled: process.env.CORS_ENABLED === 'true',
-  corsOrigins: process.env.CORS_ORIGINS?.split(',') || ['*'],
+  // API settings: exact origins allowed to call the API cross-origin, comma
+  // separated. Empty (the default) means same-origin only, through CloudFront.
+  corsOrigins: (process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map(o => o.trim())
+    .filter(o => o.length > 0),
 };
 
 // ============================================================================
@@ -138,7 +144,6 @@ const apiStack = new ApiStack(app, 'AgentCoreApiStack', {
   env,
   vpc: networkStack.vpc,
   userPool: cognitoStack.userPool,
-  corsEnabled: config.corsEnabled,
   corsOrigins: config.corsOrigins,
   description: 'API Gateway for AgentCore Template',
 });

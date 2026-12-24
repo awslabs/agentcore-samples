@@ -27,7 +27,7 @@ import SendIcon from '@mui/icons-material/Send';
 import DeleteIcon from '@mui/icons-material/Delete';
 import Layout from '../components/Layout';
 import MessageContent from '../components/MessageContent';
-import { sanitizeInput, validateChatInput } from '../utils/validation';
+import { validateChatInput } from '../utils/validation';
 
 // Simple interfaces for type safety
 interface Message {
@@ -170,22 +170,21 @@ const Chat: React.FC = () => {
       return;
     }
 
-    // Sanitize input
-    const sanitized = sanitizeInput(input);
+    // Send the prompt as typed; it is escaped where it is displayed
+    const prompt = input.trim();
 
     // Add user message to the conversation
     const userMessage: Message = {
       id: `user-${Date.now()}`,
       role: 'user',
-      content: sanitized,
+      content: prompt,
       timestamp: new Date(),
     };
 
     setMessages(prev => [...prev, userMessage]);
     setInput(''); // Clear input immediately for better UX
 
-    // Send the sanitized message to the agent
-    await sendMessage(sanitized);
+    await sendMessage(prompt);
   };
 
   // Clear the chat history

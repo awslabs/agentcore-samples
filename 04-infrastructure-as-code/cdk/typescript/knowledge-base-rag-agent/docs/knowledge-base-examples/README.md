@@ -1,12 +1,15 @@
 # Knowledge Base Example Documents
 
-This folder contains example documents that you can upload to your Bedrock AgentCore knowledge base for testing and demonstration purposes.
+This folder contains example documents that you can upload to your Bedrock
+AgentCore knowledge base for testing and demonstration purposes.
 
 ## What's Included
 
-- **bedrock-agentcore-guide.md** - Guide to Amazon Bedrock AgentCore and its components
+- **bedrock-agentcore-guide.md** - Guide to Amazon Bedrock AgentCore and its
+  components
 - **getting-started.md** - User guide for interacting with the AI assistant
-- **test-kb-document.md** - Test document with specific facts to verify knowledge base retrieval
+- **test-kb-document.md** - Test document with specific facts to verify
+  knowledge base retrieval
 
 ## Quick Upload
 
@@ -72,10 +75,13 @@ Once synced, test the knowledge base by asking questions like:
 ## Technical Details
 
 The knowledge base uses:
-- **Knowledge Base**: Amazon Bedrock managed knowledge base (`Type: MANAGED`), with the vector store encrypted by the sample's KMS key
+
+- **Knowledge Base**: Amazon Bedrock managed knowledge base (`Type: MANAGED`),
+  with the vector store encrypted by the sample's KMS key
 - **Embedding Model**: Managed embedding model, run by Bedrock
 - **Data Source**: The S3 bucket, through the managed S3 connector
-- **Search**: Semantic retrieval (the agent calls `Retrieve` with `managedSearchConfiguration`)
+- **Search**: Semantic retrieval (the agent calls `Retrieve` with
+  `managedSearchConfiguration`)
 
 ## Adding Your Own Documents
 
@@ -86,4 +92,5 @@ You can add your own documents to the knowledge base:
 3. Wait for ingestion to complete
 4. Test by asking questions about your content
 
-The agent will use semantic search to find relevant information from all uploaded documents.
+The agent will use semantic search to find relevant information from all
+uploaded documents.

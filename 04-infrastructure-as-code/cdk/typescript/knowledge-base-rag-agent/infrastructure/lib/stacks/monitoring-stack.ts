@@ -7,6 +7,7 @@ import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as actions from 'aws-cdk-lib/aws-cloudwatch-actions';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import { importTemplateKey } from '../utils/shared-resources';
+import { API_NAME, API_STAGE, CHAT_FUNCTION_TIMEOUT } from './api-stack';
 
 export interface MonitoringStackProps extends cdk.StackProps {
   alertEmail?: string;
@@ -30,7 +31,9 @@ export class MonitoringStack extends cdk.Stack {
       chatFunctionName
     );
 
-    const apiName = 'Bedrock Agent Core API'; // Known API name from ApiStack
+    // Metric dimensions and thresholds come from the API stack's own values, so
+    // the dashboard and alarms watch what is deployed.
+    const apiName = API_NAME;
 
     // Create SNS topic for alerts
     const alertTopic = new sns.Topic(this, 'AlertTopic', {
@@ -60,7 +63,7 @@ export class MonitoringStack extends cdk.Stack {
             metricName: 'Count',
             dimensionsMap: {
               ApiName: apiName,
-              Stage: 'v1',
+              Stage: API_STAGE,
             },
             statistic: 'Sum',
             period: cdk.Duration.minutes(1),
@@ -76,7 +79,7 @@ export class MonitoringStack extends cdk.Stack {
             metricName: 'Latency',
             dimensionsMap: {
               ApiName: apiName,
-              Stage: 'v1',
+              Stage: API_STAGE,
             },
             statistic: 'Average',
             period: cdk.Duration.minutes(1),
@@ -167,10 +170,11 @@ export class MonitoringStack extends cdk.Stack {
         dimensionsMap: {
           FunctionName: chatFunction.functionName,
         },
-        statistic: 'Average',
+        statistic: 'Maximum',
         period: cdk.Duration.minutes(5),
       }),
-      threshold: 240000, // 4 minutes (close to 5 minute timeout)
+      // 80% of the function's timeout
+      threshold: CHAT_FUNCTION_TIMEOUT.toMilliseconds() * 0.8,
       evaluationPeriods: 3,
       datapointsToAlarm: 2,
       alarmDescription: 'Chat function duration is approaching timeout',
@@ -188,7 +192,7 @@ export class MonitoringStack extends cdk.Stack {
         metricName: '5XXError',
         dimensionsMap: {
           ApiName: apiName,
-          Stage: 'v1',
+          Stage: API_STAGE,
         },
         statistic: 'Sum',
         period: cdk.Duration.minutes(5),

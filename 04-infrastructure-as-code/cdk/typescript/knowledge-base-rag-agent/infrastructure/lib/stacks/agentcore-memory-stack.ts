@@ -34,13 +34,24 @@ export class AgentCoreMemoryStack extends cdk.Stack {
         'Memory store for Knowledge Base RAG Agent - supports conversation context and long-term recall',
       expirationDuration: cdk.Duration.days(90), // Short-term memory expires after 90 days
       kmsKey: encryptionKey,
+      // Every namespace starts with the actor, so the agent's long-term search
+      // names one user's records only (agent/src/memory.py, LONG_TERM_NAMESPACES).
       memoryStrategies: [
         // Semantic memory for extracting facts and concepts
-        agentcore.MemoryStrategy.usingBuiltInSemantic(),
+        agentcore.MemoryStrategy.usingSemantic({
+          strategyName: 'facts',
+          namespaces: ['/actors/{actorId}/facts'],
+        }),
         // User preference memory for personalization
-        agentcore.MemoryStrategy.usingBuiltInUserPreference(),
+        agentcore.MemoryStrategy.usingUserPreference({
+          strategyName: 'preferences',
+          namespaces: ['/actors/{actorId}/preferences'],
+        }),
         // Summarization for conversation compression
-        agentcore.MemoryStrategy.usingBuiltInSummarization(),
+        agentcore.MemoryStrategy.usingSummarization({
+          strategyName: 'summaries',
+          namespaces: ['/actors/{actorId}/sessions/{sessionId}'],
+        }),
       ],
     });
 

@@ -180,8 +180,8 @@ const Login: React.FC = () => {
               {newPasswordRequired && (
                 <>
                   <Alert severity="info" sx={{ mt: 2 }}>
-                    Choose a new password to finish signing in: at least 12 characters, with
-                    upper and lower case letters, a number and a symbol.
+                    Choose a new password to finish signing in: at least 12 characters, with upper
+                    and lower case letters, a number and a symbol.
                   </Alert>
                   <Controller
                     name="newPassword"

@@ -20,23 +20,12 @@ export class DatabaseStack extends cdk.Stack {
     // Set parameter prefix for SSM parameters
     const paramPrefix = '/AgentCoreTemplate';
 
-    // Both tables are encrypted with the template's customer managed key
+    // The table is encrypted with the template's customer managed key
     const encryptionKey = importTemplateKey(this);
 
-    // Create DynamoDB tables for Bedrock agent chat functionality
+    // Conversation turns live in AgentCore Memory (agent/src/memory.py); this
+    // table only records which user owns each chat session.
     this.tables = {
-      // Chat history table - stores conversation history
-      chatHistory: new dynamodb.Table(this, 'ChatHistoryTable', {
-        tableName: 'AgentCore-ChatHistory',
-        partitionKey: { name: 'sessionId', type: dynamodb.AttributeType.STRING },
-        sortKey: { name: 'messageId', type: dynamodb.AttributeType.STRING },
-        billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-        removalPolicy: cdk.RemovalPolicy.RETAIN,
-        pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
-        encryption: dynamodb.TableEncryption.CUSTOMER_MANAGED,
-        encryptionKey,
-      }),
-
       // Sessions table - stores user session information with user-level access control
       sessions: new dynamodb.Table(this, 'SessionsTable', {
         tableName: 'AgentCore-Sessions',
@@ -48,14 +37,6 @@ export class DatabaseStack extends cdk.Stack {
         encryptionKey,
       }),
     };
-
-    // Add GSI to chat history table for querying by user
-    this.tables.chatHistory.addGlobalSecondaryIndex({
-      indexName: 'UserIdIndex',
-      partitionKey: { name: 'userId', type: dynamodb.AttributeType.STRING },
-      sortKey: { name: 'timestamp', type: dynamodb.AttributeType.STRING },
-      projectionType: dynamodb.ProjectionType.ALL,
-    });
 
     // Add GSI to sessions table for querying user sessions (for authorization)
     this.tables.sessions.addGlobalSecondaryIndex({

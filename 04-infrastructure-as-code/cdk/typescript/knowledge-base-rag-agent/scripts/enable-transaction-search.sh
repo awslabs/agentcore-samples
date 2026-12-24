@@ -15,7 +15,12 @@ set -euo pipefail
 DRY_RUN=false
 [ "${1:-}" = "--dry-run" ] && DRY_RUN=true
 
-REGION=${AWS_REGION:-${AWS_DEFAULT_REGION:-$(aws configure get region 2>/dev/null || echo us-east-1)}}
+# Same order as deploy.sh: AWS_REGION, AWS_DEFAULT_REGION, then the CLI profile
+REGION=${AWS_REGION:-${AWS_DEFAULT_REGION:-$(aws configure get region 2>/dev/null || true)}}
+if [ -z "$REGION" ]; then
+    echo "No AWS Region set. Set AWS_REGION, or a region in your AWS CLI profile." >&2
+    exit 1
+fi
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 PARTITION=$(aws sts get-caller-identity --query Arn --output text | cut -d: -f2)
 POLICY_NAME=TransactionSearchXRayAccess

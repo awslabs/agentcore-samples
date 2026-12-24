@@ -2,7 +2,8 @@
 
 ## Project Code Name: Phoenix Rising
 
-This is a test document to verify knowledge base ingestion for the Bedrock AgentCore Template.
+This is a test document to verify knowledge base ingestion for the Bedrock
+AgentCore Template.
 
 ### Key Information
 
@@ -14,7 +15,11 @@ This is a test document to verify knowledge base ingestion for the Bedrock Agent
 
 ### Project Description
 
-Phoenix Rising is a revolutionary AI-powered system designed to demonstrate the capabilities of Amazon Bedrock AgentCore's knowledge base integration. This project showcases how documents uploaded to S3 are automatically indexed and made searchable through vector embeddings in an Amazon Bedrock managed knowledge base.
+Phoenix Rising is a revolutionary AI-powered system designed to demonstrate the
+capabilities of Amazon Bedrock AgentCore's knowledge base integration. This
+project showcases how documents uploaded to S3 are automatically indexed and
+made searchable through vector embeddings in an Amazon Bedrock managed knowledge
+base.
 
 ### Technical Specifications
 
@@ -27,18 +32,22 @@ Phoenix Rising is a revolutionary AI-powered system designed to demonstrate the 
 
 ### Test Verification
 
-If you can read this document, the knowledge base ingestion is working correctly. The agent should be able to answer questions about:
+If you can read this document, the knowledge base ingestion is working
+correctly. The agent should be able to answer questions about:
+
 - The project code name (Phoenix Rising)
 - The project ID (PR-2026-001)
 - The lead engineer (Kiro AI Assistant)
 - The deployment date (January 29, 2026)
 - The embedding model (a managed embedding model run by Bedrock)
 
-This document serves as proof that the knowledge base sync and retrieval system is functioning as expected.
+This document serves as proof that the knowledge base sync and retrieval system
+is functioning as expected.
 
 ### AgentCore Features
 
 The Bedrock AgentCore Template includes:
+
 - **AgentCore Runtime**: Direct code deployment with auto-scaling
 - **AgentCore Memory**: Short-term and long-term memory with semantic extraction
 - **Knowledge Base**: RAG using an Amazon Bedrock managed knowledge base

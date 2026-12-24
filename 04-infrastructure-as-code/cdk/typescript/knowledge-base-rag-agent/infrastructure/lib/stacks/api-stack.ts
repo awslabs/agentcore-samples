@@ -35,10 +35,17 @@ import { importTemplateKey } from '../utils/shared-resources';
  *    - Rate limit configuration stored in SSM for monitoring
  */
 
+/** The REST API's name; CloudWatch reports API Gateway metrics under it. */
+export const API_NAME = 'Knowledge Base RAG Agent API';
+/** The API's only stage; also a metric dimension. */
+export const API_STAGE = 'v1';
+/** The chat Lambda's timeout; API Gateway ends any request at 29 seconds anyway. */
+export const CHAT_FUNCTION_TIMEOUT = cdk.Duration.seconds(30);
+
 export interface ApiStackProps extends cdk.StackProps {
   vpc: ec2.Vpc;
   userPool: cognito.UserPool;
-  corsEnabled?: boolean;
+  /** Exact origins allowed to call the API cross-origin; none by default. */
   corsOrigins?: string[];
 }
 
@@ -53,20 +60,21 @@ export class ApiStack extends cdk.Stack {
     const paramPrefix = '/AgentCoreTemplate';
     const encryptionKey = importTemplateKey(this);
 
-    // Configure CORS options if enabled
-    const corsOptions = props.corsEnabled
+    // CORS is off by default: the web console and the API share one CloudFront
+    // origin. Explicit origins turn it on for cross-origin callers. The API takes
+    // bearer tokens in headers, never cookies, so credentials stay disallowed,
+    // and the preflight lists the headers the console actually sends.
+    const corsOrigins = props.corsOrigins ?? [];
+    if (corsOrigins.some(o => o === '*' || !/^https?:\/\/[^/\s*]+$/.test(o))) {
+      throw new Error('CORS_ORIGINS must be explicit origins such as https://app.example.com');
+    }
+    const corsOptions = corsOrigins.length
       ? {
           defaultCorsPreflightOptions: {
-            allowOrigins: props.corsOrigins || apigateway.Cors.ALL_ORIGINS,
-            allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-            allowHeaders: [
-              'Content-Type',
-              'Authorization',
-              'X-Api-Key',
-              'X-Amz-Security-Token',
-              'Accept',
-            ],
-            allowCredentials: true,
+            allowOrigins: corsOrigins,
+            allowMethods: ['GET', 'POST', 'OPTIONS'],
+            allowHeaders: ['Content-Type', 'Authorization', 'X-AgentCore-Token'],
+            allowCredentials: false,
             maxAge: cdk.Duration.seconds(600),
           },
         }
@@ -97,11 +105,11 @@ export class ApiStack extends cdk.Stack {
 
     // Create the API with proper options
     this.api = new apigateway.RestApi(this, 'Api', {
-      restApiName: 'Knowledge Base RAG Agent API',
+      restApiName: API_NAME,
       description:
         'Core API for Knowledge Base RAG Agent (chat, knowledge base, agent interactions)',
       deployOptions: {
-        stageName: 'v1',
+        stageName: API_STAGE,
         metricsEnabled: true,
         // Stage-wide throttling applies to every caller. (A usage plan
         // throttles only requests that send its API key.)
@@ -136,7 +144,6 @@ export class ApiStack extends cdk.Stack {
     const apiRoot = this.api.root.addResource('api');
     const chatResource = apiRoot.addResource('chat');
     const knowledgeBaseResource = apiRoot.addResource('knowledge-base');
-    const agentResource = apiRoot.addResource('agent');
 
     // Create chat endpoints with Lambda integration
     const chatInvokeResource = chatResource.addResource('invoke');
@@ -169,10 +176,6 @@ export class ApiStack extends cdk.Stack {
       this,
       `${paramPrefix}/Tables/sessionsTableName`
     );
-    const chatHistoryTableName = ssm.StringParameter.valueForStringParameter(
-      this,
-      `${paramPrefix}/Tables/chatHistoryTableName`
-    );
 
     // Create Lambda function for chat interactions with AgentCore Runtime
     // Using NodejsFunction for esbuild-based bundling (no Docker required)
@@ -184,9 +187,9 @@ export class ApiStack extends cdk.Stack {
       environment: {
         AGENTCORE_RUNTIME_ARN: agentCoreRuntimeArn,
         SESSIONS_TABLE: sessionsTableName,
-        CHAT_HISTORY_TABLE: chatHistoryTableName,
+        ALLOWED_ORIGINS: corsOrigins.join(','),
       },
-      timeout: cdk.Duration.seconds(30),
+      timeout: CHAT_FUNCTION_TIMEOUT,
       memorySize: 256,
       layers: [commonLayer],
       logGroup: chatLambdaLogGroup,
@@ -202,15 +205,13 @@ export class ApiStack extends cdk.Stack {
 
     // The chat Lambda calls AgentCore Runtime over HTTPS with the user's
     // Cognito access token (OAuth), so it needs no Bedrock or AgentCore IAM
-    // permissions. It only writes and queries its two tables.
+    // permissions. It only records and checks session ownership.
     this.chatFunction.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ['dynamodb:PutItem', 'dynamodb:Query'],
         resources: [
           `arn:aws:dynamodb:${this.region}:${this.account}:table/${sessionsTableName}`,
           `arn:aws:dynamodb:${this.region}:${this.account}:table/${sessionsTableName}/index/*`,
-          `arn:aws:dynamodb:${this.region}:${this.account}:table/${chatHistoryTableName}`,
-          `arn:aws:dynamodb:${this.region}:${this.account}:table/${chatHistoryTableName}/index/*`,
         ],
       })
     );
@@ -324,36 +325,6 @@ export class ApiStack extends cdk.Stack {
     // Create authenticated health check endpoint to test Cognito auth
     const authHealthResource = apiRoot.addResource('auth-health');
     authHealthResource.addMethod('GET', healthIntegration, {
-      methodResponses: [
-        {
-          statusCode: '200',
-          responseModels: {
-            'application/json': apigateway.Model.EMPTY_MODEL,
-          },
-        },
-      ],
-      authorizer,
-      authorizationType: apigateway.AuthorizationType.COGNITO,
-    });
-
-    // Create agent status endpoint
-    const agentStatusResource = agentResource.addResource('status');
-    agentStatusResource.addMethod('GET', new apigateway.LambdaIntegration(this.chatFunction), {
-      methodResponses: [
-        {
-          statusCode: '200',
-          responseModels: {
-            'application/json': apigateway.Model.EMPTY_MODEL,
-          },
-        },
-      ],
-      authorizer,
-      authorizationType: apigateway.AuthorizationType.COGNITO,
-    });
-
-    // Create chat history endpoint
-    const chatHistoryResource = chatResource.addResource('history');
-    chatHistoryResource.addMethod('GET', new apigateway.LambdaIntegration(this.chatFunction), {
       methodResponses: [
         {
           statusCode: '200',

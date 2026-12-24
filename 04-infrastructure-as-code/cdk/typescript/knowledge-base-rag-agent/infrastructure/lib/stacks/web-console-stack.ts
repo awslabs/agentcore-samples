@@ -157,7 +157,13 @@ export class WebConsoleStack extends cdk.Stack {
     // bucket; allow the key only through S3
     websiteDeployment.handlerRole.addToPrincipalPolicy(
       new iam.PolicyStatement({
-        actions: ['kms:Encrypt', 'kms:Decrypt', 'kms:ReEncrypt*', 'kms:GenerateDataKey*', 'kms:DescribeKey'],
+        actions: [
+          'kms:Encrypt',
+          'kms:Decrypt',
+          'kms:ReEncrypt*',
+          'kms:GenerateDataKey*',
+          'kms:DescribeKey',
+        ],
         resources: [encryptionKeyArn],
         conditions: { StringEquals: { 'kms:ViaService': `s3.${this.region}.amazonaws.com` } },
       })

@@ -41,10 +41,21 @@ fi
 
 echo -e "${GREEN}✅ Prerequisites check passed${NC}"
 
+# Resolve the Region once, in the AWS CLI's order (AWS_REGION, then
+# AWS_DEFAULT_REGION, then the CLI profile), and export it so the Transaction
+# Search check, every CDK stack and the output lookups all use the same one.
+AWS_DEPLOY_REGION=${AWS_REGION:-${AWS_DEFAULT_REGION:-$(aws configure get region 2>/dev/null || true)}}
+if [ -z "$AWS_DEPLOY_REGION" ]; then
+    echo -e "${RED}❌ No AWS Region set. Set AWS_REGION, or a region in your AWS CLI profile.${NC}"
+    exit 1
+fi
+export AWS_REGION="$AWS_DEPLOY_REGION" AWS_DEFAULT_REGION="$AWS_DEPLOY_REGION"
+echo "Using AWS region: $AWS_DEPLOY_REGION"
+
 # Tracing needs CloudWatch Transaction Search (once per account and Region).
 # Check now: without it the runtime stack fails after the other stacks deploy.
 if [ "${ENABLE_TRACING:-true}" != "false" ]; then
-    TRACE_DEST=$(aws xray get-trace-segment-destination --query '[Destination,Status]' --output text 2>/dev/null | tr '\t' ' ' || echo unknown)
+    TRACE_DEST=$(aws xray get-trace-segment-destination --region "$AWS_DEPLOY_REGION" --query '[Destination,Status]' --output text 2>/dev/null | tr '\t' ' ' || echo unknown)
     if [ "$TRACE_DEST" != "CloudWatchLogs ACTIVE" ]; then
         echo -e "${RED}❌ CloudWatch Transaction Search is not enabled (trace destination: ${TRACE_DEST})${NC}"
         echo -e "${YELLOW}   Agent tracing needs it. Enable it once for this account and Region:${NC}"
@@ -110,54 +121,6 @@ echo ""
 echo -e "${YELLOW}🔑 Getting deployment information...${NC}"
 echo ""
 
-# Function to get the AWS region dynamically
-get_aws_region() {
-    # Try to get region from environment variables first (AWS_REGION takes precedence)
-    if [ -n "$AWS_REGION" ]; then
-        echo "$AWS_REGION"
-        return
-    fi
-    
-    if [ -n "$AWS_DEFAULT_REGION" ]; then
-        echo "$AWS_DEFAULT_REGION"
-        return
-    fi
-    
-    # Try to get region from AWS CLI configuration
-    local cli_region=$(aws configure get region 2>/dev/null)
-    if [ -n "$cli_region" ]; then
-        echo "$cli_region"
-        return
-    fi
-    
-    # Try to get region from CDK context (if we're in infrastructure directory)
-    if [ -f "cdk.json" ]; then
-        local cdk_region=$(node -e "
-            try {
-                const context = require('./cdk.context.json');
-                const keys = Object.keys(context);
-                const regionKey = keys.find(key => key.includes('availability-zones'));
-                if (regionKey) {
-                    const region = regionKey.split(':')[3];
-                    console.log(region);
-                }
-            } catch (e) {
-                // Ignore errors
-            }
-        " 2>/dev/null)
-        if [ -n "$cdk_region" ]; then
-            echo "$cdk_region"
-            return
-        fi
-    fi
-    
-    # Default fallback
-    echo "us-east-1"
-}
-
-# Get the AWS region
-AWS_DEPLOY_REGION=$(get_aws_region)
-echo "Using AWS region: $AWS_DEPLOY_REGION" >&2
 
 # Function to safely get CloudFormation output
 get_cf_output() {

@@ -56,9 +56,9 @@ describe('request security', () => {
       ])
     );
     // Chat text stays out of traces
-    expect(runtime.props.EnvironmentVariables.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT).toBe(
-      'false'
-    );
+    expect(
+      runtime.props.EnvironmentVariables.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT
+    ).toBe('false');
     expect(runtime.props.EnvironmentVariables.OTEL_SEMCONV_STABILITY_OPT_IN).toBe(
       'gen_ai_latest_experimental,gen_ai_unredacted_attributes='
     );
@@ -114,20 +114,46 @@ describe('request security', () => {
     const policies = ofType('AWS::SNS::TopicPolicy');
     const denies = policies.flatMap(p =>
       p.props.PolicyDocument.Statement.filter(
-        (s: any) =>
-          s.Effect === 'Deny' && s.Condition?.Bool?.['aws:SecureTransport'] === 'false'
+        (s: any) => s.Effect === 'Deny' && s.Condition?.Bool?.['aws:SecureTransport'] === 'false'
       )
     );
     expect(denies.length).toBeGreaterThanOrEqual(1);
   });
 
-  it('lets the agent only record memory events', () => {
-    const actions = ofType('AWS::IAM::Policy')
+  it('lets the agent record and read memory, and search only per-actor namespaces', () => {
+    const statements = ofType('AWS::IAM::Policy')
       .filter(p => p.where.startsWith('AgentCoreRuntimeStack/'))
-      .flatMap(p => p.props.PolicyDocument.Statement)
+      .flatMap(p => p.props.PolicyDocument.Statement);
+    const memoryActions = statements
       .flatMap((s: any) => [s.Action].flat())
-      .filter((a: string) => a.startsWith('bedrock-agentcore:') && a.endsWith('Event'));
-    expect(actions).toEqual(['bedrock-agentcore:CreateEvent']);
+      .filter((a: string) => /^bedrock-agentcore:\w*(Events?|MemoryRecords?)$/.test(a))
+      .sort();
+    expect(memoryActions).toEqual([
+      'bedrock-agentcore:CreateEvent',
+      'bedrock-agentcore:ListEvents',
+      'bedrock-agentcore:RetrieveMemoryRecords',
+    ]);
+    const retrieve = statements.find((s: any) =>
+      [s.Action].flat().includes('bedrock-agentcore:RetrieveMemoryRecords')
+    );
+    expect(retrieve.Condition).toEqual({
+      StringLike: {
+        'bedrock-agentcore:namespace': ['/actors/*/facts', '/actors/*/preferences'],
+      },
+    });
+  });
+
+  it('keeps every long-term memory namespace under the actor', () => {
+    const [memory] = ofType('AWS::BedrockAgentCore::Memory');
+    const namespaces = JSON.stringify(memory.props.MemoryStrategies);
+    const found = [...namespaces.matchAll(/"Namespaces":\[([^\]]*)\]/g)].flatMap(m =>
+      JSON.parse(`[${m[1]}]`)
+    );
+    expect(found.sort()).toEqual([
+      '/actors/{actorId}/facts',
+      '/actors/{actorId}/preferences',
+      '/actors/{actorId}/sessions/{sessionId}',
+    ]);
   });
 
   it('passes API errors through CloudFront unchanged', () => {

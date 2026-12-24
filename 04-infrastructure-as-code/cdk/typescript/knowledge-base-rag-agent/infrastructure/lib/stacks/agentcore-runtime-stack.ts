@@ -251,14 +251,28 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       })
     );
 
-    // Grant permissions to use AgentCore Memory
+    // Grant permissions to use AgentCore Memory: record turns, read a session's
+    // turns back, and search long-term records (src/memory.py). The role is
+    // shared by every user, so per-user isolation is in the agent, which takes
+    // the actor from the verified token; the condition below keeps long-term
+    // search inside the per-actor namespaces the memory stack defines.
     this.runtime.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
-        // The agent only records turns (src/memory.py); add read actions here
-        // when it starts reading memory back
-        actions: ['bedrock-agentcore:CreateEvent'],
+        actions: ['bedrock-agentcore:CreateEvent', 'bedrock-agentcore:ListEvents'],
         resources: [memoryArn],
+      })
+    );
+    this.runtime.addToRolePolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.ALLOW,
+        actions: ['bedrock-agentcore:RetrieveMemoryRecords'],
+        resources: [memoryArn],
+        conditions: {
+          StringLike: {
+            'bedrock-agentcore:namespace': ['/actors/*/facts', '/actors/*/preferences'],
+          },
+        },
       })
     );
 
@@ -276,15 +290,17 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       })
     );
 
-    // AgentCore writes each endpoint's stdout to
-    // /aws/bedrock-agentcore/runtimes/<runtime id>-<endpoint>, and creates the
+    // The chat Lambda invokes the runtime without a qualifier, so every call
+    // goes to the DEFAULT endpoint AgentCore manages; the stack adds no other.
+    // AgentCore writes the endpoint's stdout to
+    // /aws/bedrock-agentcore/runtimes/<runtime id>-DEFAULT, and creates the
     // DEFAULT group itself while the runtime starts: unencrypted and kept
     // forever. A LogGroup resource would race it and fail with AlreadyExists
     // on a fresh deploy, so after the runtime exists, create each group if
     // missing and set the template key and a one-week retention either way.
     const runtimeKey = kms.Key.fromKeyArn(this, 'ImportedRuntimeLogKey', encryptionKeyArn);
     const logSetupLogGroup = encryptedLogGroup(this, 'EndpointLogSetupLogGroup', runtimeKey);
-    for (const endpoint of ['DEFAULT', 'default']) {
+    for (const endpoint of ['DEFAULT']) {
       const logGroupName = `/aws/bedrock-agentcore/runtimes/${this.runtime.agentRuntimeId}-${endpoint}`;
       const logGroupArn = this.formatArn({
         service: 'logs',
@@ -351,12 +367,6 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       }).node.addDependency(create);
     }
 
-    // Create the default endpoint
-    this.runtime.addEndpoint('default', {
-      version: '1',
-      description: 'Default endpoint for Knowledge Base RAG Agent',
-    });
-
     // Store runtime ID in SSM Parameter Store
     this.runtimeIdParameter = new ssm.StringParameter(this, 'RuntimeIdParameter', {
       parameterName: `${paramPrefix}/AgentCore/RuntimeId`,
@@ -369,13 +379,6 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       parameterName: `${paramPrefix}/AgentCore/RuntimeArn`,
       description: 'AgentCore Runtime ARN for Knowledge Base RAG Agent',
       stringValue: this.runtime.agentRuntimeArn,
-    });
-
-    // Store endpoint name
-    new ssm.StringParameter(this, 'RuntimeEndpointParameter', {
-      parameterName: `${paramPrefix}/AgentCore/RuntimeEndpoint`,
-      description: 'AgentCore Runtime Endpoint for Knowledge Base RAG Agent',
-      stringValue: 'default',
     });
 
     // Store model ID
