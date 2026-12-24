@@ -111,15 +111,15 @@ cat infrastructure/.env
    - Go to Amazon Bedrock console
    - Navigate to "Model access" in left sidebar
    - Click "Request model access"
-   - Select "Claude Sonnet 4" and submit request
+   - Select "Claude Sonnet 4.5" and submit request
    - Wait for approval (usually immediate)
 
 2. **Verify Access:**
 ```bash
 # Check available models
-aws bedrock list-foundation-models --region us-east-1 --query 'modelSummaries[?contains(modelId, `claude-sonnet-4`)].modelId'
+aws bedrock list-foundation-models --region us-east-1 --query 'modelSummaries[?contains(modelId, `claude-sonnet-4-5`)].modelId'
 
-# Should return: ["anthropic.claude-sonnet-4-20250514-v1:0"]
+# Should return: ["anthropic.claude-sonnet-4-5-20250929-v1:0"]
 ```
 
 ### Issue: OpenSearch Serverless Quota Exceeded
@@ -452,7 +452,7 @@ curl -X GET "$API_URL/health"
 
 # Test Bedrock directly
 aws bedrock-runtime invoke-model \
-  --model-id anthropic.claude-sonnet-4-20250514-v1:0 \
+  --model-id us.anthropic.claude-sonnet-4-5-20250929-v1:0 \
   --body '{"messages":[{"role":"user","content":"Hello"}],"max_tokens":100}' \
   --cli-binary-format raw-in-base64-out \
   response.json
