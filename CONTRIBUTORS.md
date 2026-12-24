@@ -153,6 +153,7 @@
 - Venkata Moparthi (vmoparthi)
 - Joshua M. Smith (joshuamarksmith)
 - Max Tybar (maxtybar)
+- Avneet Bansal (avneetbansal-aws)
 - Soroush Sotoudeh (soroushsotoudeh)
 - Victor Gallo (victorgalloo)
 - Dave Connelly (signumfidei)
