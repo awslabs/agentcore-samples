@@ -120,6 +120,8 @@ python -m pip install -r requirements.txt
 jupyter lab
 ```
 
+> **Windows:** Replace `source .venv/bin/activate` with `.\.venv\Scripts\Activate.ps1` (PowerShell) or `.venv\Scripts\activate` (Command Prompt).
+
 If the example uses uv and a lockfile, follow its frozen install instructions instead. In Jupyter, select the kernel for that sample environment. Read setup, cost and cleanup steps before executing cells: some notebooks provision billable resources or contact external providers. Do not paste credentials or tokens into notebook cells or outputs.
 
 ## 🔗 Related Links
