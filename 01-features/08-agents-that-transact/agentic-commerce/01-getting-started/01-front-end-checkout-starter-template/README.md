@@ -262,6 +262,27 @@ response such as `{ status: 409, json: { error: "OUT_OF_STOCK" } }`, which the b
 with that status and body only. `req.path` tells a checkout from a cart read. Every API response
 is sent with `Cache-Control: no-store`, so a shared cache can't serve one buyer's cart to another.
 
+## Pay an intent your backend already created
+
+When another part of your backend creates the PaymentIntent, for example an agent's checkout tool,
+pass a `getExistingIntent` function. It returns that intent's ID and the `userId` it was created
+with, looked up on the server; the browser never names an intent:
+
+```ts
+const handler = createRequestHandler(config, undefined, {
+  getOrder: (req) => store.checkedOutCartFor(req),
+  getExistingIntent: (req) => store.intentFor(req), // { paymentIntentId, userId } or undefined
+});
+```
+
+`POST /api/checkout` then reads the intent with `GetPaymentIntent` and uses it instead of creating
+one. It must be `CREATED`, with no approval recorded yet, on a connector this site offers;
+otherwise the route answers `409 INTENT_NOT_PAYABLE`. The buyer doesn't pick a payment method,
+because the connector was fixed when the intent was created. `getOrder` must return the cart that
+intent was created for, so the page shows its amount. A second checkout of the same intent, for
+example after a reload, doesn't cancel it. Returning `undefined` creates a new intent as usual.
+For Amazon Pay, create the intent with a `returnUrl` on this site.
+
 ## Not included, deliberately
 
 Capture-later and refund flows, provider discovery or plug-ins, saved payment methods,
