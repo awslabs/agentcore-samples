@@ -111,7 +111,7 @@ def runtime():
     memory.retrieve_memories.return_value = []
     agents = []
 
-    def make_agent():
+    def make_agent(**kwargs):
         agent = mock.Mock(return_value=SimpleNamespace(message={"content": [{"text": "answer"}]}))
         agents.append(agent)
         return agent

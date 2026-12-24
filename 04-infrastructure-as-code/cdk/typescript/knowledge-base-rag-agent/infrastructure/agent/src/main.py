@@ -81,22 +81,18 @@ def invoke(payload: dict, context=None) -> dict:
 
         logger.info(f"Processing request - session: {session_id[:8]}..., user: {user_id[:8]}...")
 
-        agent = create_agent()
         memory_manager = get_memory_manager()
 
-        # Retrieve conversation history from memory
+        # Earlier turns of this session, and long-term memories about the user
         conversation_history = memory_manager.get_conversation_history(
             actor_id=user_id, session_id=session_id, max_results=10
         )
-
-        # Retrieve relevant long-term memories
         relevant_memories = memory_manager.retrieve_memories(actor_id=user_id, query=prompt)
 
-        # Build context for the agent
-        history = _build_context(conversation_history, relevant_memories)
-        full_prompt = f"{history}\n\nUser: {prompt}" if history else prompt
-
-        response = agent(full_prompt)
+        # Context goes in the system prompt and prior messages; the new message
+        # holds only what the user typed, which is all the guardrail evaluates
+        agent = create_agent(memories=relevant_memories, history=conversation_history)
+        response = agent(prompt)
 
         # Extract response text from Strands agent response
         if hasattr(response, "message") and isinstance(response.message, dict):
@@ -132,29 +128,6 @@ def invoke(payload: dict, context=None) -> dict:
             "session_id": session_id,
             "status": "error",
         }
-
-
-def _build_context(conversation_history: list, relevant_memories: list) -> str:
-    """Build context string from conversation history and memories."""
-    context_parts = []
-
-    # Add relevant long-term memories
-    if relevant_memories:
-        context_parts.append("Relevant information from previous conversations:")
-        for memory in relevant_memories[:5]:  # Limit to 5 most relevant
-            context_parts.append(f"- {memory}")
-        context_parts.append("")
-
-    # Add recent conversation history
-    if conversation_history:
-        context_parts.append("Recent conversation:")
-        for turn in conversation_history[-5:]:  # Last 5 turns
-            role = turn.get("role", "unknown")
-            content = turn.get("content", "")
-            context_parts.append(f"{role.capitalize()}: {content}")
-        context_parts.append("")
-
-    return "\n".join(context_parts) if context_parts else ""
 
 
 if __name__ == "__main__":

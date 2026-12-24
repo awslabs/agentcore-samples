@@ -87,9 +87,10 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
     });
 
     // Bedrock Guardrail on every model call: blocks prompt attacks, harmful
-    // content and profanity, and masks or blocks sensitive data. It checks
-    // the whole conversation, including knowledge base passages, so a
-    // poisoned document meets the prompt attack filter too.
+    // content and profanity, and masks or blocks sensitive data. The agent
+    // guards the user's message on input (agent/src/agent.py) and the
+    // model's reply on output; Bedrock's prompt attack filter never
+    // evaluates tool results, so knowledge base passages are not its input.
     const blocked = "Sorry, I can't help with that request.";
     const filter = (type: string, inputStrength = 'HIGH', outputStrength = 'HIGH') => ({
       type,

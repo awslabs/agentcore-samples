@@ -56,12 +56,16 @@ what it leaves to you.
 - **Short-lived Tokens** - 1-hour access tokens with refresh capability
 - **Input Sanitization** - PII detection and masking in logs
 - **Bedrock Guardrail** - Every model call goes through a versioned guardrail,
-  encrypted with the sample's key: a prompt attack filter on the whole
-  conversation, including the knowledge base passages the agent retrieves;
-  content filters (sexual, violence, hate, insults, misconduct) on input and
-  output; the managed profanity word list; and sensitive information filters
-  that mask email addresses and phone numbers and block credentials, card and
-  Social Security numbers
+  encrypted with the sample's key. On input it evaluates the user's message
+  only: the agent puts long-term memories in the system prompt and earlier turns
+  in prior messages, so the prompt attack filter doesn't mistake them for an
+  attack. Bedrock's prompt attack filter never evaluates tool results, so
+  knowledge base passages are not checked for prompt attacks; only upload
+  documents you trust. The guardrail has a prompt attack filter; content filters
+  (sexual, violence, hate, insults, misconduct) on the user's message and the
+  model's reply; the managed profanity word list; and sensitive information
+  filters that mask email addresses and phone numbers and block credentials,
+  card and Social Security numbers
 - **Browser Token Storage** - The web console keeps Cognito tokens in
   `sessionStorage`, so they last only as long as the tab
 - **No Fixed API Host** - Without a configured API URL the web console uses its
