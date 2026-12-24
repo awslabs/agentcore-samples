@@ -92,21 +92,26 @@ Pull screenshots → upload to S3 or attach to PR
 Create a harness with a Node.js container for visual testing via the CLI:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
-agentcore create --name myqaagent --model-provider bedrock
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+agentcore create --name myqaagent
+cd myqaagent
+agentcore add harness --name myqaagent \
+  --container-uri public.ecr.aws/docker/library/node:20-slim
 ```
 
-In the interactive wizard, choose a **Custom Environment** and specify `public.ecr.aws/docker/library/node:20-slim` as the container URI. After setup:
+`--container-uri` sets the harness's custom environment in `app/myqaagent/harness.yaml`. `agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
+After setup:
 
 ```bash
 agentcore deploy
 agentcore invoke --harness myqaagent \
   --session-id "$(uuidgen)" \
-  "Create a self-contained TodoMVC HTML app and write Puppeteer tests for it."
+  --prompt "Create a self-contained TodoMVC HTML app and write Puppeteer tests for it."
 ```
 
 ## Clean Up

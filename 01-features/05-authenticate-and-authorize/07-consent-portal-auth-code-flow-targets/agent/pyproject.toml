@@ -1,0 +1,13 @@
+# Runtime dependencies for the AgentCore CLI v1 project (copied to app/<AGENT_RUNTIME_NAME>/).
+# aws-opentelemetry-distro provides the `opentelemetry-instrument` entrypoint wrapper
+# that AgentCore Runtime uses for CodeZip Python agents.
+[project]
+name = "consent-portal-agent"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "aws-opentelemetry-distro ~= 0.21.0",
+    "bedrock-agentcore >= 1.4.0",
+    "mcp >= 1.9, < 2",  # agent.py imports streamablehttp_client (added in 1.8, removed in 2.x)
+    "strands-agents >= 1.0",
+]

@@ -1,0 +1,4 @@
+boto3==1.44.15
+botocore[crt]==1.44.15
+PyYAML==6.0.3
+bedrock-agentcore==1.26.0

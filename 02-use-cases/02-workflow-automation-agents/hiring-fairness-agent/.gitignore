@@ -1,0 +1,48 @@
+# Local environment (loaded by `agentcore dev`; never commit secrets)
+.env.local
+.env*.local
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Node
+node_modules/
+
+# AgentCore CLI state (ignore local scratch like traces/logs, but commit the
+# deployed-state binding so a target's stack + credential ARNs are shared)
+agentcore/.cli/*
+!agentcore/.cli/deployed-state.json
+
+# AgentCore build cache (CodeZip dependency staging)
+agentcore/.cache/
+
+# CDK
+agentcore/cdk/cdk.out/
+agentcore/cdk/dist/
+cdk.context.json
+cdk-outputs.json
+
+# Deployment target (written by deploy.sh; see aws-targets.json.template)
+agentcore/aws-targets.json
+
+# Environment
+.env
+
+# Audit outputs. Bias in Bios bios are downloaded by scripts/prepare_applicants.py
+# and are not redistributed with this sample.
+data/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Re-include files that the repository-root .gitignore excludes but this sample needs
+!.env.example
+!agentcore/cdk/lib/
+!Dockerfile
+!.dockerignore
+
+# Unit tests are run locally before pushing and are not part of the sample
+tests/

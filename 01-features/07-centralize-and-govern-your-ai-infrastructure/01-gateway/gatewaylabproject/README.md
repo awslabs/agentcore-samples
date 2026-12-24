@@ -5,91 +5,69 @@ This project was created with the [AgentCore CLI](https://github.com/aws/agentco
 ## Project Structure
 
 ```text
-my-project/
-├── AGENTS.md               # AI coding assistant context
+gatewaylabproject/
 ├── agentcore/
-│   ├── agentcore.json      # Project config (agents, memories, credentials, gateways, evaluators)
-│   ├── aws-targets.json    # Deployment targets (account + region)
-│   ├── .env.local          # Secrets — API keys (gitignored)
-│   ├── .llm-context/       # TypeScript type definitions for AI assistants
-│   │   ├── agentcore.ts    # AgentCoreProjectSpec types
-│   │   ├── aws-targets.ts  # Deployment target types
-│   │   └── mcp.ts          # gateway and MCP tool types
-│   └── cdk/                # CDK infrastructure (@aws/agentcore-cdk)
-├── app/                    # Agent application code
-└── evaluators/             # Custom evaluator code (if any)
+│   ├── agentcore.json      # Project config (runtimes, credentials, gateways); schema version 2
+│   ├── aws-targets.json    # Deployment target (account + region); written by the first deploy, gitignored
+│   ├── .env.local          # Local secrets such as OAuth client secrets (gitignored)
+│   └── cdk/                # CDK app vended by the CLI (@aws/agentcore-cdk)
+├── app/                    # Runtime code, one folder per runtime (app/<runtime-name>/)
+├── scripts/                # boto3 scripts for features the CLI does not cover
+└── cloudformation/         # Supporting stacks (Cognito, Lambda, interceptors)
 ```
 
 ## Getting Started
 
 ### Prerequisites
 
--**Node.js**20.x or later -**Python 3.10+**and**uv**or Python agents ([install uv](https://docs.astral.sh/uv/getting-started/installation/)) -**AWS credentials**configured (`aws configure` or environment variables) -**Docker** (only for Container build agents)
-
-### Development
-
-Run your agent locally:
-
-```bash
-agentcore dev
-```
-
-### Deployment
-
-Deploy to AWS:
+- **Node.js** 20.12 or later
+- **Python 3.12+** and **uv** ([install uv](https://docs.astral.sh/uv/getting-started/installation/))
+- **AWS credentials** configured (`aws configure` or environment variables)
+- **AgentCore CLI** 1.3.0 or later 1.x, installed globally:
 
 ```bash
-agentcore deploy
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ```
+
+The project starts empty. Each tutorial adds its runtime, gateway, and credentials with `agentcore add`, and removes them again in its cleanup section. Clean up one tutorial before you start the next.
+
+> [!NOTE]
+> This project was re-created with AgentCore CLI 1.3.0. If you deployed it with CLI v0 (`@aws/agentcore@0.x`), finish that tutorial's cleanup with the v0 CLI first, so that no v0 stack is left in your account.
+
+### Build and deploy
+
+```bash
+agentcore build     # validate agentcore.json, package runtimes, and synthesize the CDK app
+agentcore deploy    # deploy to the account and region of your AWS credentials
+agentcore status --json
+```
+
+`agentcore build` needs no AWS credentials while the project declares no credentials. Once a tutorial adds a credential provider (`agentcore add credentials`), `build` only works after the first `agentcore deploy` has created it.
 
 ## Commands
 
-| Command              | Description                                                           |
-| -------------------- | --------------------------------------------------------------------- |
-| `agentcore create`   | Create a new AgentCore project                                        |
-| `agentcore add`      | Add resources (agent, memory, credential, gateway, evaluator, policy) |
-| `agentcore remove`   | Remove resources                                                      |
-| `agentcore dev`      | Run agent locally with hot-reload                                     |
-| `agentcore deploy`   | Deploy to AWS via CDK                                                 |
-| `agentcore status`   | Show deployment status                                                |
-| `agentcore invoke`   | Invoke agent (local or deployed)                                      |
-| `agentcore logs`     | View agent logs                                                       |
-| `agentcore traces`   | View agent traces                                                     |
-| `agentcore eval`     | Run evaluations                                                       |
-| `agentcore package`  | Package agent artifacts                                               |
-| `agentcore validate` | Validate configuration                                                |
-| `agentcore pause`    | Pause a deployed agent                                                |
-| `agentcore resume`   | Resume a paused agent                                                 |
-| `agentcore fetch`    | Fetch remote resource definitions                                     |
-| `agentcore import`   | Import existing resources                                             |
-| `agentcore update`   | Check for CLI updates                                                 |
+| Command                       | Description                                                  |
+| ----------------------------- | ------------------------------------------------------------ |
+| `agentcore add runtime`       | Register the code in `app/<name>/` as an AgentCore Runtime   |
+| `agentcore add credentials`   | Add an API key or OAuth credential provider                  |
+| `agentcore add gateway`       | Add a gateway                                                |
+| `agentcore add gateway-target`| Add a target to a project gateway                            |
+| `agentcore remove <resource>` | Remove a resource from the project                           |
+| `agentcore build`             | Validate, package, and synthesize without deploying          |
+| `agentcore deploy`            | Deploy to AWS via CDK                                        |
+| `agentcore status`            | Show deployed resources (`--json` for scripts)               |
+| `agentcore invoke`            | Invoke a runtime or gateway                                  |
+| `agentcore logs`              | View runtime logs                                            |
 
 ## Configuration
 
-Edit the JSON files in `agentcore/` to configure your project. See `agentcore/.llm-context/` for type definitions and validation constraints.
+`agentcore/agentcore.json` uses the CLI v1 schema (`"version": 2`). Prefer `agentcore add` and `agentcore remove` over hand edits. Secrets never go in `agentcore.json`: `agentcore add credentials` reads them from stdin or a file and keeps them in `agentcore/.env.local` until `agentcore deploy` stores them in AgentCore Identity.
 
-The project uses a**lat resource model**— agents, memories, credentials, gateways, evaluators, and policies are top-level arrays in `agentcore.json`. Resources are independent; agents discover memories and credentials at runtime via environment variables or SDK calls.
-
-## Resources
-
-| Resource           | Purpose                                                                |
-| ------------------ | ---------------------------------------------------------------------- |
-| Agent (runtime)    | HTTP, MCP, or A2A agent deployed to AgentCore runtime                  |
-| memory             | Persistent context storage with configurable strategies                |
-| Credential         | API key or OAuth credential providers                                  |
-| gateway            | MCP gateway that routes tool calls to targets                          |
-| gateway Target     | Tool implementation (Lambda, MCP server, OpenAPI, Smithy, API gateway) |
-| Evaluator          | Custom LLM-as-a-Judge or code-based evaluation                         |
-| Online Eval Config | Continuous evaluation pipeline for deployed agents                     |
-| policy             | Cedar authorization policies for gateway tools                         |
-
-### Agent Types
-
--**Template agents**: Created from framework templates (Strands, LangChain/LangGraph, GoogleADK, OpenAI Agents, Autogen) -**BYO agents**: Bring your own code with `agentcore add agent --type byo` -**Import agents**: Import existing Bedrock agents with `agentcore import`
-
-### Build Types
-
--**CodeZip**: Python source packaged as a zip and deployed directly to AgentCore runtime -**Container**: Docker image built via CodeBuild (ARM64), pushed to ECR, and deployed to AgentCore runtime
+The CDK app pins `@aws/agentcore-cdk` 1.3.0, as CLI 1.3.0 scaffolds it. A newer 1.x CLI updates that pin in `agentcore/cdk/package.json` on `build` or `deploy`.
 
 ## Documentation
 

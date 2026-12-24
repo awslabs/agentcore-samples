@@ -139,23 +139,65 @@ The script now raises on those frames instead.
 The CLI supports both inbound JWT auth and outbound OAuth2 credential providers via the CLI:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
-agentcore create --name myauthagent --model-provider bedrock
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+agentcore create --name myauthagent
+cd myauthagent
+# Inbound: accept JWTs from your identity provider (replace the discovery URL and client ID)
+agentcore add harness --name myauthagent \
+  --authorizer-type CUSTOM_JWT \
+  --authorizer-configuration '{"customJwtAuthorizer":{"discoveryUrl":"https://cognito-idp.<region>.amazonaws.com/<user-pool-id>/.well-known/openid-configuration","allowedClients":["<client-id>"]}}'
+# Outbound: an OAuth2 credential provider. `--client-secret -` reads the secret from stdin
+# (`file://path` reads it from a file); inline values are rejected, so it stays out of shell history.
+# `read -rs` prompts without echoing the secret.
+printf 'OAuth client secret (hidden): '; read -rs SECRET; printf '\n'
+printf '%s' "$SECRET" | agentcore add credentials oauth --name myoauthprovider \
+  --client-id "<client-id>" \
+  --discovery-url "https://cognito-idp.<region>.amazonaws.com/<user-pool-id>/.well-known/openid-configuration" \
+  --client-secret -
+unset SECRET
 ```
 
-In the interactive wizard, configure **Advanced Settings → Auth** to set up inbound JWT (CUSTOM_JWT) and outbound OAuth2 credential providers. After setup:
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
+After the first deploy, the provider's ARN is recorded in `agentcore/.cli/deployed-state.json`. Reference it from a tool in `app/myauthagent/harness.yaml` (for example a gateway tool's `outboundAuth.oauth.providerArn`) and deploy again. To deploy:
 
 ```bash
 agentcore deploy
 ```
 
-For invoking a JWT-protected harness, the CLI will handle bearer token acquisition if your identity provider is configured. For programmatic control (as in this tutorial), use the boto3 SDK directly with a pre-fetched bearer token.
+To invoke a JWT-protected harness, pass the bearer token on stdin or from a file so it does not appear in your shell history:
+
+```bash
+printf '%s' "$JWT" | agentcore invoke --harness myauthagent \
+  --bearer-token - --prompt "Hello"
+```
+
+For programmatic control (as in this tutorial), use the boto3 SDK directly with a pre-fetched bearer token.
 
 ## Clean Up
+
+Clean up with the same path you used to create the resources.
+
+### CLI project (`myauthagent`)
+
+Run these from the `myauthagent` project directory that created the resources. They remove only this project's harness and OAuth credential:
+
+```bash
+cd myauthagent
+agentcore remove harness --name myauthagent
+agentcore remove credential --name myoauthprovider
+agentcore deploy --yes
+```
+
+> **Warning:** once nothing is left in the project, `agentcore deploy --yes` deletes the project's CloudFormation stack and the credential providers it deployed. Run it only in the project you want to tear down.
+
+### Python/boto3 helper (`harness-oauth-demo`)
+
+If you ran `oauth_gateway.py` (see below) with `--skip-cleanup`, remove what it created:
 
 ```python
 from utils.setup_helpers import cleanup_all

@@ -11,8 +11,8 @@ The new managed agent harness feature in AgentCore replaces all that upfront bui
 | Folder | What's inside |
 |:-------|:--------------|
 | `00-getting-started/` | Core workflow: create harness, invoke, ExecuteCommand |
-| `01-advanced-examples/` | Custom containers, gateway, execution limits, MCP, skills, VPC, OAuth, AWS Skills, S3 filesystem |
-| `02-use-cases/` | End-to-end applications (travel agent, webapp visual testing, AWS builder agent) |
+| `01-advanced-examples/` | Custom containers, gateway, execution limits, MCP, skills, async Step Functions, OAuth, Gemini and OpenAI model providers, Agent Inspector, Mantle, LiteLLM, AWS Skills, S3 filesystem (VPC mode) |
+| `02-use-cases/` | End-to-end applications (travel agent, webapp visual testing, AWS builder agent, weather agent, refund desk hooks, agent orchestration and context management) |
 | `utils/` | Shared IAM and boto3 client helpers used by all scripts |
 
 ## How this tree is organized
@@ -36,32 +36,40 @@ self-contained — copy any folder and it runs independently.
 The harness is accessible via the AgentCore CLI. The fastest path to a running harness:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ```
 
 ```bash
-# Create and deploy (interactive wizard selects Harness type)
-agentcore create --name myresearchagent --model-provider bedrock
+# Create a project and add a harness (or run `agentcore create` with no flags and pick `config-based` in the wizard)
+agentcore create --name myresearchagent
+cd myresearchagent
+agentcore add harness --name myresearchagent
 agentcore deploy
 
 # Invoke
-agentcore invoke --session-id "$(uuidgen)" \
-  "Research three tropical vacation options under $3k."
+agentcore invoke --harness myresearchagent --session-id "$(uuidgen)" \
+  --prompt 'Research three tropical vacation options under $3k.'
 
-# Local development
-agentcore dev
+# Chat with the deployed harness in the Agent Inspector web UI
+agentcore dev --mode browser
 
 # Check status
 agentcore status
 
-# Add memory
-agentcore add memory
+# Memory: a new harness uses managed memory by default. To use a project memory instead,
+# add it, set `memory: { agentCoreMemoryConfiguration: { name: ResearchMemory } }` in
+# app/myresearchagent/harness.yaml, and redeploy
+agentcore add memory --name ResearchMemory --strategies SEMANTIC
 agentcore deploy
 ```
+
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
+
+`agentcore add harness` writes `app/myresearchagent/harness.yaml` (the harness configuration) and `app/myresearchagent/system-prompt.md` (its instructions). Edit either file and run `agentcore deploy` to apply the change. To remove everything the project deployed, run `agentcore remove all` and then `agentcore deploy`. This deletes the project's stack and every resource in it, so run it only in a project you no longer need.
 
 The tutorials in this folder use **boto3 directly** for full visibility into every API call and parameter — the CLI abstracts these details away. Both approaches produce the same result.
 
@@ -75,7 +83,7 @@ The tutorials in this folder use **boto3 directly** for full visibility into eve
 - Python 3.10+
 - AWS CLI v2 configured with credentials
 - `AWS_DEFAULT_REGION` environment variable set (or boto3 default region configured)
-- Model access enabled for Claude Haiku 4.5 and Claude Sonnet 4.6 in Amazon Bedrock
+- Model access enabled for Claude Haiku 4.5 and Claude Sonnet 4.6 in Amazon Bedrock (`02-use-cases/06-agent-orchestration-context-management/` also uses Claude Sonnet 5). The first call to each model in an account needs the `aws-marketplace:Subscribe`, `aws-marketplace:Unsubscribe` and `aws-marketplace:ViewSubscriptions` permissions, a valid payment method on the account, and, for Anthropic models earlier than Claude Opus 4.7, the first-time use form. Without them, each sample creates its harness and then fails on its first invoke with `AccessDeniedException ... AWS Marketplace`. See [Request access to models](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html).
 
 ## Running the Python Scripts
 
@@ -138,10 +146,4 @@ python 02-use-cases/04-weather-agent/weather_agent.py
 
 # Refund desk (lifecycle hooks web app)
 ./02-use-cases/05-refund-desk-hooks/start.sh
-```
-
-Run all tests:
-
-```bash
-python run_tests.py
 ```

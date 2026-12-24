@@ -18,7 +18,7 @@ AgentCore services work together or independently with any open-source framework
 | **evaluations** | Automated, data-driven agent assessment with on-demand and online evaluation using built-in and custom evaluators. |
 | **policy** | Deterministic control over agent behavior using natural language or Cedar policies. Intercepts every tool call before execution via the gateway. |
 | **registry** | Centralized catalog for discovering and managing agents, MCP servers, tools, and skills across your organization. Governed publishing and approval workflow with semantic search. |
-| **payments** | Microtransaction payments for agents via the x402, MPP protocol — wallet integration, configurable spending limits, and end-to-end observability. |
+| **payments** | Payments that agents make and accept: microtransactions over the x402 and MPP protocols with wallet integration and configurable spending limits, and agentic commerce checkout through Amazon Pay, Stripe or PayPal with buyer approval. End-to-end observability for both. |
 | **code interpreter** | Isolated sandbox for agents to execute Python, JavaScript, and TypeScript code. |
 | **browser** | Managed cloud browser for agents to interact with web applications, navigate sites, fill forms, and extract information. |
 | **web search** | Real-time web search as a managed MCP connector through AgentCore gateway. Agents discover and invoke it via standard MCP protocol — no search APIs to provision. |
@@ -84,25 +84,28 @@ data = boto3.client('bedrock-agentcore', region_name='us-west-2')
 | 05 | [authenticate and authorize](05-authenticate-and-authorize/) | Inbound auth (Cognito, Entra ID, Okta, PingFederate) and outbound auth (OAuth2, API keys, 3LO, M2M, OBO) |
 | 06 | [observe, evaluate, and optimize](06-observe-evaluate-optimize-your-agent/) | Trace and debug with OpenTelemetry, evaluate with LLM-as-a-judge and ground-truth evaluators, optimize prompts and tool descriptions |
 | 07 | [centralize and govern](07-centralize-and-govern-your-ai-infrastructure/) | AgentCore gateway (MCP proxy for APIs and Lambda), Cedar policy engine, agent/tool registry |
-| 08 | [agents that transact](08-agents-that-transact/) | Microtransaction payments for agents via x402 protocol — wallet setup, spending limits, multi-agent orchestration |
+| 08 | [agents that transact](08-agents-that-transact/) | Microtransaction payments for agents via x402 and MPP (wallet setup, spending limits, multi-agent orchestration), and agentic commerce checkout with buyer approval through Amazon Pay, Stripe or PayPal |
 
 ## AgentCore CLI
 
-The AgentCore CLI is an alternative to boto3 for creating, deploying, and managing AgentCore resources. Install it:
+The AgentCore CLI is an alternative to boto3 for creating, deploying, and managing AgentCore resources. These samples target **AgentCore CLI v1, version 1.3.0 or a later 1.x release**. Install it:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ```
+
+Moving an existing CLI v0 project? See the [migration guide](../MIGRATION.md).
 
 ### Scaffold and deploy an agent
 
 ```bash
-# Create a new project interactively
-agentcore create
+# Create a new project with a Strands agent (Runtime "agent")
+agentcore create --name myproject --template agent-python-strands
+cd myproject
 
 # Deploy to AWS
 agentcore deploy
@@ -111,7 +114,7 @@ agentcore deploy
 agentcore status
 
 # Invoke the deployed agent
-agentcore invoke --prompt "Hello, what can you help me with?"
+agentcore invoke --runtime agent --payload '{"prompt": "Hello, what can you help me with?"}'
 ```
 
 ### Add features to an existing project
@@ -121,37 +124,44 @@ agentcore invoke --prompt "Hello, what can you help me with?"
 agentcore add memory --name mymemory --strategies SEMANTIC
 
 # Gateway + target
-agentcore add gateway --name mygateway
-agentcore add gateway-target --type mcp-server --endpoint https://mcp.example.com/mcp --gateway mygateway
+agentcore add gateway --name mygateway --protocol-type MCP
+agentcore add gateway-target --gateway mygateway --name mcp-tools --endpoint https://mcp.example.com/mcp
 
-# Policy engine
-agentcore add policy-engine --name MyPolicyEngine --attach-to-gateways mygateway --attach-mode ENFORCE
-agentcore add policy --name my-policy --engine MyPolicyEngine \
-  --generate "Allow users to invoke tools only when their subscription is active"
+# Policy engine (policy.cedar holds a Cedar statement; see 07-centralize-and-govern-your-ai-infrastructure/02-policy)
+agentcore add policy-engine --name MyPolicyEngine --attach-to-gateways mygateway --attach-mode enforce
+agentcore add policy --engine MyPolicyEngine --name my_policy --statement file://policy.cedar
 
-# Outbound credentials (API key or OAuth M2M)
-agentcore add credential --name OpenAIKey --type api-key --api-key $OPENAI_API_KEY
-agentcore add credential --name GitHubM2M --type oauth \
-  --discovery-url $GITHUB_DISCOVERY_URL \
-  --client-id $GITHUB_CLIENT_ID --client-secret $GITHUB_CLIENT_SECRET \
-  --scopes repo,read:user
+# Outbound credentials (API key, or OAuth with a built-in vendor such as GitHub). The CLI rejects inline
+# secrets: pass them on stdin (-) or as file://<path>. They are stored in agentcore/.env.local, which is gitignored.
+printf '%s' "$OPENAI_API_KEY" | agentcore add credentials api-key --name OpenAIKey --api-key -
+printf '%s' "$GITHUB_CLIENT_SECRET" | agentcore add credentials oauth --name GitHubOAuth \
+  --vendor GithubOauth2 \
+  --provider-configuration "{\"githubOauth2ProviderConfig\":{\"clientId\":\"$GITHUB_CLIENT_ID\"}}" \
+  --client-secret -
 
-# Inbound auth (protect runtime with JWT)
-agentcore add agent --name MyAgent --type byo --code-location app/ --entrypoint main.py \
-  --language Python --authorizer-type CUSTOM_JWT \
-  --discovery-url $COGNITO_DISCOVERY_URL --allowed-clients $COGNITO_CLIENT_ID
+# Inbound auth (protect a Runtime with JWT). add runtime writes only app/MyAgent/README.md and AGENTS.md:
+# write your agent code (main.py and pyproject.toml) in app/MyAgent/ before you deploy.
+agentcore add runtime --name MyAgent --language python --authorizer-type CUSTOM_JWT \
+  --authorizer-configuration "{\"customJwtAuthorizer\":{\"discoveryUrl\":\"$COGNITO_DISCOVERY_URL\",\"allowedClients\":[\"$COGNITO_CLIENT_ID\"]}}"
 
 # Evaluation
-agentcore add evaluator --name MyEval --level SESSION --type llm-as-a-judge \
-  --instructions "Score whether the agent fully resolved the user's request."
-agentcore add online-eval --name MyOnlineEval --runtime MyAgent \
-  --evaluator Builtin.GoalSuccessRate --sampling-rate 100 --enable-on-create
-
-# Run evaluations and optimization
-agentcore run batch-evaluation --runtime MyAgent --evaluator Builtin.GoalSuccessRate Builtin.Helpfulness
-agentcore run recommendation --runtime MyAgent --type system-prompt --evaluator Builtin.GoalSuccessRate
+agentcore add evaluator llm-as-a-judge --name MyEval --level SESSION \
+  --model us.anthropic.claude-sonnet-4-5-20250929-v1:0 --rating-scale 1-5-quality \
+  --instructions "Judge from {context} whether the agent fully resolved the user's request."
+agentcore add online-eval --name MyOnlineEval --agent MyAgent \
+  --evaluators Builtin.GoalSuccessRate --sampling-rate 100
 
 agentcore deploy
+
+# Run evaluations and optimization against deployed resources. The Runtime ID is the last part of its ARN.
+RUNTIME_ID=$(agentcore status --json | python3 -c "
+import sys, json
+data = json.load(sys.stdin)
+print(next(r['arn'] for r in data['resources'] if r['resourceType'] == 'runtime' and r['name'] == 'MyAgent').rsplit('/', 1)[-1])
+")
+agentcore eval batch-evaluation evaluate --name my_batch_eval --agent "$RUNTIME_ID" \
+  --evaluators Builtin.GoalSuccessRate Builtin.Helpfulness
+agentcore eval recommendation start --help   # system-prompt and tool-description recommendations
 ```
 
 Each feature section's README has a dedicated **AgentCore CLI** section with more detailed examples for that specific feature.

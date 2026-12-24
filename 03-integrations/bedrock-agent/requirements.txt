@@ -1,9 +1,6 @@
 # Install boto3
 botocore #Version number to be double checked
 boto3 #Version number to be double checked
-#bedrock_agentcore==0.1.0
-#bedrock_agentcore_starter_toolkit==0.1.0
-#amzn_AWSAgentCredentialProviderServiceBotocoreClient==1.0
 
 # Standard packages
 jupyter>=1.0.0

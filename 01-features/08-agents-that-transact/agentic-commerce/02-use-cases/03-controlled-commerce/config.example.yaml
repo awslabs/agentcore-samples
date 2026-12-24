@@ -1,0 +1,46 @@
+# AnyCompany Outfitters controlled-commerce sample. Every value the code needs is here.
+# Copy this file to config.yaml (gitignored) and fill in tags.owner, agent.model_id,
+# payments.payment_manager_arn, payments.payment_connector_id and observability.transaction_search.
+region: us-west-2                 # a region where AgentCore Gateway, Policy, Runtime and Payments are available
+project: ccsample                 # 3-16 chars, lowercase letters and digits; prefixes every resource name
+tags:                             # applied to every resource that supports tags
+  project: ccsample               # must equal `project`; cleanup only deletes resources with this tag
+  owner: ""                       # your name or team, for the owner tag
+
+agent:
+  model_id: ""                    # a Bedrock inference profile ID (or foundation model ID) you can invoke in `region`
+  name: shopping-assistant        # sent as agentName on every Payments call
+
+policy:                           # Policy layer (Cedar at the gateway). Cedar sees only the values the agent sends
+  mode: enforce                   # enforce | log_only. Gateway policy engine mode. The example starts in enforce; set log_only to see Cedar's decisions logged without denials
+  cart_limit_usd: "500.00"        # the cart cap: Cedar forbids a checkout whose expected_total is above it (a string, so YAML keeps it exact)
+  item_quantity_caps:             # the allowed items and the most of each one add_to_cart call may add (1-10).
+    TRAIL-TENT: 4                 # Cedar caps each call; the backend applies the same cap to the whole cart.
+    BASE-CAMP-KIT: 1              # An item not listed here (for example GIFT-CARD-100) cannot be added.
+    EXPEDITION-SADDLE: 1
+    STORM-LANTERN: 1
+    SUMMIT-STOVE: 2
+
+limits:                           # Backend layer (the tool Lambda), not Policy
+  per_buyer_daily_usd: ""         # empty = off. A per-buyer daily limit on checkout totals; at least cart_limit_usd
+
+payments:
+  merchant_name: AnyCompany Outfitters
+  # An existing READY payment manager and connector (README, Prerequisites). The connector decides the payment
+  # provider. Preflight checks both with read-only Get calls. Changing the manager means ./cleanup.sh, then ./setup.sh.
+  payment_manager_arn: ""         # the payment manager's ARN, in `region`
+  payment_connector_id: ""        # that manager's payment connector ID (<name>-<10 characters>)
+
+demo:
+  buyer_ids: [demo-buyer-1, demo-buyer-2]   # the buyer IDs run.sh sends, playing the merchant app's signed-in shoppers
+
+observability:
+  transaction_search:             # REQUIRED: true or false. true lets `agentcore deploy` turn on CloudWatch Transaction Search for the account and region
+  log_retention_days: 14
+
+testing:
+  enabled: false                  # true: gateway exceptionLevel DEBUG and the integration-test probe path. Never in a shared account
+
+cli:
+  telemetry: false                # false sets AGENTCORE_TELEMETRY_DISABLED=1 for every CLI call
+

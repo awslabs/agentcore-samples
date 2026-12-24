@@ -45,36 +45,36 @@ python cleanup.py
 Install the AgentCore CLI:
 
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
 ```
 
 Deploy with the CLI:
 
 ```bash
-# Scaffold the project (alphanumeric only, max 23 chars)
-agentcore create --name travelobsagent --framework Strands --model-provider Bedrock --defaults
+# Scaffold a Strands project (alphanumeric only, max 23 chars); its Runtime is named "agent"
+agentcore create --name travelobsagent --template agent-python-strands
+cd travelobsagent
 
-# Copy agent code
-cp utils/travel_agent.py travelobsagent/app/travelobsagent/
+# Copy the agent code, add its web-search dependency, and make it the entrypoint
+cp ../utils/travel_agent.py app/agent/
+(cd app/agent && uv add ddgs)
+printf '\n[tool.agentcore]\nentrypoint = "travel_agent.py"\n' >> app/agent/pyproject.toml
 
-# Populate aws-targets.json
-ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-REGION=$(aws configure get region)
-echo "[{\"name\": \"default\", \"description\": \"Default target\", \"account\": \"$ACCOUNT_ID\", \"region\": \"$REGION\"}]" \
-  > travelobsagent/agentcore/aws-targets.json
-
-# Deploy
-cd travelobsagent && agentcore deploy -y && agentcore status
+# Deploy. The first deploy creates the default target in agentcore/aws-targets.json
+# from your current AWS account and region.
+agentcore deploy && agentcore status
 ```
+
+`agentcore create` writes a `.gitignore` that re-includes `agentcore/.cli/deployed-state.json` (account ID and ARNs). Delete the `!agentcore/.cli/deployed-state.json` line before you commit the project anywhere.
 
 Invoke:
 
 ```bash
-agentcore invoke "What are the best beaches in Thailand in December?" --stream
+agentcore invoke --runtime agent --payload '{"prompt":"What are the best beaches in Thailand in December?"}'
 ```
 
 ## How It Works

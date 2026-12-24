@@ -19,21 +19,20 @@ Usage:
     python invoke.py --flow authcode
 """
 
-import warnings
-
 import argparse
 import json
 import os
 import subprocess
 import sys
+import warnings
 import webbrowser
 
 import boto3
-
+from agentcore_project import DEFAULT_PROJECT, DEFAULT_RUNTIME, RuntimeSelectionError, get_runtime_arn
 from oauth2_callback_server import (
+    get_oauth2_callback_url,
     store_token_in_oauth2_callback_server,
     wait_for_oauth2_server_to_be_ready,
-    get_oauth2_callback_url,
 )
 
 warnings.filterwarnings("ignore", category=Warning, module="requests")
@@ -54,47 +53,13 @@ def get_bearer_token(config: dict) -> str:
     return auth["AuthenticationResult"]["AccessToken"]
 
 
-def _find_project_dir() -> str:
-    base = os.path.dirname(os.path.abspath(__file__))
-    for entry in os.listdir(base):
-        candidate = os.path.join(base, entry)
-        if os.path.isdir(candidate) and os.path.isdir(os.path.join(candidate, "agentcore")):
-            return candidate
-    raise FileNotFoundError("No agentcore project directory found. Run 'agentcore create' first.")
-
-
-def _find_in_json(obj, key):
-    """Recursively search for a key in nested JSON."""
-    if isinstance(obj, dict):
-        if key in obj:
-            return obj[key]
-        for v in obj.values():
-            result = _find_in_json(v, key)
-            if result:
-                return result
-    elif isinstance(obj, list):
-        for item in obj:
-            result = _find_in_json(item, key)
-            if result:
-                return result
-    return None
-
-
-def get_agent_arn() -> str:
-    """Read the deployed agent ARN from deployed-state.json.
-
-    Searches for runtimeArn recursively to work across CLI versions.
-    """
-    project_dir = _find_project_dir()
-    state_file = os.path.join(project_dir, "agentcore", ".cli", "deployed-state.json")
-    if not os.path.exists(state_file):
-        raise FileNotFoundError("No deployed-state.json found. Run 'agentcore deploy -y' first.")
-    with open(state_file) as f:
-        state = json.load(f)
-    arn = _find_in_json(state, "runtimeArn")
-    if arn:
-        return arn
-    raise ValueError("No deployed agent found. Run 'agentcore deploy -y' first.")
+def get_agent_arn(project_name: str, runtime_name: str) -> str:
+    """Read the ARN of the named deployed runtime from the AgentCore CLI project."""
+    try:
+        return get_runtime_arn(project_name, runtime_name)
+    except RuntimeSelectionError as e:
+        print(f"ERROR: {e}")
+        sys.exit(1)
 
 
 def parse_event_stream(response: dict) -> str:
@@ -119,7 +84,7 @@ def parse_event_stream(response: dict) -> str:
                             for c in msg.get("content", []):
                                 if isinstance(c, dict) and c.get("type") == "text":
                                     parts.append(c["text"])
-            except Exception:
+            except Exception:  # noqa: BLE001
                 parts.append(raw.decode("utf-8"))
     return "\n".join(parts) if parts else "(no response)"
 
@@ -242,6 +207,8 @@ def main():
         default="google",
         help="3LO provider for authcode flow: github or google (default: google)",
     )
+    parser.add_argument("--project", default=DEFAULT_PROJECT, help=f"CLI project name (default: {DEFAULT_PROJECT})")
+    parser.add_argument("--runtime", default=DEFAULT_RUNTIME, help=f"logical runtime name (default: {DEFAULT_RUNTIME})")
     args = parser.parse_args()
 
     try:
@@ -256,7 +223,7 @@ def main():
     print(f"  Token obtained (first 20 chars): {bearer_token[:20]}...")
 
     print("Resolving deployed agent ARN...")
-    agent_arn = get_agent_arn()
+    agent_arn = get_agent_arn(args.project, args.runtime)
     print(f"  Agent ARN: {agent_arn}")
 
     boto_client = boto3.client("bedrock-agentcore", region_name=config["region"])

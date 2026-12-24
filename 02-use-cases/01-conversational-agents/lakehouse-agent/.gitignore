@@ -60,3 +60,9 @@ htmlcov/
 Dockerfile
 .agentcore.yaml
 .agentcore.json
+
+# Local deployment receipts written by deploy_runtime.py / deploy_lakehouse_agent.py
+# (they record the account ID, role ARN and bucket name needed by the cleanup scripts)
+deployment_receipt.json
+deployment_receipt.lock
+.deployment_receipt.*.tmp

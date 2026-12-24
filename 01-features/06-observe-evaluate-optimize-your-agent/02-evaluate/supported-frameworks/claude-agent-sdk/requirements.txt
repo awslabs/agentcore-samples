@@ -1,5 +1,6 @@
-# Agent framework
-claude-agent-sdk>=0.1.3
+# Agent framework (0.1.8+ bundles the Claude Code CLI; older SDK releases fail to import with mcp 2.x)
+claude-agent-sdk>=0.1.8
+mcp<2
 
 # Instrumentation (auto-discovered by ADOT — no explicit code needed)
 openinference-instrumentation-claude-agent-sdk>=0.1.3

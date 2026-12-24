@@ -1,5 +1,5 @@
-# Added to the AgentCore CLI scaffold's pyproject; the scaffold already brings strands
-# and bedrock-agentcore.
+# Documentation only: agent/pyproject.toml (copied into the AgentCore CLI v1 project)
+# declares these together with strands-agents and bedrock-agentcore.
 boto3>=1.43.91
-mcp>=1.9
+mcp>=1.9,<2  # streamablehttp_client: added in 1.8, removed in 2.x
 strands-agents>=1.0

@@ -82,7 +82,7 @@ uv run python deploy.py \
 - `--region`: AWS region (default: your AWS profile's region, else us-east-1)
 - `--skip-checks`: Skip prerequisite validation
 
-`deploy.py` uses AgentCore Runtime direct code deployment: it installs the ARM64 Linux dependencies locally with uv, zips them with the agent code, uploads the zip to an S3 bucket it creates (`agentcore-market-trends-<account>-<region>`) and creates or updates the runtime. It also creates the AgentCore Memory and the execution role, and saves the runtime ARN to `.agent_arn`. Re-run it after changing the code to update the runtime in place.
+`deploy.py` uses AgentCore Runtime direct code deployment: it installs the ARM64 Linux dependencies locally with uv, zips them with the agent code, uploads the zip to an S3 bucket it creates (`agentcore-market-trends-<account>-<region>`) and creates or updates the runtime. It also creates the AgentCore Memory and the execution role, and saves the runtime ARN to `.agent_arn` (and to `.agent_arns`, which `cleanup.py` reads). If `.agent_arn` already names a different runtime, `deploy.py` keeps it and only adds the new ARN to `.agent_arns`. Re-run it after changing the code to update the runtime in place.
 
 4. **Test the Agent**
 ```bash
@@ -403,54 +403,70 @@ Results are stored in CloudWatch at:
 
 ### Using the AgentCore CLI for Evaluations
 
-The [agentcore CLI](https://github.com/aws/agentcore-cli) provides a convenient interface for managing evaluators and running on-demand evaluations.
+The [agentcore CLI](https://github.com/aws/agentcore-cli) provides a convenient interface for managing evaluators and running on-demand evaluations. These commands target **AgentCore CLI v1, version 1.3.0 or a later 1.x release**.
 
 **Install the CLI:**
 ```bash
-npm install -g @aws/agentcore@0.30.0
-node -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' \
-  || { echo "ERROR: Node.js 20+ required by the AgentCore CLI (found $(node -v))"; exit 1; }
-agentcore --version | grep -q '^0\.' \
-  || { echo "ERROR: these samples need AgentCore CLI v0. Run: npm install -g @aws/agentcore@0.30.0"; exit 1; }
+npm install -g @aws/agentcore@^1.3.0
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 12) ? 0 : 1)' \
+  || echo "ERROR: Node.js 20.12+ required by the AgentCore CLI (found $(node -v))"
+agentcore --version | awk -F. 'NR == 1 { ok = ($1 == 1 && $2 >= 3) } END { exit !ok }' \
+  || echo "ERROR: these samples need AgentCore CLI 1.x, version 1.3.0 or later. Run: npm install -g @aws/agentcore@^1.3.0"
+```
+
+`deploy.py` deploys the agent directly (not through an AgentCore CLI project), so the commands below take the Runtime ID, the last part of the ARN that `deploy.py` saves in `.agent_arn`:
+
+```bash
+export RUNTIME_ID=$(cut -d/ -f2 .agent_arn)
 ```
 > See the [AgentCore CLI repository](https://github.com/aws/agentcore-cli) for alternative install methods and latest version info.
 
 **Create a code-based evaluator:**
 
-> **Note:** Code-based (Lambda-backed) evaluators are not configurable via the CLI. Use the `deploy.py` script under `evaluators/scripts/` which calls `bedrock-agentcore-control` directly, or register them via the AWS console/SDK.
+> **Note:** The `deploy.py` script under `evaluators/scripts/` creates the Lambda-backed evaluators by calling `bedrock-agentcore-control` directly. To register an existing evaluator Lambda from the CLI instead, use `agentcore eval evaluator code-based create --name <name> --level <SESSION|TRACE|TOOL_CALL> --lambda-arn <lambda-arn>`.
 
-**Add an online evaluation config to your project:**
+**Create an online evaluation config:**
+
+Pass the evaluation role that `deploy.py` already created (`MarketTrendsEvalExecutionRole`, saved as `evaluationExecutionRoleArn` in `evaluators/scripts/.deploy_output.json`). With that role, [Cleanup Evaluators](#cleanup-evaluators) removes everything this config uses. The role can invoke only the `market-trends-eval-*` Lambdas, so use it with the code-based evaluators that `deploy.py` registers.
+
 ```bash
-agentcore add online-eval \
-  --name "market_trends_online_code_eval" \
-  --runtime "market_trends_agent" \
-  --evaluator "<evaluator-id>" \
-  --sampling-rate 1.0 \
-  --enable-on-create
+export EVAL_ROLE_ARN=$(python3 -c "import json; print(json.load(open('evaluators/scripts/.deploy_output.json'))['evaluationExecutionRoleArn'])")
+agentcore eval online-eval create \
+  --name "market_trends_online_code_eval_cli" \
+  --agent "$RUNTIME_ID" \
+  --evaluators "<evaluator-id>" \
+  --sampling-rate 100 \
+  --role-arn "$EVAL_ROLE_ARN"
+# --sampling-rate is a percentage, 0.01-100. Note the online evaluation config ID from the
+# output. (deploy.py already creates `market_trends_online_code_eval`; its IDs are in
+# evaluators/scripts/.deploy_output.json.)
 ```
+
+> **Note:** If you omit `--role-arn`, CLI 1.3.0 creates an IAM role named `AgentCoreOnlineEval-<config name>` (here `AgentCoreOnlineEval-market_trends_online_code_eval_cli`). It attaches inline policies with hash-based names (`AgentCoreOnlineEvalExecutionPolicy-<hash>`), and `online-eval delete` doesn't remove the role. The policy grants `lambda:InvokeFunction` and `lambda:GetFunction` on **every** Lambda function in the account and Region (`function:*`), plus Bedrock model invocation. That's broader than this sample needs. If you used the auto-created role, delete it as shown at the end of [Cleanup Evaluators](#cleanup-evaluators).
 
 **Run an on-demand evaluation against a specific session:**
 ```bash
-agentcore run eval \
-  --runtime "market_trends_agent" \
-  --session-id "<session-id>" \
-  --evaluator "<evaluator-id>"
+agentcore eval ondemand evaluate \
+  --agent "$RUNTIME_ID" \
+  --session-ids "<session-id>" \
+  --evaluators "<evaluator-id>"
 ```
 
-**View evaluation history:**
+**List online evaluation configs:**
 ```bash
-agentcore evals history
+agentcore eval online-eval list
+agentcore eval online-eval get --id <online-eval-config-id>
 ```
 
 **Stream live online evaluation logs:**
 ```bash
-agentcore logs evals
+agentcore eval online-eval logs --id <online-eval-config-id> --tail
 ```
 
 **Pause / resume online evaluation:**
 ```bash
-agentcore pause online-eval market_trends_online_code_eval
-agentcore resume online-eval market_trends_online_code_eval
+agentcore eval online-eval pause --id <online-eval-config-id>
+agentcore eval online-eval resume --id <online-eval-config-id>
 ```
 
 > **Note:** The `deploy.py` script under `evaluators/scripts/` uses the `bedrock-agentcore-control` boto3 client directly and is equivalent to the CLI commands above. Use whichever approach fits your workflow.
@@ -467,14 +483,25 @@ for fn in market-trends-eval-schema-validator market-trends-eval-stock-price-dri
   aws lambda delete-function --function-name $fn --region us-west-2
 done
 
-# Pause and delete the online eval config (evaluatorId from .deploy_output.json)
-agentcore pause online-eval --name "market_trends_online_code_eval"
+# Pause and delete each online eval config: the one deploy.py created
+# (onlineEvaluationConfigId in .deploy_output.json) and any you created with the CLI
+agentcore eval online-eval pause --id <online-eval-config-id>
+agentcore eval online-eval delete --id <online-eval-config-id>
 
 # Delete IAM roles
 aws iam delete-role-policy --role-name MarketTrendsEvalExecutionRole --policy-name MarketTrendsEvalPermissions
 aws iam delete-role --role-name MarketTrendsEvalExecutionRole
 aws iam delete-role-policy --role-name MarketTrendsEvalLambdaRole --policy-name MarketTrendsEvalLambdaPermissions
 aws iam delete-role --role-name MarketTrendsEvalLambdaRole
+
+# Only if you created an online eval config with the CLI and without --role-arn:
+# delete the role the CLI auto-created for it, after deleting the config.
+# Its inline policy names are hashes, so list them first.
+CLI_EVAL_ROLE=AgentCoreOnlineEval-market_trends_online_code_eval_cli
+for p in $(aws iam list-role-policies --role-name "$CLI_EVAL_ROLE" --query 'PolicyNames[]' --output text); do
+  aws iam delete-role-policy --role-name "$CLI_EVAL_ROLE" --policy-name "$p"
+done
+aws iam delete-role --role-name "$CLI_EVAL_ROLE"
 ```
 
 ---
@@ -547,16 +574,13 @@ It then shows how to add, update, and delete individual examples — the day-to-
 
 ```bash
 # List all datasets in your account
-agentcore datasets list
+agentcore eval dataset list
 
-# Inspect a specific dataset
-agentcore datasets get --dataset-id <dataset-id>
+# Inspect a specific dataset (DRAFT by default; --version <n> for a published version)
+agentcore eval dataset get --id <dataset-id>
 
-# List all published versions of a dataset
-agentcore datasets versions --dataset-id <dataset-id>
-
-# Delete a dataset
-agentcore datasets delete --dataset-id <dataset-id>
+# Delete a dataset (or only one published version with --version <n>)
+agentcore eval dataset delete --id <dataset-id>
 ```
 
 ---
@@ -895,33 +919,97 @@ aws logs tail /aws/bedrock-agentcore/evaluations/results/<config-id> --follow
 
 ## Cleanup
 
-> **Order matters:** Run the [Cleanup Evaluators](#cleanup-evaluators) block above **before** running `cleanup.py`. The top-level `cleanup.py` only handles agent-side resources (runtime, memory, S3 code package, SSM, `MarketTrendsAgentRole`, plus ECR/CodeBuild leftovers from older container-based deploys). It does **not** delete the 5 evaluator Lambdas, the 2 evaluator IAM roles (`MarketTrendsEvalExecutionRole`, `MarketTrendsEvalLambdaRole`), the evaluator registrations, or the online evaluation config.
+Clean up in this order. Each earlier step uses the runtime or its execution role.
 
-### Complete Resource Cleanup
+1. If you ran the optimization workflow, run `uv run python optimization/optimize_agent.py --cleanup --state-file optimization/state.json` first. Its gateway and A/B test point at this runtime and its role.
+2. Run [Cleanup Evaluators](#cleanup-evaluators) if you deployed evaluators.
+3. Remove the agent runtimes as described below.
+
+Use [Clean Up the Skill Runtime](#clean-up-the-skill-runtime) for the separate AgentSkills deployment.
+
+### Remove the agent runtime
+
+From the same checkout and AWS account used for `deploy.py`, preview the targets and confirm the runtime ARNs. Cleanup uses the Region in each recorded ARN, so you don't need `--region`.
 
 ```bash
-# Complete cleanup (removes everything)
-uv run python cleanup.py
-
-# Preview what would be deleted (dry run)
 uv run python cleanup.py --dry-run
-
-# Keep IAM roles (useful if shared with other projects)
-uv run python cleanup.py --skip-iam
-
-# Cleanup in different region
-uv run python cleanup.py --region "<aws_region>"
 ```
 
-**What gets cleaned up:**
-- AgentCore Runtime instances
-- AgentCore Memory instances
-- S3 code package bucket (`agentcore-market-trends-<account>-<region>`)
-- ECR repositories, CodeBuild projects and S3 build artifacts from older container-based deploys
-- SSM parameters
-- IAM roles and policies (unless `--skip-iam`)
-- Local deployment files
+`deploy.py` records every runtime it deploys from this checkout in `.agent_arns`, including the `market_trends_agent_v2` canary from the optimization workflow. `.agent_arn` keeps naming the first runtime. Cleanup removes every recorded runtime and only the exact S3 code package each runtime uses. `deploy.py` records each runtime ARN as soon as AWS creates the runtime, before it waits for `READY`, so a runtime from an interrupted deploy still shows up here. Cleanup waits while a runtime is still `CREATING` or `UPDATING`.
 
+```bash
+uv run python cleanup.py
+```
+
+> **Changed default:** Earlier versions of `cleanup.py` deleted `MarketTrendsAgentRole` by default. `cleanup.py` now never deletes the execution role, and `--skip-iam` is a deprecated option that has no effect. IAM roles are account-wide and `deploy.py` gives every `--agent-name` the same default role, so a runtime in another Region or checkout may still use it. Cleanup prints the role ARN it kept.
+
+If cleanup is interrupted, rerun it before redeploying. `.market-trends-cleanup.json` keeps the exact targets until cleanup finishes, and `deploy.py` refuses to run while that file exists. If you change your mind about a pending cleanup, inspect the saved targets and then remove the file. The runtimes and records are left as they are. Anything the interrupted run already deleted stays deleted.
+
+```bash
+cat .market-trends-cleanup.json   # note the runtime, code package, and role ARNs
+rm .market-trends-cleanup.json
+```
+
+#### Delete the execution role
+
+After the last Market Trends deployment in the account is gone, you can delete the role yourself. First check every enabled Region for a runtime that still uses it. Keep the role if any Region's check fails or returns a runtime.
+
+```bash
+ROLE_ARN=$(aws iam get-role --role-name MarketTrendsAgentRole --query Role.Arn --output text)
+for region in $(aws account list-regions --region-opt-status-contains ENABLED ENABLED_BY_DEFAULT \
+    --query 'Regions[].RegionName' --output text); do
+  for id in $(aws bedrock-agentcore-control list-agent-runtimes --region "$region" \
+      --query 'agentRuntimes[].agentRuntimeId' --output text); do
+    aws bedrock-agentcore-control get-agent-runtime --region "$region" --agent-runtime-id "$id" \
+      --query "[agentRuntimeArn, roleArn]" --output text | grep -F "$ROLE_ARN"
+  done
+done
+```
+
+If the loop prints nothing and reported no errors, delete the role:
+
+```bash
+aws iam delete-role-policy --role-name MarketTrendsAgentRole --policy-name MarketTrendsAgentComprehensivePolicy
+aws iam delete-role --role-name MarketTrendsAgentRole
+```
+
+#### Older container deployments
+
+Earlier versions of this sample deployed a container and created resources that `cleanup.py` no longer deletes. They have fixed names, so the script can't tell whether another checkout still uses them. Check that nothing else uses them, then delete them in the Region of that deployment.
+
+```bash
+REGION=us-east-1  # Set to the Region of the old container deployment.
+aws ecr describe-repositories --region "$REGION" --repository-names bedrock-agentcore-market_trends_agent
+aws codebuild batch-get-projects --region "$REGION" --names bedrock-agentcore-market_trends_agent-builder
+```
+
+```bash
+aws ecr delete-repository --region "$REGION" --repository-name bedrock-agentcore-market_trends_agent --force
+aws codebuild delete-project --region "$REGION" --name bedrock-agentcore-market_trends_agent-builder
+```
+
+If you deployed the container with a custom agent name, replace `market_trends_agent` with that name. The old deploy also created a CodeBuild role whose name starts with `AmazonBedrockAgentCoreSDKCodeBuild-<region>-`. Remove it in the IAM console after you confirm that no other CodeBuild project uses it. If no runtime ARN was saved, verify resources from the original deployment before you remove them manually.
+
+### Remove shared resources after the last deployment
+
+Market Trends deployments in an account and Region can share memory, the SSM parameter that points to it, and the code bucket. After retiring the last deployment that uses them, use its AWS profile and Region to inspect the memory ARN.
+
+```bash
+REGION=us-east-1  # Set to the deployment Region.
+PARAM=/bedrock-agentcore/market-trends-agent/memory-arn
+MEMORY_ARN=$(aws ssm get-parameter --region "$REGION" --name "$PARAM" --query Parameter.Value --output text)
+aws bedrock-agentcore-control get-memory --region "$REGION" --memory-id "${MEMORY_ARN##*/}"
+```
+
+After verifying the memory and its consumers, delete that memory and its pointer. The final command removes the code bucket only if it is empty.
+
+```bash
+aws bedrock-agentcore-control delete-memory --region "$REGION" --memory-id "${MEMORY_ARN##*/}" && \
+  aws ssm delete-parameter --region "$REGION" --name "$PARAM"
+ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+aws s3api delete-bucket --region "$REGION" --expected-bucket-owner "$ACCOUNT" \
+  --bucket "agentcore-market-trends-${ACCOUNT}-${REGION}"
+```
 
 ## Security
 

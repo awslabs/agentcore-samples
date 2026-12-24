@@ -1,0 +1,73 @@
+name: Claude Security Review
+
+# Thin caller for the shared DevX reusable workflow, mirroring the callers in
+# aws/agentcore-cli (pr-automation.yml) and aws/bedrock-agentcore-sdk-{python,typescript}
+# (pr-security-review.yml).
+#
+# Fork-PR safety: pull_request_target is required so fork PRs can reach the Bedrock
+# OIDC role, and it runs this file from the base branch, so a PR cannot change the
+# gates below. Two gates must both pass:
+#   1. This caller (job `if:`) only runs for PRs whose author is OWNER, MEMBER or
+#      COLLABORATOR on this repo (`author_association` is set by GitHub, not by the PR).
+#   2. The reusable's `authorize` job then checks the PR author's LIVE permission and
+#      only runs the review for write/maintain/admin collaborators.
+# PRs from anyone else are skipped; there is no maintainer-approval path for them yet
+# (see "Why no `labeled` / safe-to-review" below).
+#
+# What runs: the PR head is checked out only so the model can read it. On
+# pull_request_target, claude-code-action replaces `.claude/`, `.mcp.json` and the
+# other paths the CLI reads at startup (SENSITIVE_PATHS in its restore-config.ts) with
+# the base-branch versions before the CLI starts, so the PR's hooks, settings and MCP
+# servers are not loaded. Nothing from the PR is installed, built or executed, and the model gets
+# Read/Grep/Glob/Task only (no Bash).
+#
+# Why no `workflow_dispatch`: the reusable auto-authorizes dispatch for any PR number,
+# and claude-code-action restores the config paths above from base only when the event
+# is a PR event. A dispatch against a fork PR would load that PR's `.claude/` hooks and
+# `.mcp.json` servers in a job that holds the Bedrock role and the App token.
+#
+# Why no `labeled` / safe-to-review: on `labeled` the reusable authorizes the user who
+# applied `safe-to-review`, then re-reads the PR's CURRENT head SHA and checks that out.
+# A push between the label and the run would get a privileged review of a revision no
+# maintainer inspected. Re-enable the external-contributor path (add `labeled` back to
+# `types` and drop the author_association gate) only after the reusable binds approval
+# to `github.event.pull_request.head.sha` of the label event: check out that SHA, and
+# skip the run if the PR head has moved since, so a new push needs a fresh label.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+    branches:
+      - main
+
+# No default token scopes; the job below grants only what the reusable declares.
+permissions: {}
+
+jobs:
+  security-review:
+    # Trusted authors only (see header). `contains()` on an array is an exact element
+    # match, not a substring match. The `labeled` check is redundant while `labeled` is
+    # not in `types`; it keeps the label path closed if someone adds it back.
+    # Dependabot is never authorized by the reusable's collaborator gate.
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.action != 'labeled' &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    # Must match the reusable's own workflow-level `permissions:` block: a called workflow
+    # can only narrow the caller's token, and it fails to start if it asks for more.
+    # contents: read  - actions/checkout of the PR head (uses GITHUB_TOKEN)
+    # id-token: write - OIDC for the Secrets Manager reader role and the Bedrock role
+    # issues/pull-requests: write - declared by the reusable (its labels/comments use the
+    #   App token, but the declaration alone makes a narrower grant fail at startup)
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: aws/agentcore-devx-devtools/.github/workflows/reusable-pr-security-review.yml@c2106996dd94e56f6c5fad625c83573e9724fb63
+    with:
+      runner: ubuntu
+      pr_number: ${{ format('{0}', github.event.pull_request.number) }}
+    # The reusable declares no `on.workflow_call.secrets`, so `inherit` is the only way
+    # to pass WORKFLOW_SECRETS_READER_ROLE_ARN and APP_PRIVATE_KEY to it.
+    secrets: inherit

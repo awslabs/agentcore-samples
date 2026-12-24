@@ -1,0 +1,34 @@
+{
+  "name": "l1-future-capture",
+  "version": "0.0.0",
+  "private": true,
+  "description": "An AI agent orders a product that's out of stock, the buyer approves and pays once with AgentCore Payments, the card is only held, and the shop captures the payment later, with nobody at the screen, when the product is back in stock.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev:server": "tsx watch --import ./src/server/observability.ts src/server/main.ts",
+    "dev:client": "vite",
+    "build:client": "vite build",
+    "typecheck": "tsc --noEmit",
+    "verify": "npm run typecheck && npm run build:client"
+  },
+  "dependencies": {
+    "@aws/aws-distro-opentelemetry-node-autoinstrumentation": "0.15.0",
+    "@strands-agents/sdk": "1.19.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "zod": "4.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "22.12.0",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.1.1",
+    "tsx": "4.19.2",
+    "typescript": "5.9.3",
+    "vite": "8.3.1"
+  }
+}

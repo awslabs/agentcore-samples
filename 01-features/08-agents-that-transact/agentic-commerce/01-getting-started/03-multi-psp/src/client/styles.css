@@ -1,0 +1,465 @@
+/*
+ * The chat page's styles.
+ *
+ * The AgentCore approval widget enables its approve button only while it is fully visible. So:
+ * nothing fixed or sticky covers the chat column, and no element around the checkout card uses a
+ * transform, a filter, or opacity below 1. The side column is sticky, but it is its own column.
+ */
+:root {
+  --bg: #f6f3ef;
+  --surface: #ffffff;
+  --ink: #2b2118;
+  --muted: #6b5d52;
+  --line: #e4dbd2;
+  --brand: #6f4e37;
+  --brand-ink: #ffffff;
+  --brand-soft: #f2eae3;
+  --ok: #1f6f43;
+  --ok-soft: #e7f4ec;
+  --warn: #8a5a00;
+  --warn-soft: #fbf1dc;
+  --bad: #9f3a38;
+  --bad-soft: #fbeceb;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.5;
+}
+
+h1 {
+  margin: 0 0 4px;
+  font-size: 1.6rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.small {
+  font-size: 0.85rem;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(360px, 720px) minmax(300px, 380px);
+  gap: 24px;
+  justify-content: center;
+  padding: 24px;
+}
+
+.page {
+  min-width: 0;
+}
+
+.page__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.page__header p {
+  margin: 0;
+}
+
+.side {
+  position: sticky;
+  top: 24px;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+@media (max-width: 1100px) {
+  .layout {
+    grid-template-columns: minmax(0, 720px);
+  }
+  .side {
+    position: static;
+  }
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+}
+
+/* ---- Transcript ---- */
+
+.transcript {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.turn {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bubble {
+  max-width: 85%;
+  padding: 10px 14px;
+  border-radius: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bubble--shopper {
+  align-self: flex-end;
+  background: var(--brand);
+  color: var(--brand-ink);
+  border-bottom-right-radius: 4px;
+}
+
+.bubble--assistant {
+  align-self: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-bottom-left-radius: 4px;
+}
+
+.cart-card table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.cart-card td,
+.cart-card th {
+  padding: 6px 0;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+
+.cart-card tfoot th {
+  border-bottom: none;
+}
+
+.cart-card .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cart-card .button {
+  margin-top: 12px;
+}
+
+.closed-note {
+  margin: 0;
+  padding-left: 4px;
+}
+
+.payment-note {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+}
+
+.payment-note--paid {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.payment-note--unpaid {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.payment-note .muted {
+  display: block;
+}
+
+/* ---- The starter's embedded checkout, inside the checkout card ---- */
+
+.checkout-card {
+  border-color: var(--brand);
+}
+
+.checkout-card__title {
+  margin: 0 0 8px;
+  font-weight: 700;
+}
+
+.checkout-card fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+
+.checkout-card legend {
+  font-weight: 600;
+  margin-bottom: 8px;
+  padding: 0;
+}
+
+/* The starter's method choices, as large tap targets. */
+.checkout-card fieldset label {
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+  padding: 12px 14px !important;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.checkout-card fieldset label:has(input:checked) {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.checkout-card button {
+  font: inherit;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--brand);
+  background: var(--surface);
+  color: var(--brand);
+  cursor: pointer;
+}
+
+.checkout-card button[type="submit"] {
+  background: var(--brand);
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+.checkout-card button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* While the buyer is choosing a method, nothing is mounted in the payment area yet. */
+.checkout-card section:has(> form) > [aria-label="Payment area"] {
+  min-height: 0 !important;
+}
+
+/* ---- Composer ---- */
+
+.composer {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.composer textarea {
+  flex: 1;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font: inherit;
+  resize: vertical;
+  background: var(--surface);
+}
+
+.button {
+  font: inherit;
+  font-weight: 600;
+  padding: 8px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--brand);
+  background: var(--brand);
+  color: var(--brand-ink);
+  cursor: pointer;
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.button--secondary {
+  background: var(--surface);
+  color: var(--brand);
+}
+
+.button--ghost {
+  background: transparent;
+  color: var(--brand);
+  white-space: nowrap;
+}
+
+.chips {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip-button {
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.chip-button:hover:not(:disabled) {
+  border-color: var(--brand);
+}
+
+.alert {
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid #e0b4b4;
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+/* ---- Behind the scenes ---- */
+
+.activity__title {
+  margin: 0 0 4px;
+  font-size: 1.05rem;
+}
+
+.activity__list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  max-height: 60vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.activity__row {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.activity__row--error {
+  border-color: #e0b4b4;
+}
+
+.activity__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.activity__op {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.activity__time {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.activity__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.activity__note {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.chip {
+  font-size: 0.75rem;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--ink);
+}
+
+.chip--agent {
+  background: #e8eef9;
+}
+
+.chip--status {
+  background: #eceae7;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.chip--captured,
+.chip--authorized {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.chip--cancelled,
+.chip--failed {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.chip--error {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+.chip--intent {
+  background: transparent;
+  border: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.chip--role {
+  background: transparent;
+  border: 1px dashed var(--muted);
+  color: var(--muted);
+}
+
+.store-list summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.store-list ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.store-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9rem;
+}
