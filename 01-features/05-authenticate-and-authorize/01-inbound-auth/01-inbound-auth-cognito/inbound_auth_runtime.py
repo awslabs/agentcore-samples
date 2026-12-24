@@ -401,7 +401,15 @@ def _create_runtime_with_retry(control, **kwargs):
     raise last_exc
 
 
-def create_runtime_with_inbound_auth(role_arn: str, s3_bucket: str, s3_prefix: str, cognito_config: dict) -> dict:
+def save_state(state: dict) -> None:
+    """Persist created resource IDs so `--cleanup` can find them after a failure."""
+    with open(STATE_FILE, "w") as f:
+        json.dump(state, f, indent=2)
+
+
+def create_runtime_with_inbound_auth(
+    role_arn: str, s3_bucket: str, s3_prefix: str, cognito_config: dict, state: dict | None = None
+) -> dict:
     """Create AgentCore Runtime configured for Cognito JWT inbound auth."""
     control = boto3.client("bedrock-agentcore-control", region_name=REGION)
 
@@ -429,6 +437,10 @@ def create_runtime_with_inbound_auth(role_arn: str, s3_bucket: str, s3_prefix: s
     runtime_id = response["agentRuntimeId"]
     runtime_arn = response["agentRuntimeArn"]
     print(f"  Runtime created: {runtime_id}")
+    if state is not None:
+        # Record the runtime before waiting, so --cleanup can delete a CREATE_FAILED runtime.
+        state.update(runtime_id=runtime_id, runtime_arn=runtime_arn)
+        save_state(state)
 
     # Wait for READY
     end_states = {"READY", "CREATE_FAILED", "DELETE_FAILED", "UPDATE_FAILED"}
@@ -563,34 +575,32 @@ def main():
         runtime_arn = state["runtime_arn"]
         print(f"Using existing runtime: {runtime_arn}")
     else:
+        # State is saved after every resource is created, so `--cleanup` can remove
+        # whatever exists even if a later step (for example runtime creation) fails.
+        state = {"agent_name": AGENT_NAME}
+
         # ── 1. Cognito setup ─────────────────────────────────────────────────
         print("\n=== Step 1: Setting up Amazon Cognito User Pool ===")
         cognito_config = setup_cognito_user_pool()
+        state["cognito_config"] = cognito_config
+        save_state(state)
 
         # ── 2. IAM role ──────────────────────────────────────────────────────
         print("\n=== Step 2: Creating IAM Execution Role ===")
         role_arn = create_execution_role()
+        state["role_arn"] = role_arn
+        save_state(state)
 
         # ── 3. Build & upload ────────────────────────────────────────────────
         print("\n=== Step 3: Building and Uploading Code ===")
         s3_bucket, s3_prefix = build_and_upload_zip()
+        state.update(s3_bucket=s3_bucket, s3_prefix=s3_prefix)
+        save_state(state)
 
         # ── 4. Create runtime with inbound auth ──────────────────────────────
         print("\n=== Step 4: Creating AgentCore Runtime with Inbound Auth ===")
-        runtime_info = create_runtime_with_inbound_auth(role_arn, s3_bucket, s3_prefix, cognito_config)
+        runtime_info = create_runtime_with_inbound_auth(role_arn, s3_bucket, s3_prefix, cognito_config, state)
         runtime_arn = runtime_info["runtime_arn"]
-
-        state = {
-            "agent_name": AGENT_NAME,
-            "runtime_id": runtime_info["runtime_id"],
-            "runtime_arn": runtime_arn,
-            "role_arn": role_arn,
-            "s3_bucket": s3_bucket,
-            "s3_prefix": s3_prefix,
-            "cognito_config": cognito_config,
-        }
-        with open(STATE_FILE, "w") as f:
-            json.dump(state, f, indent=2)
         print(f"  State saved to {STATE_FILE}")
 
     # ── 5. Test: invoke WITHOUT auth ─────────────────────────────────────────

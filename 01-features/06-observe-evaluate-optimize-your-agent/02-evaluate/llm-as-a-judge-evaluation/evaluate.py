@@ -49,6 +49,7 @@ Outputs:
 
 import argparse
 import json
+import secrets
 import sys
 import time
 import uuid
@@ -262,11 +263,14 @@ ASSERTIONS = [
 ]
 
 
-def _invoke_turn(prompt: str) -> str:
+def _invoke_turn(prompt: str, trace_id: str) -> str:
+    # A W3C traceParent sets the trace ID of this turn's spans, so the expected
+    # response for each turn can be matched to its trace during evaluation.
     resp = agentcore_client.invoke_agent_runtime(
         agentRuntimeArn=AGENT_ARN,
         qualifier="DEFAULT",
         runtimeSessionId=SESSION_ID,
+        traceParent=f"00-{trace_id}-{secrets.token_hex(8)}-01",
         payload=json.dumps({"prompt": prompt}).encode("utf-8"),
     )
     raw = resp["response"].read().decode("utf-8")
@@ -282,9 +286,12 @@ def _invoke_turn(prompt: str) -> str:
     return "".join(parts) if parts else raw
 
 
+EXPECTED_BY_TRACE = {}  # trace ID -> expected response for that turn
 for i, (prompt, expected) in enumerate(zip(TURNS, EXPECTED_RESPONSES), 1):
     print(f"  Turn {i}: {prompt[:70]}")
-    reply = _invoke_turn(prompt)
+    trace_id = secrets.token_hex(16)
+    EXPECTED_BY_TRACE[trace_id] = expected
+    reply = _invoke_turn(prompt, trace_id)
     print(f"         -> {reply[:100]}")
 
 print("\n  Waiting 90s for CloudWatch span ingestion ...")
@@ -331,11 +338,13 @@ EVALUATOR_IDS = [
 # ReferenceInputs provide ground truth for evaluators that need it.
 # assertions are checked by session-level evaluators (GoalSuccessRate, HRSessionCompleteness).
 # expected_trajectory lists the tools the agent should have called.
-# expected_response (plain string) is used by TRACE-level evaluators for the last turn.
+# expected_response maps each turn's trace ID to its expected answer. A plain string
+# would apply only to the last trace, and a custom evaluator whose prompt uses
+# {expected_response} fails on every trace that has no value.
 REFERENCE_INPUTS = ReferenceInputs(
     assertions=ASSERTIONS,
     expected_trajectory=EXPECTED_TRAJECTORY,
-    expected_response=EXPECTED_RESPONSES[-1],
+    expected_response=EXPECTED_BY_TRACE,
 )
 
 on_demand_results = ec.run(

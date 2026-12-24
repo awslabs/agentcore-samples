@@ -111,7 +111,27 @@ aws bedrock-agentcore-control update-memory \
   }'
 ```
 
-Extraction runs asynchronously. Wait ~60 seconds before retrieving.
+A strategy only extracts from events written **after** it is `ACTIVE`; the event from step 2
+predates it and is never extracted. Wait for the update to finish, then write the event again:
+
+```bash
+until [ "$(aws bedrock-agentcore-control get-memory --region "$AWS_REGION" \
+  --memory-id "$MEMORY_ID" --query 'memory.status' --output text)" = "ACTIVE" ]; do sleep 5; done
+
+aws bedrock-agentcore create-event \
+  --region "$AWS_REGION" \
+  --memory-id "$MEMORY_ID" \
+  --actor-id "$ACTOR_ID" \
+  --session-id "$SESSION_ID" \
+  --event-timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  --payload '[
+    {"conversational":{"role":"USER","content":{"text":"My name is Alex and I prefer Python."}}},
+    {"conversational":{"role":"ASSISTANT","content":{"text":"Nice to meet you, Alex."}}}
+  ]'
+```
+
+Extraction runs asynchronously and often takes more than a minute. If step 5 returns no
+records, wait 30 seconds and run it again.
 
 ## 5. Retrieve a memory record
 

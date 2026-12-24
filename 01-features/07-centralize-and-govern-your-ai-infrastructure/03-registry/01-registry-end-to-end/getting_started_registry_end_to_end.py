@@ -22,6 +22,7 @@ Resources created:
     - 3 IAM users: registry-admin-demo, registry-publisher-demo, registry-consumer-demo
 """
 
+import atexit
 import json
 import os
 import time
@@ -70,6 +71,47 @@ def test_action(desc, fn):
 
 RECORD_IDS = {}
 RECORD_NAMES = {}
+DEMO_USERS = ("registry-admin-demo", "registry-publisher-demo", "registry-consumer-demo")
+
+
+def cleanup():
+    """Delete the records, the registry and the demo IAM users (and their access keys).
+
+    Registered with atexit so it also runs when a step fails part-way; otherwise the
+    three demo IAM users keep active long-lived access keys. Set KEEP_REGISTRY_DEMO=1
+    to keep everything for exploration and clean up later.
+    """
+    if os.environ.get("KEEP_REGISTRY_DEMO") == "1":
+        print("\nKEEP_REGISTRY_DEMO=1: leaving the registry, records and demo IAM users in place.")
+        return
+    print("\n── Cleanup ──")
+    registry_id = globals().get("REGISTRY_ID")
+    if registry_id:
+        for rtype, rid in RECORD_IDS.items():
+            try:
+                cp_client.delete_registry_record(registryId=registry_id, recordId=rid)
+                print(f"  Deleted record: {RECORD_NAMES.get(rtype, rid)}")
+            except ClientError as e:
+                print(f"  Record cleanup: {e}")
+        try:
+            cp_client.delete_registry(registryId=registry_id)
+            print("  Deleted registry: enterprise_agent_registry")
+        except ClientError as e:
+            print(f"  Registry cleanup: {e}")
+    for user_name in DEMO_USERS:
+        try:
+            for k in iam_client.list_access_keys(UserName=user_name)["AccessKeyMetadata"]:
+                iam_client.delete_access_key(UserName=user_name, AccessKeyId=k["AccessKeyId"])
+            iam_client.delete_user_policy(UserName=user_name, PolicyName=f"{user_name}-policy")
+            iam_client.delete_user(UserName=user_name)
+            print(f"  Deleted user: {user_name}")
+        except iam_client.exceptions.NoSuchEntityException:
+            pass
+        except ClientError as e:
+            print(f"  User cleanup: {e}")
+
+
+atexit.register(cleanup)
 
 print(f"Session ready | Region: {AWS_REGION} | Account: {ACCOUNT_ID[:4]}****{ACCOUNT_ID[-4:]}")
 
@@ -516,7 +558,7 @@ for q in queries:
 # Batch get
 print("\n── Batch Get Verification ──")
 all_record_ids = list(RECORD_IDS.values())
-batch_resp = dp_client.batch_get_discoverable_registry_records(
+batch_resp = dp_client.batch_get_discoverable_registry_record(
     entries=[{"registryId": REGISTRY_ID, "recordIds": all_record_ids}]
 )
 for r in batch_resp.get("registryRecords", []):
@@ -529,25 +571,4 @@ else:
 
 print("\n✅ End-to-end registry demo complete.")
 
-# ── Cleanup (commented out) ───────────────────────────────────────────────────
-# print("\n── Cleanup ──")
-# for rtype, rid in RECORD_IDS.items():
-#     try:
-#         cp_client.delete_registry_record(registryId=REGISTRY_ID, recordId=rid)
-#         print(f"  Deleted record: {RECORD_NAMES[rtype]}")
-#     except Exception as e:
-#         print(f"  Record cleanup: {e}")
-# try:
-#     cp_client.delete_registry(registryId=REGISTRY_ID)
-#     print(f"  Deleted registry: enterprise_agent_registry")
-# except Exception as e:
-#     print(f"  Registry cleanup: {e}")
-# for user_name in USERS.keys():
-#     try:
-#         for k in iam_client.list_access_keys(UserName=user_name)["AccessKeyMetadata"]:
-#             iam_client.delete_access_key(UserName=user_name, AccessKeyId=k["AccessKeyId"])
-#         iam_client.delete_user_policy(UserName=user_name, PolicyName=f"{user_name}-policy")
-#         iam_client.delete_user(UserName=user_name)
-#         print(f"  Deleted user: {PERSONA_LABELS[user_name]}")
-#     except Exception as e:
-#         print(f"  User cleanup: {e}")
+# Cleanup runs automatically at exit (see cleanup() near the top).

@@ -13,17 +13,21 @@ automated evaluation, and AI-driven optimization with A/B testing.
 **CloudWatch Transaction Search must be enabled before any traces appear in CloudWatch
 Gen AI observability.** This is a one-time setup per AWS account and region.
 
-### Option 1: Infrastructure as Code (recommended)
+### Option 1: AWS CLI
 
-Use the CloudFormation template provided in this repository:
-
-```
-05-infrastructure-as-code/01-enable-transaction-search/
-```
+Allow X-Ray to write spans to CloudWatch Logs, then send trace segments there:
 
 ```bash
-cd ../../05-infrastructure-as-code/01-enable-transaction-search/
-python deploy.py
+export AWS_REGION=us-east-1   # your Region
+ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+
+aws logs put-resource-policy --region "$AWS_REGION" --policy-name TransactionSearchAccess \
+  --policy-document "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"TransactionSearchXRayAccess\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"xray.amazonaws.com\"},\"Action\":\"logs:PutLogEvents\",\"Resource\":[\"arn:aws:logs:${AWS_REGION}:${ACCOUNT_ID}:log-group:aws/spans:*\",\"arn:aws:logs:${AWS_REGION}:${ACCOUNT_ID}:log-group:/aws/application-signals/data:*\"],\"Condition\":{\"ArnLike\":{\"aws:SourceArn\":\"arn:aws:xray:${AWS_REGION}:${ACCOUNT_ID}:*\"},\"StringEquals\":{\"aws:SourceAccount\":\"${ACCOUNT_ID}\"}}}]}"
+
+aws xray update-trace-segment-destination --region "$AWS_REGION" --destination CloudWatchLogs
+
+# Status moves from PENDING to ACTIVE in about 10 minutes
+aws xray get-trace-segment-destination --region "$AWS_REGION"
 ```
 
 ### Option 2: AWS Console

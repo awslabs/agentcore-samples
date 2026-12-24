@@ -2,4 +2,4 @@ boto3>=1.42.87
 botocore>=1.42.87
 bedrock-agentcore
 strands-agents
-strands-agents-tools
+strands-agents-tools<0.9.0
