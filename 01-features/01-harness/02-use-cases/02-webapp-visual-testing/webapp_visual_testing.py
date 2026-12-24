@@ -84,13 +84,15 @@ def run_command(harness_arn, session_id, cmd):
 
 
 harness_id = None
+created_role = False
 
 try:
     # ── Part 1: Create Harness with Node.js Container ─────────────────────────
     print("\n=== Part 1: Create Harness with Node.js Container ===")
-    role_arn = create_harness_role()
+    role_arn, created_role = create_harness_role()
     print(f"Role ARN: {role_arn}")
-    time.sleep(10)
+    if created_role:
+        time.sleep(10)
 
     HARNESS_NAME = f"WebAppTester_{uuid.uuid4().hex[:8]}"
     resp = control.create_harness(harnessName=HARNESS_NAME, executionRoleArn=role_arn)
@@ -288,7 +290,8 @@ finally:
                 print(f"Deleted harness: {harness_id}")
             except Exception as e:  # noqa: BLE001 - cleanup must continue regardless
                 print(f"Warning: could not delete harness {harness_id}: {e}")
-        delete_harness_role()
+        if created_role:
+            delete_harness_role()
         print("Done.")
     else:
         print(f"\n=== Skipping cleanup. Harness: {harness_id} ===")

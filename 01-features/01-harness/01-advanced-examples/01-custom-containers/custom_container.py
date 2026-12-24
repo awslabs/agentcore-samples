@@ -190,10 +190,10 @@ try:
         role_arn = args.role_arn
         print(f"Using provided role: {role_arn}")
     else:
-        role_arn = create_harness_role()
-        created_role = True
-        print("Waiting for IAM propagation...")
-        time.sleep(10)
+        role_arn, created_role = create_harness_role()
+        if created_role:
+            print("Waiting for IAM propagation...")
+            time.sleep(10)
 
     # ── Step 1: Create Harness ────────────────────────────────────────────────
     # Name after the selected language, not a hardcoded "NodeContainer" — a Go or

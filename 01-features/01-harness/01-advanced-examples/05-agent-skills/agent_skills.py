@@ -133,12 +133,14 @@ def download_xlsx(session_id, path, description):
 # the next run of any of them behave unpredictably.
 print("\n=== Setup: IAM Role & Harness ===")
 harness_id = None
+created_role = False
 
 try:
-    role_arn = create_harness_role()
+    role_arn, created_role = create_harness_role()
     print(f"Execution Role ARN: {role_arn}")
-    print("Waiting for IAM propagation...")
-    time.sleep(10)
+    if created_role:
+        print("Waiting for IAM propagation...")
+        time.sleep(10)
 
     HARNESS_NAME = f"SkillsDemo_{uuid.uuid4().hex[:8]}"
     resp = control.create_harness(harnessName=HARNESS_NAME, executionRoleArn=role_arn)
@@ -339,5 +341,6 @@ finally:
         except Exception as e:  # noqa: BLE001 - cleanup must continue regardless
             print(f"Warning: could not delete harness {harness_id}: {e}")
 
-    delete_harness_role()
+    if created_role:
+        delete_harness_role()
     print("Done.")

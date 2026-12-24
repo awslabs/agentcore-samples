@@ -134,53 +134,72 @@ def get_account_id() -> str:
     return boto3.client("sts").get_caller_identity()["Account"]
 
 
-def create_harness_role(role_name: str = ROLE_NAME) -> str | None:
-    """Create the IAM execution role required by AgentCore Harness. Returns the role ARN.
+def create_harness_role(role_name: str = ROLE_NAME) -> tuple[str, bool]:
+    """Create the IAM execution role required by AgentCore Harness if it does not exist.
 
-    Idempotent in the full sense: the role, its trust policy AND its permissions
-    policy are all brought up to date. Returning early on an existing role is not
-    safe here, because every sample in this folder shares one role name — a role
-    left behind by an earlier, partially cleaned-up run can exist with the wrong
-    permissions (or none at all), and a role created before the trust policy was
-    scoped would keep the looser version forever. Both `update_assume_role_policy`
-    and `put_role_policy` overwrite in place, so re-running on a healthy role is
-    a no-op.
+    Returns ``(role_arn, created)``. When a role with ``role_name`` already exists,
+    it is reused untouched (neither its trust policy nor its inline policies are
+    modified) and ``created`` is ``False`` so callers know not to delete it during
+    cleanup.
     """
     iam = boto3.client("iam")
-    trust_policy = json.dumps(_build_trust_policy())
 
     try:
         existing = iam.get_role(RoleName=role_name)
         arn = existing["Role"]["Arn"]
-        print(f"Role {role_name} already exists: {arn}")
-        iam.update_assume_role_policy(RoleName=role_name, PolicyDocument=trust_policy)
+        print(f"Reusing existing role {role_name}: {arn}")
+        return arn, False
     except iam.exceptions.NoSuchEntityException:
+        pass
+
+    trust_policy = json.dumps(_build_trust_policy())
+    try:
         resp = iam.create_role(
             RoleName=role_name,
             AssumeRolePolicyDocument=trust_policy,
             Description="Execution role for Amazon Bedrock AgentCore Harness",
         )
-        arn = resp["Role"]["Arn"]
-        print(f"Created role: {arn}")
+    except iam.exceptions.EntityAlreadyExistsException:
+        existing = iam.get_role(RoleName=role_name)
+        arn = existing["Role"]["Arn"]
+        print(f"Reusing concurrently created role {role_name}: {arn}")
+        return arn, False
 
-    iam.put_role_policy(
-        RoleName=role_name,
-        PolicyName=POLICY_NAME,
-        PolicyDocument=json.dumps(PERMISSIONS_POLICY),
-    )
+    arn = resp["Role"]["Arn"]
+    print(f"Created role: {arn}")
+
+    try:
+        iam.put_role_policy(
+            RoleName=role_name,
+            PolicyName=POLICY_NAME,
+            PolicyDocument=json.dumps(PERMISSIONS_POLICY),
+        )
+    except Exception:
+        try:
+            iam.delete_role(RoleName=role_name)
+        except Exception as cleanup_exc:  # noqa: BLE001 - best-effort rollback before re-raising
+            print(f"Warning: could not roll back partially created role {role_name}: {cleanup_exc}")
+        raise
     print(f"Attached policy: {POLICY_NAME}")
 
-    return arn
+    return arn, True
 
 
-def delete_harness_role(role_name: str = ROLE_NAME) -> None:
+def delete_harness_role(role_name: str = ROLE_NAME, *, created: bool = True) -> None:
     """Delete the Harness execution role and every policy attached to it.
+
+    Pass ``created=False`` when the role pre-existed before this run so shared or
+    IaC-managed roles are never destroyed.
 
     Deleting only POLICY_NAME is not enough: some samples add their own inline
     policy to this shared role (e.g. the S3 Files access policy). Any policy
     left behind makes `delete_role` fail with DeleteConflictException, which
     would strand the role in a half-configured state for the next sample.
     """
+    if not created:
+        print(f"Skipping deletion of pre-existing role: {role_name}")
+        return
+
     iam = boto3.client("iam")
 
     # Paginate: a partial listing would leave a policy behind, which is exactly
