@@ -41,6 +41,14 @@ fi
 
 echo -e "${GREEN}✅ Prerequisites check passed${NC}"
 
+# shellcheck source=preflight.sh
+. "$(dirname "$0")/preflight.sh"
+
+# The Region and the tracing switch can also be set in infrastructure/.env,
+# which CDK reads later. A value set in the shell wins, as it does for CDK.
+[ -n "${AWS_REGION:-}" ] || AWS_REGION=$(env_file_setting AWS_REGION)
+[ -n "${ENABLE_TRACING:-}" ] || ENABLE_TRACING=$(env_file_setting ENABLE_TRACING)
+
 # Resolve the Region once, in the AWS CLI's order (AWS_REGION, then
 # AWS_DEFAULT_REGION, then the CLI profile), and export it so the Transaction
 # Search check, every CDK stack and the output lookups all use the same one.
@@ -52,6 +60,9 @@ fi
 export AWS_REGION="$AWS_DEPLOY_REGION" AWS_DEFAULT_REGION="$AWS_DEPLOY_REGION"
 echo "Using AWS region: $AWS_DEPLOY_REGION"
 
+# An earlier version of the sample can't be updated in place
+check_earlier_version || exit 1
+
 # Tracing needs CloudWatch Transaction Search (once per account and Region).
 # Check now: without it the runtime stack fails after the other stacks deploy.
 if [ "${ENABLE_TRACING:-true}" != "false" ]; then
@@ -60,7 +71,7 @@ if [ "${ENABLE_TRACING:-true}" != "false" ]; then
         echo -e "${RED}❌ CloudWatch Transaction Search is not enabled (trace destination: ${TRACE_DEST})${NC}"
         echo -e "${YELLOW}   Agent tracing needs it. Enable it once for this account and Region:${NC}"
         echo -e "${GREEN}   ./scripts/enable-transaction-search.sh${NC}"
-        echo -e "${YELLOW}   Or deploy without tracing: ENABLE_TRACING=false ./scripts/deploy.sh${NC}"
+        echo -e "${YELLOW}   Or deploy without tracing: set ENABLE_TRACING=false in infrastructure/.env${NC}"
         exit 1
     fi
 fi
@@ -90,7 +101,7 @@ echo -e "${YELLOW}📦 Deploying shared resources...${NC}"
 npx cdk deploy AgentCoreSharedResourcesStack --require-approval never
 
 echo -e "${YELLOW}🌐 Deploying foundation layer...${NC}"
-npx cdk deploy AgentCoreNetworkStack AgentCoreStorageStack AgentCoreCognitoStack --require-approval never
+npx cdk deploy AgentCoreStorageStack AgentCoreCognitoStack --require-approval never
 
 echo -e "${YELLOW}🗄️  Deploying database layer...${NC}"
 npx cdk deploy AgentCoreDatabaseStack --require-approval never

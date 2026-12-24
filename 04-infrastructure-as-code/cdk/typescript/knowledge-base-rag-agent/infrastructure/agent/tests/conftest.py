@@ -20,6 +20,7 @@ def user_pool(monkeypatch):
     """A test user pool: tokens signed with SIGNING_KEY verify."""
     from src import identity
 
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
     monkeypatch.setenv("COGNITO_USER_POOL_ID", POOL_ID)
     monkeypatch.setenv("COGNITO_CLIENT_ID", CLIENT_ID)
     monkeypatch.setattr(identity, "_signing_key", lambda token, issuer: SIGNING_KEY.public_key())

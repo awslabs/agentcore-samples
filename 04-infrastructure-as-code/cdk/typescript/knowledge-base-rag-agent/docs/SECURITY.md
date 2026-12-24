@@ -31,8 +31,8 @@ what it leaves to you.
 - **One Agent per Invocation** - The agent is built for each request, so no
   conversation state is shared between users served by the same runtime process
 - **Chat Lambda Has No Bedrock or AgentCore Permissions** - Its only grants are
-  `dynamodb:PutItem` and `dynamodb:Query` on `AgentCore-Sessions`, which records
-  who owns each chat session, plus KMS decrypt through DynamoDB
+  DynamoDB read and write on the `AgentCore-Sessions` table, which records who
+  owns each chat session, plus use of the KMS key through DynamoDB
 - **IAM Least Privilege** - Roles are scoped to the sample's own resources. The
   runtime can call `bedrock:Retrieve` on this knowledge base only, use this
   memory only, use this key only, and invoke only the configured model. A unit
@@ -45,16 +45,20 @@ what it leaves to you.
 ### 🔒 Data Protection
 
 - **Encryption at Rest** - One customer managed KMS key, with rotation on,
-  encrypts the data, knowledge base and website buckets, the managed knowledge
-  base's vector store, AgentCore Memory, both DynamoDB tables, every log group,
-  the initial-user secret and the alert SNS topic
+  encrypts the knowledge base and website buckets, the managed knowledge base's
+  vector store, AgentCore Memory, the DynamoDB table, every log group, the
+  initial-user secret and the alert SNS topic
 - **Access Logs Bucket** - A separate bucket receives S3 server access logs from
   every other bucket. It uses SSE-S3, which S3 log delivery requires, has ACLs
   disabled, and expires objects after 90 days.
 - **Encryption in Transit** - Every bucket denies non-TLS requests; CloudFront
   serves HTTPS only
 - **Short-lived Tokens** - 1-hour access tokens with refresh capability
-- **Input Sanitization** - PII detection and masking in logs
+- **Message Text Kept Out of Logs** - The chat Lambda logs message and response
+  lengths and truncated IDs, not message text
+- **Minimal Session Records** - The `AgentCore-Sessions` table stores only
+  `sessionId`, `userId` and `timestamp`. Conversation turns live in AgentCore
+  Memory
 - **Bedrock Guardrail** - Every model call goes through a versioned guardrail,
   encrypted with the sample's key. On input it evaluates the user's message
   only: the agent puts long-term memories in the system prompt and earlier turns
@@ -94,7 +98,8 @@ what it leaves to you.
   limit is shared by all callers, not per user; add AWS WAF rate-based rules for
   per-client limits
 - **Request Validation** - API Gateway checks the chat request body against a
-  JSON schema (`message` 1-4000 characters, no other fields) before Lambda runs
+  JSON schema (`message` 1-4000 characters, an optional `sessionId`, no other
+  fields) before Lambda runs
 - **Security Headers** - CloudFront adds `Strict-Transport-Security`, a
   `Content-Security-Policy` that allows scripts from the site only and
   connections to the site and Cognito, `X-Frame-Options: DENY`,
@@ -111,11 +116,11 @@ what it leaves to you.
 - **CloudFront Access Logs** - Standard logging (v2) to an encrypted CloudWatch
   log group. CloudFront log deliveries can be created only in us-east-1; in
   another Region the stack skips them and warns at synth.
-- **Log Retention** - Log groups are kept for one week (the network log group
-  for one month) and encrypted with the KMS key
-- **Session Tracking** - User-scoped session management with DynamoDB
-- **Resource-Level Authorization** - Users can only access their own data
-- **Audit-Ready** - All security events logged for compliance
+- **Log Retention** - Log groups are kept for one week and encrypted with the
+  KMS key
+- **Session Ownership** - The chat Lambda creates each session ID, records its
+  owner in DynamoDB, and refuses a session ID it didn't create for the caller
+  (403)
 
 ## Quick Security Validation
 
@@ -144,7 +149,7 @@ API_ENDPOINT=$(aws ssm get-parameter \
   --name /AgentCoreTemplate/ApiEndpoint \
   --query 'Parameter.Value' --output text)
 
-# Test unauthenticated access (should return 401/403)
+# Test unauthenticated access (should return 401)
 curl -X POST "${API_ENDPOINT}api/chat/invoke" \
   -H "Content-Type: application/json" \
   -d '{"message":"test"}'
@@ -219,9 +224,6 @@ These are accepted for a sample. Review each before real use.
   (`knowledge-base/*`), not only this one: the role must exist before the
   knowledge base, whose ID is assigned at creation. Only principals that can
   create knowledge bases and pass this role can use that.
-- **Unused VPC** - The network stack creates a VPC with a NAT gateway that no
-  resource in the sample uses yet. Remove the stack if you don't add VPC
-  resources; the NAT gateway is charged by the hour.
 - **Tokens readable by page scripts** - Any script running in the page can read
   `sessionStorage`. The content security policy limits scripts to the site's own
   files, and the chat view renders Markdown without raw HTML.
@@ -238,7 +240,8 @@ these:
 
 - **Keep Cognito self sign-up off**, and add MFA or your own identity provider
 - **Set `RemovalPolicy.RETAIN`** on the data stores you need to keep (only the
-  data bucket and the DynamoDB table keep their data on `cdk destroy`)
+  DynamoDB table and the KMS key remain after `cdk destroy`; the knowledge base
+  bucket is deleted with its documents)
 - **Meet your organization's** logging retention, alerting and incident response
   requirements
 
@@ -249,7 +252,8 @@ Also consider:
 - **Multi-Factor Authentication (MFA)** - Enable MFA for all Cognito users, or
   use your own identity provider
 - **IP Allowlisting** - Restrict admin access to specific IP ranges
-- **VPC Integration** - Deploy Lambda functions in private subnets
+- **VPC Integration (optional)** - The sample runs nothing in a VPC. If your
+  network rules require it, run the chat Lambda in private subnets
 - **VPC Endpoints** - Use VPC endpoints for AWS service communication
 
 ### 🛡️ Advanced Threat Protection
@@ -263,7 +267,8 @@ Also consider:
 
 - **Key Management** - The sample creates one customer managed KMS key; review
   its key policy and decide whether to use separate keys per data store
-- **S3 Versioning** - Enable versioning for data recovery
+- **S3 Versioning** - The knowledge base bucket is not versioned; enable
+  versioning if you need to recover deleted or overwritten documents
 - **Cross-Region Backup** - Implement disaster recovery procedures
 
 ### 📊 Advanced Monitoring
@@ -289,7 +294,7 @@ frameworks. As sample code, it does not by itself make a deployment compliant:
 - **SOC 2 Type II** - Logical access controls, encryption, monitoring
 - **ISO 27001** - Information security management system controls
 - **NIST Cybersecurity Framework** - Identify, Protect, Detect, Respond, Recover
-- **GDPR/CCPA** - Data protection and privacy controls (PII sanitization)
+- **GDPR/CCPA** - Data protection and privacy controls
 
 All AWS services used are covered by AWS compliance programs including SOC, ISO,
 PCI DSS, HIPAA, and FedRAMP.

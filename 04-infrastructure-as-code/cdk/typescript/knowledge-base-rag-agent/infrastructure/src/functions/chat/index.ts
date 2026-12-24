@@ -110,22 +110,6 @@ async function validateSessionOwnership(sessionId: string, userId: string): Prom
 }
 
 /**
- * Sanitize input to prevent injection attacks and log exposure
- */
-function sanitizeInput(input: string): string {
-  // Remove control characters, mask PII patterns
-  return (
-    input
-      // eslint-disable-next-line no-control-regex -- stripping control characters is the intent
-      .replace(/[\u0000-\u001F\u007F]/g, '') // Control characters
-      .replace(/\b\d{3}-\d{2}-\d{4}\b/g, '[SSN]')
-      .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g, '[EMAIL]')
-      .replace(/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, '[CARD]')
-      .trim()
-  );
-}
-
-/**
  * Invoke AgentCore Runtime using Bearer token authentication
  * Based on AWS documentation: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-oauth.html
  *
@@ -140,7 +124,9 @@ async function invokeAgentCoreRuntime(
   payload: { prompt: string },
   bearerToken: string
 ): Promise<string> {
-  const region = process.env.AWS_REGION || 'us-east-1';
+  // Lambda always sets AWS_REGION; never guess one
+  const region = process.env.AWS_REGION;
+  if (!region) throw new Error('AWS_REGION is not set');
 
   // Build the request URL for AgentCore Runtime
   // Format: https://bedrock-agentcore.{region}.amazonaws.com/runtimes/{runtimeArn}/invocations
@@ -248,11 +234,9 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       throw new ValidationError('Message too long (max 4000 characters)');
     }
 
-    const sanitizedMessage = sanitizeInput(message);
-
     logger.info('Processing chat request', {
       userId: userContext.userId.substring(0, 8) + '...',
-      messageLength: sanitizedMessage.length,
+      messageLength: message.length,
       sessionId: sessionId ? sessionId.substring(0, 8) + '...' : 'new',
       requestId,
     });
@@ -311,17 +295,15 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       bearerToken
     );
 
-    // Store session information in DynamoDB
+    // Record who owns the session, and nothing of what was said: the
+    // conversation lives in AgentCore Memory
     await dynamoClient.send(
       new PutItemCommand({
         TableName: process.env.SESSIONS_TABLE!,
         Item: {
           sessionId: { S: currentSessionId },
           userId: { S: userContext.userId },
-          lastMessage: { S: sanitizedMessage },
-          lastResponse: { S: responseText },
           timestamp: { N: Date.now().toString() },
-          email: userContext.email ? { S: userContext.email } : { NULL: true },
         },
       })
     );

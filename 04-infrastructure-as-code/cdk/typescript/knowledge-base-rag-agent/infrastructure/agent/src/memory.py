@@ -24,7 +24,7 @@ class MemoryManager:
     extraction strategies (semantic, user preference, summarization).
     """
 
-    def __init__(self, memory_id: str | None = None, region: str = "us-east-1"):
+    def __init__(self, memory_id: str | None = None, region: str | None = None):
         """
         Initialize the memory manager.
 

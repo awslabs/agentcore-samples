@@ -6,7 +6,6 @@ import { AwsSolutionsChecks } from 'cdk-nag';
 
 // Import all the modular stacks
 import { SharedResourcesStack } from '../lib/stacks/shared-resources-stack';
-import { NetworkStack } from '../lib/stacks/network-stack';
 import { StorageStack } from '../lib/stacks/storage-stack';
 import { CognitoStack } from '../lib/stacks/cognito-stack';
 import { DatabaseStack } from '../lib/stacks/database-stack';
@@ -23,7 +22,6 @@ import {
   suppressCognitoWarnings,
   suppressApiGatewayWarnings,
   suppressCloudFrontWarnings,
-  suppressVpcWarnings,
 } from '../lib/utils/nag-suppressions';
 
 // Load environment variables
@@ -63,10 +61,6 @@ const config = {
   // Observability: set ENABLE_TRACING=false if Transaction Search is off
   tracingEnabled: process.env.ENABLE_TRACING !== 'false',
 
-  // Network settings
-  vpcCidr: process.env.VPC_CIDR || '10.0.0.0/18',
-  vpcMaxAzs: parseInt(process.env.VPC_MAX_AZS || '2'),
-
   // Monitoring settings
   alertEmail: process.env.ALERT_EMAIL || 'admin@example.com',
 
@@ -94,13 +88,6 @@ const sharedResourcesStack = new SharedResourcesStack(app, 'AgentCoreSharedResou
 });
 
 // 1. Foundation Layer - No dependencies
-const networkStack = new NetworkStack(app, 'AgentCoreNetworkStack', {
-  env,
-  description: 'Network infrastructure for AgentCore Template',
-  cidr: config.vpcCidr,
-  maxAzs: config.vpcMaxAzs,
-});
-
 const storageStack = new StorageStack(app, 'AgentCoreStorageStack', {
   env,
   description: 'Storage infrastructure for AgentCore Template',
@@ -114,7 +101,6 @@ const cognitoStack = new CognitoStack(app, 'AgentCoreCognitoStack', {
 
 const databaseStack = new DatabaseStack(app, 'AgentCoreDatabaseStack', {
   env,
-  vpc: networkStack.vpc,
   description: 'Database infrastructure for AgentCore Template',
 });
 
@@ -142,7 +128,6 @@ const agentCoreRuntimeStack = new AgentCoreRuntimeStack(app, 'AgentCoreRuntimeSt
 // 4. API Layer
 const apiStack = new ApiStack(app, 'AgentCoreApiStack', {
   env,
-  vpc: networkStack.vpc,
   userPool: cognitoStack.userPool,
   corsOrigins: config.corsOrigins,
   description: 'API Gateway for AgentCore Template',
@@ -159,7 +144,6 @@ const webConsoleStack = new WebConsoleStack(app, 'AgentCoreWebConsoleStack', {
   env,
   userPoolId: cognitoStack.userPool.userPoolId,
   userPoolClientId: cognitoStack.userPoolClient.userPoolClientId,
-  identityPoolId: cognitoStack.identityPool.ref,
   apiGatewayId: apiStack.api.restApiId,
   description: 'Web console for AgentCore Template',
 });
@@ -168,15 +152,11 @@ const webConsoleStack = new WebConsoleStack(app, 'AgentCoreWebConsoleStack', {
 // Stack Dependencies
 // ============================================================================
 
-// Foundation layer dependencies
-databaseStack.addDependency(networkStack);
-
 // Cognito's initial-user Lambda uses the common layer; its secret uses the KMS key
 cognitoStack.addDependency(sharedResourcesStack);
 cognitoStack.addDependency(storageStack);
 
 // Every stack that encrypts with the template key or logs to its access logs bucket
-networkStack.addDependency(storageStack);
 databaseStack.addDependency(storageStack);
 apiStack.addDependency(storageStack);
 monitoringStack.addDependency(storageStack);
@@ -196,7 +176,6 @@ agentCoreRuntimeStack.addDependency(knowledgeBaseStack);
 agentCoreRuntimeStack.addDependency(agentCoreMemoryStack);
 
 // API layer dependencies
-apiStack.addDependency(networkStack);
 apiStack.addDependency(cognitoStack);
 apiStack.addDependency(sharedResourcesStack);
 apiStack.addDependency(databaseStack);
@@ -222,7 +201,6 @@ if (process.env.CDK_NAG_ENABLED === 'true') {
   // Apply common suppressions to all stacks
   [
     sharedResourcesStack,
-    networkStack,
     storageStack,
     cognitoStack,
     databaseStack,
@@ -240,5 +218,4 @@ if (process.env.CDK_NAG_ENABLED === 'true') {
   suppressCognitoWarnings(cognitoStack);
   suppressApiGatewayWarnings(apiStack);
   suppressCloudFrontWarnings(webConsoleStack);
-  suppressVpcWarnings(networkStack);
 }

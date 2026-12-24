@@ -1,11 +1,10 @@
 # API Usage Examples
 
-This document provides examples of how to interact with your Bedrock Agent API
-programmatically.
+This document shows how to call the sample's API from code.
 
 ## Endpoints
 
-`ApiEndpoint` is a stack output and the SSM parameter
+`ApiEndpoint` is an output of `AgentCoreApiStack` and the SSM parameter
 `/AgentCoreTemplate/ApiEndpoint`. It ends in `/v1/`, so append paths without a
 leading slash:
 
@@ -13,17 +12,41 @@ leading slash:
 | ------ | ------------------------------- | ------------------------- |
 | POST   | `${ApiEndpoint}api/chat/invoke` | ID token and access token |
 | GET    | `${ApiEndpoint}api/health`      | None                      |
+| GET    | `${ApiEndpoint}api/auth-health` | ID token                  |
+
+Both health routes answer from API Gateway itself, without calling a Lambda.
+`api/auth-health` checks only that the ID token is accepted.
 
 ```bash
 API_ENDPOINT=$(aws ssm get-parameter --name /AgentCoreTemplate/ApiEndpoint \
   --query 'Parameter.Value' --output text)
 ```
 
+## Request and response
+
 Request body for chat:
 
 ```json
-{ "message": "...", "sessionId": "optional" }
+{ "message": "...", "sessionId": "<sessionId from an earlier response>" }
 ```
+
+- `message`: required, 1 to 4000 characters.
+- `sessionId`: omit it on the first message of a conversation. The response
+  returns a `sessionId`; send that value on each follow-up message to continue
+  the conversation.
+- Any other field is rejected with 400.
+
+The API accepts only session IDs it created for the signed-in user. A session ID
+the client makes up fails: under 33 characters API Gateway returns 400, and
+otherwise the chat Lambda returns 403.
+
+Response body:
+
+```json
+{ "response": "...", "sessionId": "...", "conversationId": "..." }
+```
+
+`conversationId` has the same value as `sessionId`.
 
 ## Authentication
 
@@ -34,14 +57,16 @@ Every chat request needs two Cognito tokens:
 | `Authorization: Bearer <token>` | ID token     | API Gateway Cognito authorizer                         |
 | `X-AgentCore-Token: <token>`    | Access token | AgentCore Runtime, which the chat Lambda calls with it |
 
-Header names are case-insensitive. A request with only one of the tokens is
-rejected (403).
+Header names are case-insensitive. A missing or invalid ID token gets 401 from
+API Gateway. A missing access token, or one issued to a different user or app
+client than the ID token, gets 403 from the chat Lambda.
 
 ### Get the tokens
 
 The user pool client allows SRP sign-in only (`ALLOW_USER_SRP_AUTH`), so the
 password never leaves the client. The AWS CLI has no SRP flow; sign in from code
-with Amplify, as the web console does:
+with Amplify, as the web console does. `UserPoolId` and `UserPoolClientId` are
+outputs of `AgentCoreCognitoStack`.
 
 ```javascript
 import { Amplify } from 'aws-amplify';
@@ -72,21 +97,30 @@ before fetching the session.
 
 ```javascript
 // apiEndpoint ends in /v1/
-const chatResponse = await fetch(`${apiEndpoint}api/chat/invoke`, {
-  method: 'POST',
-  headers: {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${idToken}`,
-    'X-AgentCore-Token': accessToken,
-  },
-  body: JSON.stringify({
-    message: 'What is Amazon Bedrock?',
-    sessionId: 'user-session-123',
-  }),
-});
+async function send(body) {
+  const res = await fetch(`${apiEndpoint}api/chat/invoke`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+      'X-AgentCore-Token': accessToken,
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`API error: ${res.status}`);
+  return res.json();
+}
 
-const data = await chatResponse.json();
-console.log(data.response);
+// First message: no sessionId
+const first = await send({ message: 'What is Amazon Bedrock AgentCore?' });
+console.log(first.response);
+
+// Follow-up: send the sessionId the first response returned
+const next = await send({
+  message: 'What does its runtime provide?',
+  sessionId: first.sessionId,
+});
+console.log(next.response);
 ```
 
 ### Python Example
@@ -94,7 +128,7 @@ console.log(data.response);
 ```python
 import requests
 
-def chat_with_agent(message, session_id, id_token, access_token, api_endpoint):
+def chat_with_agent(message, id_token, access_token, api_endpoint, session_id=None):
     # api_endpoint ends in /v1/
     headers = {
         'Content-Type': 'application/json',
@@ -102,53 +136,63 @@ def chat_with_agent(message, session_id, id_token, access_token, api_endpoint):
         'X-AgentCore-Token': access_token,
     }
 
-    payload = {
-        'message': message,
-        'sessionId': session_id
-    }
+    payload = {'message': message}
+    if session_id:
+        payload['sessionId'] = session_id
 
     response = requests.post(f'{api_endpoint}api/chat/invoke',
                              headers=headers,
                              json=payload)
-
-    if response.status_code == 200:
-        return response.json()['response']
-    else:
-        raise Exception(f"API call failed: {response.status_code}")
+    response.raise_for_status()
+    data = response.json()
+    return data['response'], data['sessionId']
 
 # Usage
-response = chat_with_agent(
-    message="How do I configure my AI assistant?",
-    session_id="python-session",
-    id_token="your-id-token",
-    access_token="your-access-token",
-    api_endpoint="https://your-api-gateway-url/v1/"
-)
-print(response)
+api_endpoint = "https://your-api-gateway-url/v1/"
+answer, session_id = chat_with_agent(
+    "What memory strategies does AgentCore support?",
+    "your-id-token", "your-access-token", api_endpoint)
+print(answer)
+
+# Follow-up in the same conversation
+answer, _ = chat_with_agent(
+    "Which one should I use for user preferences?",
+    "your-id-token", "your-access-token", api_endpoint,
+    session_id=session_id)
+print(answer)
 ```
 
 ### cURL Example
 
 ```bash
+# First message: no sessionId. Save the returned one.
+SESSION_ID=$(curl -s -X POST "${API_ENDPOINT}api/chat/invoke" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $ID_TOKEN" \
+  -H "X-AgentCore-Token: $ACCESS_TOKEN" \
+  -d '{"message": "Tell me about knowledge bases"}' | jq -r .sessionId)
+
+# Follow-up in the same conversation
 curl -X POST "${API_ENDPOINT}api/chat/invoke" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $ID_TOKEN" \
   -H "X-AgentCore-Token: $ACCESS_TOKEN" \
-  -d '{
-    "message": "Tell me about knowledge bases",
-    "sessionId": "curl-session"
-  }'
+  -d "{\"message\": \"How do I add documents to one?\", \"sessionId\": \"$SESSION_ID\"}"
 ```
 
 ### Health Check
 
 ```bash
 curl "${API_ENDPOINT}api/health"
+
+# With an ID token: checks that the Cognito authorizer accepts it
+curl -H "Authorization: Bearer $ID_TOKEN" "${API_ENDPOINT}api/auth-health"
 ```
 
 ## Session Management
 
-Maintain conversation context by using consistent session IDs:
+Keep the `sessionId` the API returns and send it with each follow-up. To start a
+new conversation, omit it again.
 
 ```javascript
 class AgentCoreClient {
@@ -156,10 +200,13 @@ class AgentCoreClient {
     this.apiEndpoint = apiEndpoint; // ends in /v1/
     this.idToken = idToken;
     this.accessToken = accessToken;
-    this.sessionId = `session-${Date.now()}`;
+    this.sessionId = undefined; // set by the first response
   }
 
   async chat(message) {
+    const body = { message };
+    if (this.sessionId) body.sessionId = this.sessionId;
+
     const response = await fetch(`${this.apiEndpoint}api/chat/invoke`, {
       method: 'POST',
       headers: {
@@ -167,30 +214,34 @@ class AgentCoreClient {
         Authorization: `Bearer ${this.idToken}`,
         'X-AgentCore-Token': this.accessToken,
       },
-      body: JSON.stringify({
-        message,
-        sessionId: this.sessionId,
-      }),
+      body: JSON.stringify(body),
     });
+    if (!response.ok) throw new Error(`API error: ${response.status}`);
 
     const data = await response.json();
+    this.sessionId = data.sessionId;
     return data.response;
+  }
+
+  newConversation() {
+    this.sessionId = undefined;
   }
 }
 
-// Usage - these messages will maintain context
+// Usage - the second message continues the first one's conversation
 const client = new AgentCoreClient(
   'https://your-api-url/v1/',
   idToken,
   accessToken
 );
-const response1 = await client.chat('What is machine learning?');
+const response1 = await client.chat('What is Amazon Bedrock AgentCore?');
 const response2 = await client.chat('Can you give me an example?');
 ```
 
 ## Error Handling
 
 ```javascript
+// sessionId is undefined on a conversation's first message
 async function chatWithErrorHandling(
   message,
   sessionId,
@@ -198,6 +249,7 @@ async function chatWithErrorHandling(
   accessToken,
   apiEndpoint
 ) {
+  const body = sessionId ? { message, sessionId } : { message };
   try {
     const response = await fetch(`${apiEndpoint}api/chat/invoke`, {
       method: 'POST',
@@ -206,15 +258,17 @@ async function chatWithErrorHandling(
         Authorization: `Bearer ${idToken}`,
         'X-AgentCore-Token': accessToken,
       },
-      body: JSON.stringify({ message, sessionId }),
+      body: JSON.stringify(body),
     });
 
     if (!response.ok) {
-      if (response.status === 401) {
+      if (response.status === 400) {
+        throw new Error('Bad request - check the message length and fields');
+      } else if (response.status === 401) {
         throw new Error('Authentication failed - ID token missing or expired');
       } else if (response.status === 403) {
         throw new Error(
-          'Forbidden - check that both the ID token and the access token are sent and current'
+          'Forbidden - access token missing or for another user, or a sessionId this user does not own'
         );
       } else if (response.status === 429) {
         throw new Error('Rate limit exceeded - please wait before retrying');
@@ -225,8 +279,7 @@ async function chatWithErrorHandling(
       }
     }
 
-    const data = await response.json();
-    return data.response;
+    return await response.json(); // { response, sessionId, conversationId }
   } catch (error) {
     console.error('Chat error:', error.message);
     throw error;
@@ -237,32 +290,33 @@ async function chatWithErrorHandling(
 ## React Integration
 
 ```javascript
-import { useState, useCallback } from 'react';
-import { Auth } from 'aws-amplify';
+import { useState, useCallback, useRef } from 'react';
+import { fetchAuthSession } from 'aws-amplify/auth';
 
 export function useAgentCore(apiEndpoint) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const sessionId = useRef(undefined); // set by the first response
 
   const chat = useCallback(
-    async (message, sessionId = 'default') => {
+    async message => {
       setLoading(true);
       setError(null);
 
       try {
-        const session = await Auth.currentSession();
-        const idToken = session.getIdToken().getJwtToken();
-        const accessToken = session.getAccessToken().getJwtToken();
+        const { tokens } = await fetchAuthSession();
+        const body = { message };
+        if (sessionId.current) body.sessionId = sessionId.current;
 
         // apiEndpoint ends in /v1/
         const response = await fetch(`${apiEndpoint}api/chat/invoke`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-            'X-AgentCore-Token': accessToken,
+            Authorization: `Bearer ${tokens.idToken.toString()}`,
+            'X-AgentCore-Token': tokens.accessToken.toString(),
           },
-          body: JSON.stringify({ message, sessionId }),
+          body: JSON.stringify(body),
         });
 
         if (!response.ok) {
@@ -270,6 +324,7 @@ export function useAgentCore(apiEndpoint) {
         }
 
         const data = await response.json();
+        sessionId.current = data.sessionId;
         return data.response;
       } catch (err) {
         setError(err.message);
@@ -281,6 +336,10 @@ export function useAgentCore(apiEndpoint) {
     [apiEndpoint]
   );
 
-  return { chat, loading, error };
+  const newConversation = useCallback(() => {
+    sessionId.current = undefined;
+  }, []);
+
+  return { chat, newConversation, loading, error };
 }
 ```

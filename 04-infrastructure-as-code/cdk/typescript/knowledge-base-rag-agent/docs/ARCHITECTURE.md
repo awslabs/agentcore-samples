@@ -138,8 +138,28 @@ agents:
 - **S3 Document Storage**: The knowledge base's data source, read through the
   managed S3 connector.
 - **DynamoDB**: the `AgentCore-Sessions` table, where the chat Lambda records
-  which user owns each chat session. Conversation turns live in AgentCore
-  Memory.
+  which user owns each chat session. It stores only `sessionId`, `userId` and
+  `timestamp`, and has no index. Conversation turns live in AgentCore Memory.
+
+## Stacks
+
+`infrastructure/bin/app.ts` defines these stacks, deployed in this order by
+`scripts/deploy.sh`:
+
+| Stack                           | What it holds                                                       |
+| ------------------------------- | ------------------------------------------------------------------- |
+| `AgentCoreSharedResourcesStack` | Common Lambda layer                                                 |
+| `AgentCoreStorageStack`         | Customer managed KMS key and the S3 access logs bucket              |
+| `AgentCoreCognitoStack`         | User pool, app client and the initial user                          |
+| `AgentCoreDatabaseStack`        | DynamoDB table `AgentCore-Sessions`                                 |
+| `AgentCoreKnowledgeBaseStack`   | Managed knowledge base, its S3 document bucket and data source      |
+| `AgentCoreMemoryStack`          | AgentCore Memory and its strategies                                 |
+| `AgentCoreRuntimeStack`         | AgentCore Runtime, the agent package and the Bedrock Guardrail      |
+| `AgentCoreApiStack`             | API Gateway and the chat Lambda                                     |
+| `AgentCoreMonitoringStack`      | CloudWatch dashboard, alarms and the alert SNS topic                |
+| `AgentCoreWebConsoleStack`      | Website bucket, CloudFront distribution and the web console's files |
+
+Nothing in the sample runs in a VPC.
 
 ## Authentication Flow
 
@@ -151,9 +171,9 @@ agents:
 
 ### 🔒 Protected Access (Cognito Tokens Required)
 
-- Chat API endpoints (`/api/chat/*`)
-- AgentCore Runtime invocation
-- Session and conversation history
+- Chat (`POST /v1/api/chat/invoke`): ID token and access token
+- Authenticated health check (`GET /v1/api/auth-health`): ID token
+- AgentCore Runtime invocation: access token
 
 ### Authentication Sequence
 
@@ -210,8 +230,8 @@ AgentCore Memory provides both short-term and long-term memory capabilities:
 9. **Response Generation**: Claude Sonnet 5.5 generates the response with that
    context
 10. **Memory Storage**: Interaction stored in AgentCore Memory
-11. **Return Response**: Response flows back to the user; Lambda records it in
-    DynamoDB
+11. **Return Response**: Lambda records the session's owner in DynamoDB and
+    returns the response and the `sessionId` to the user
 
 ## AWS Service Mapping
 
@@ -244,8 +264,8 @@ AgentCore Memory provides both short-term and long-term memory capabilities:
 ### Data Protection
 
 - **Encryption at Rest**: One customer managed KMS key, with rotation, for the
-  data, knowledge base and website buckets, the managed vector store, AgentCore
-  Memory, both DynamoDB tables, every log group, the initial-user secret and the
+  knowledge base and website buckets, the managed vector store, AgentCore
+  Memory, the DynamoDB table, every log group, the initial-user secret and the
   alert SNS topic. The access logs bucket uses SSE-S3, which S3 log delivery
   requires.
 - **Encryption in Transit**: Buckets deny non-TLS requests; CloudFront serves
@@ -255,8 +275,8 @@ AgentCore Memory provides both short-term and long-term memory capabilities:
 ### Access Control
 
 - **IAM Least Privilege**: Roles are scoped to the sample's own resources: the
-  configured model, this knowledge base, this memory, this key and these tables.
-  A unit test fails on wildcard grants.
+  configured model, this knowledge base, this memory, this key and this table. A
+  unit test fails on wildcard grants.
 - **Service Role Trust**: Role trust policies have `aws:SourceAccount` and
   `aws:SourceArn` conditions
 - **No Hardcoded Credentials**: The initial user's password is in Secrets
@@ -269,13 +289,13 @@ This page gives no dollar figures; price your expected usage with the
 
 | Billed while deployed           | Billed by use                                          |
 | ------------------------------- | ------------------------------------------------------ |
-| NAT gateway                     | Amazon Bedrock model tokens                            |
-| KMS key                         | Managed knowledge base (ingestion, storage, retrieval) |
-| CloudWatch dashboard and alarms | AgentCore Runtime and Memory                           |
+| KMS key                         | Amazon Bedrock model tokens                            |
+| CloudWatch dashboard and alarms | Managed knowledge base (ingestion, storage, retrieval) |
+|                                 | AgentCore Runtime and Memory                           |
 |                                 | Lambda, API Gateway, DynamoDB, S3, CloudFront          |
 |                                 | X-Ray spans and CloudWatch Logs                        |
 
-Run `cdk destroy --all` when you finish.
+See [Cleanup](../README.md#cleanup) when you finish.
 
 ## Scalability Features
 

@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from strands import Agent
 from strands.models import BedrockModel
 
+from src.region import aws_region
 from src.tools.knowledge_base import search_knowledge_base
 
 logger = logging.getLogger(__name__)
@@ -90,7 +91,7 @@ def create_agent(memories: Iterable[str] = (), history: Iterable[dict] = ()) -> 
     """
     # Get model configuration from environment
     model_id = os.environ.get("MODEL_ID", "us.anthropic.claude-sonnet-5-5")
-    region = os.environ.get("AWS_REGION", "us-east-1")
+    region = aws_region()
 
     logger.info(f"Creating agent with model: {model_id} in region: {region}")
 

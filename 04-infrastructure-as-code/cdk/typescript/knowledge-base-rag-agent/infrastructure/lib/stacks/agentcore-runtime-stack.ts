@@ -33,7 +33,6 @@ export interface AgentCoreRuntimeStackProps extends cdk.StackProps {
 
 export class AgentCoreRuntimeStack extends cdk.Stack {
   public readonly runtime: agentcore.Runtime;
-  public readonly runtimeIdParameter: ssm.StringParameter;
 
   constructor(scope: Construct, id: string, props: AgentCoreRuntimeStackProps) {
     super(scope, id, props);
@@ -369,25 +368,11 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       }).node.addDependency(create);
     }
 
-    // Store runtime ID in SSM Parameter Store
-    this.runtimeIdParameter = new ssm.StringParameter(this, 'RuntimeIdParameter', {
-      parameterName: `${paramPrefix}/AgentCore/RuntimeId`,
-      description: 'AgentCore Runtime ID for Knowledge Base RAG Agent',
-      stringValue: this.runtime.agentRuntimeId,
-    });
-
     // Store runtime ARN for invocation
     new ssm.StringParameter(this, 'RuntimeArnParameter', {
       parameterName: `${paramPrefix}/AgentCore/RuntimeArn`,
       description: 'AgentCore Runtime ARN for Knowledge Base RAG Agent',
       stringValue: this.runtime.agentRuntimeArn,
-    });
-
-    // Store model ID
-    new ssm.StringParameter(this, 'ModelIdParameter', {
-      parameterName: `${paramPrefix}/ModelId`,
-      description: 'Model ID for Knowledge Base RAG Agent',
-      stringValue: modelId,
     });
 
     // Outputs

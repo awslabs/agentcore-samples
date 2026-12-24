@@ -34,15 +34,10 @@ BUCKET_NAME=$(aws ssm get-parameter \
 aws s3 cp docs/knowledge-base-examples/ s3://$BUCKET_NAME/ --recursive --exclude "README.md"
 
 # Get IDs for syncing
-KB_ID=$(aws cloudformation describe-stacks \
-  --stack-name AgentCoreKnowledgeBaseStack \
-  --query 'Stacks[0].Outputs[?OutputKey==`KnowledgeBaseId`].OutputValue' \
-  --output text)
-
-DS_ID=$(aws cloudformation describe-stacks \
-  --stack-name AgentCoreKnowledgeBaseStack \
-  --query 'Stacks[0].Outputs[?OutputKey==`DataSourceId`].OutputValue' \
-  --output text)
+KB_ID=$(aws ssm get-parameter --name /AgentCoreTemplate/KnowledgeBaseId \
+  --query 'Parameter.Value' --output text)
+DS_ID=$(aws ssm get-parameter --name /AgentCoreTemplate/DataSourceId \
+  --query 'Parameter.Value' --output text)
 
 # Trigger sync
 aws bedrock-agent start-ingestion-job \
@@ -67,10 +62,15 @@ Wait for the status to show `COMPLETE` before testing (usually 1-2 minutes).
 
 Once synced, test the knowledge base by asking questions like:
 
-- "What is Amazon Bedrock?" (from bedrock-agentcore-guide.md)
-- "What is the Phoenix Rising project?" (from test-kb-document.md)
-- "What embedding model does this system use?" (from test-kb-document.md)
-- "How do I use the AI assistant?" (from getting-started.md)
+- "What is the project ID and lead engineer of Phoenix Rising?" (from
+  test-kb-document.md)
+- "What memory strategies does AgentCore support?" (from
+  bedrock-agentcore-guide.md)
+- "What are some good practices for asking the assistant questions?" (from
+  getting-started.md)
+
+The [sample README](../../README.md#sample-prompts) has more prompts, including
+ones that test conversation and long-term memory.
 
 ## Technical Details
 

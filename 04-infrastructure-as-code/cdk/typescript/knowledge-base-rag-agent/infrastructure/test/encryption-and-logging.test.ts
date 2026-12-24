@@ -166,6 +166,8 @@ describe('encryption and access logging', () => {
       .filter(b => !b.props.LoggingConfiguration?.DestinationBucketName)
       .map(b => b.where);
     expect(missing).toEqual([]);
-    expect(buckets.length).toBeGreaterThanOrEqual(4);
+    // Access logs, knowledge base documents, the site: a check that found
+    // none would pass on nothing
+    expect(buckets.length).toBeGreaterThanOrEqual(3);
   });
 });

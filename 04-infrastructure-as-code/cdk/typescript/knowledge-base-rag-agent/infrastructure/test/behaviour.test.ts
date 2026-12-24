@@ -33,15 +33,7 @@ describe('default deployment', () => {
     const paths = ofType('AWS::ApiGateway::Resource')
       .map(r => r.props.PathPart)
       .sort();
-    expect(paths).toEqual([
-      'api',
-      'auth-health',
-      'chat',
-      'health',
-      'invoke',
-      'knowledge-base',
-      'query',
-    ]);
+    expect(paths).toEqual(['api', 'auth-health', 'chat', 'health', 'invoke']);
     const methods = ofType('AWS::ApiGateway::Method').map(m => m.props.HttpMethod);
     expect(methods).not.toContain('OPTIONS');
   });
@@ -51,6 +43,54 @@ describe('default deployment', () => {
       f => f.props.FunctionName === 'AgentCoreApi-Chat'
     );
     expect(chat.props.Environment.Variables.ALLOWED_ORIGINS).toBe('');
+  });
+
+  it('deploys nothing the sample does not use: no VPC, identity pool or data bucket', () => {
+    expect(all.filter(r => r.type.startsWith('AWS::EC2::'))).toEqual([]);
+    expect(all.filter(r => r.type.startsWith('AWS::Cognito::IdentityPool'))).toEqual([]);
+    // Storage holds the key and the access logs bucket only; documents are in
+    // the knowledge base stack's bucket
+    const storageBuckets = ofType('AWS::S3::Bucket').filter(b =>
+      b.where.startsWith('AgentCoreStorageStack/')
+    );
+    expect(storageBuckets).toHaveLength(1);
+  });
+
+  it('keeps one table, of session owners, with no index', () => {
+    const tables = ofType('AWS::DynamoDB::Table');
+    expect(tables).toHaveLength(1);
+    expect(tables[0].props.TableName).toBe('AgentCore-Sessions');
+    expect(tables[0].props.GlobalSecondaryIndexes).toBeUndefined();
+    const chatGrants = ofType('AWS::IAM::Policy')
+      .filter(r => r.where.startsWith('AgentCoreApiStack/'))
+      .flatMap(r => r.props.PolicyDocument.Statement as any[])
+      .filter(st => [st.Action].flat().some((a: string) => a.startsWith('dynamodb:')));
+    expect(JSON.stringify(chatGrants)).not.toContain('/index/');
+  });
+
+  it('writes only the SSM parameters some stack or script reads', () => {
+    const names = ofType('AWS::SSM::Parameter').map(p =>
+      JSON.stringify(p.props.Name)
+        .replace(/.*\/AgentCoreTemplate\//, '')
+        .replace(/"$/, '')
+    );
+    expect(names.sort()).toEqual(
+      [
+        'AccessLogsBucketName',
+        'AgentCore/MemoryArn',
+        'AgentCore/MemoryId',
+        'AgentCore/RuntimeArn',
+        'ApiEndpoint',
+        'ChatFunctionName',
+        'CommonLayerArn',
+        'DataSourceId',
+        'EncryptionKeyArn',
+        'KnowledgeBaseArn',
+        'KnowledgeBaseBucket',
+        'KnowledgeBaseId',
+        'Tables/sessionsTableName',
+      ].sort()
+    );
   });
 
   it('creates no runtime endpoint besides the DEFAULT one AgentCore manages', () => {

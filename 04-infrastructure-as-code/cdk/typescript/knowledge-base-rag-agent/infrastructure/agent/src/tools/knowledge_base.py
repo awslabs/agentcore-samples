@@ -12,6 +12,8 @@ import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 from strands.tools import tool
 
+from src.region import aws_region
+
 logger = logging.getLogger(__name__)
 
 # Global Bedrock Agent Runtime client (lazy initialization)
@@ -30,8 +32,7 @@ def get_bedrock_agent_client():
     if _bedrock_agent_client is not None:
         return _bedrock_agent_client
 
-    region = os.environ.get("AWS_REGION", "us-east-1")
-    _bedrock_agent_client = boto3.client("bedrock-agent-runtime", region_name=region)
+    _bedrock_agent_client = boto3.client("bedrock-agent-runtime", region_name=aws_region())
 
     return _bedrock_agent_client
 

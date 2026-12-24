@@ -1,5 +1,7 @@
 # Knowledge Base RAG Agent
 
+## Overview
+
 An AWS CDK (TypeScript) sample that deploys a conversational AI agent on Amazon
 Bedrock AgentCore, with a managed Bedrock knowledge base, AgentCore Memory, a
 Cognito-protected REST API and a web console.
@@ -11,10 +13,13 @@ Cognito-protected REST API and a web console.
 
 ## Table of Contents
 
-- [Architecture Overview](#architecture-overview)
+- [Architecture](#architecture)
+- [Prerequisites](#prerequisites)
 - [Quick Start](#quick-start)
+- [Upgrading from an Earlier Version](#upgrading-from-an-earlier-version)
 - [Managing the Knowledge Base](#managing-the-knowledge-base)
 - [Testing Your Deployment](#testing-your-deployment)
+- [Sample Prompts](#sample-prompts)
 - [Observability](#observability)
 - [Customization](#customization)
 - [Development Checks](#development-checks)
@@ -24,7 +29,7 @@ Cognito-protected REST API and a web console.
 - [Cleanup](#cleanup)
 - [Additional Resources](#additional-resources)
 
-## Architecture Overview
+## Architecture
 
 The sample deploys:
 
@@ -40,10 +45,11 @@ The sample deploys:
   runs the embedding model and the vector store, encrypted with the sample's KMS
   key. Documents come from an S3 data source.
 - **REST API**: API Gateway with a Cognito authorizer, and a Lambda function
-  that calls the runtime with the signed-in user's access token.
+  that calls the runtime with the signed-in user's access token. A DynamoDB
+  table records which user owns each chat session.
 - **Web console**: a Next.js chat interface served from S3 through CloudFront.
 - **Bedrock Guardrail**: prompt attack, content, profanity and sensitive
-  information filters on every model call.
+  information filters on the user's message and the model's reply.
 - **Observability**: X-Ray tracing and runtime application and usage logs.
 
 ```
@@ -74,9 +80,7 @@ The sample deploys:
 
 See the [Architecture Guide](docs/ARCHITECTURE.md) for the stacks and data flow.
 
-## Quick Start
-
-### Prerequisites
+## Prerequisites
 
 - An AWS account with Amazon Bedrock access in your Region
 - AWS CLI v2, configured with credentials for that account
@@ -87,7 +91,10 @@ See the [Architecture Guide](docs/ARCHITECTURE.md) for the stacks and data flow.
 
 Run `./scripts/check-prerequisites.sh` to check them.
 
-### Deployment
+## Quick Start
+
+Run every command from the sample folder
+(`04-infrastructure-as-code/cdk/typescript/knowledge-base-rag-agent`).
 
 1. **Clone and check prerequisites**:
 
@@ -97,7 +104,11 @@ Run `./scripts/check-prerequisites.sh` to check them.
    ./scripts/check-prerequisites.sh
    ```
 
-2. **Turn on CloudWatch Transaction Search** (once per account and Region).
+2. **Choose settings (optional)**: copy `infrastructure/.env.example` to
+   `infrastructure/.env` and edit it. See
+   [Deployment settings](docs/DEPLOYMENT.md#13-deployment-settings).
+
+3. **Turn on CloudWatch Transaction Search** (once per account and Region).
    Agent tracing needs it, and the deploy stops if it is off:
 
    ```bash
@@ -105,30 +116,43 @@ Run `./scripts/check-prerequisites.sh` to check them.
    ./scripts/enable-transaction-search.sh
    ```
 
-   To deploy without tracing instead, set `ENABLE_TRACING=false`.
+   To deploy without tracing instead, set `ENABLE_TRACING=false` in the shell or
+   in `infrastructure/.env`.
 
-3. **Deploy**:
+4. **Deploy**:
 
    ```bash
    ./scripts/deploy.sh
    ```
 
-   The script installs dependencies, builds the web console, bootstraps CDK and
-   deploys every stack. A first deploy takes about 30 to 40 minutes; the managed
-   knowledge base alone takes about 20.
+   The script installs dependencies with `npm ci`, builds the web console and
+   the agent package, bootstraps CDK and deploys the stacks in order. A first
+   deploy takes about 30 to 40 minutes; the managed knowledge base alone takes
+   about 20.
 
-4. **Upload documents** (see
+5. **Upload documents** (see
    [Managing the Knowledge Base](#managing-the-knowledge-base)):
 
    ```bash
    ./scripts/upload-documents.sh --examples --wait
    ```
 
-5. **Sign in**: open the CloudFront URL from the deployment output. The deploy
+6. **Sign in**: open the CloudFront URL from the deployment output. The deploy
    prints the initial user's email at the end, and the command that reads the
    password from Secrets Manager (`KnowledgeBaseRagAgent/InitialUserPassword`).
    The password is temporary: at first sign-in the web console asks you to
    choose a new one (within 7 days, Cognito's temporary password limit).
+
+## Upgrading from an Earlier Version
+
+The previous version of this sample used OpenSearch Serverless
+(`AgentCoreOpenSearchStack`). This version can't be deployed over it:
+`deploy.sh` stops if `AgentCoreOpenSearchStack` exists, or if the table
+`AgentCore-Sessions` exists without `AgentCoreDatabaseStack`. Destroy the old
+deployment, delete its retained tables, then deploy this version and upload your
+documents again. The
+[Deployment Guide](docs/DEPLOYMENT.md#upgrading-from-an-earlier-version) has the
+steps.
 
 ## Managing the Knowledge Base
 
@@ -156,6 +180,9 @@ aws s3 cp your-documents/ "s3://$BUCKET_NAME/" --recursive
 ./scripts/upload-documents.sh --sync-only
 ```
 
+The bucket is not versioned, and `cdk destroy` deletes it with its documents.
+Keep your own copy of anything you upload.
+
 See [Knowledge Base Examples](docs/knowledge-base-examples/README.md) for the
 sample documents.
 
@@ -164,9 +191,7 @@ sample documents.
 ### Web interface
 
 1. Open the CloudFront URL from the deployment output and sign in.
-2. Ask questions the example documents answer:
-   - "What is Amazon Bedrock AgentCore and what does its runtime provide?"
-   - "What memory strategies does AgentCore support?"
+2. Ask one of the [Sample Prompts](#sample-prompts).
 
 The agent searches the knowledge base and names the documents it used.
 
@@ -184,7 +209,7 @@ API_URL=${API_URL%/}
 # Health check (no auth)
 curl "$API_URL/api/health"
 
-# Chat
+# Chat: omit sessionId on the first message
 curl -X POST "$API_URL/api/chat/invoke" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $ID_TOKEN" \
@@ -192,8 +217,29 @@ curl -X POST "$API_URL/api/chat/invoke" \
   -d '{"message": "What is Amazon Bedrock AgentCore?"}'
 ```
 
-See the [API Usage Guide](docs/API_USAGE.md) for getting the tokens and for
-Python and JavaScript examples.
+The response holds a `sessionId`. Send it with follow-up messages to continue
+the conversation. See the [API Usage Guide](docs/API_USAGE.md) for getting the
+tokens and for Python and JavaScript examples.
+
+## Sample Prompts
+
+After uploading the example documents
+(`./scripts/upload-documents.sh --examples --wait`), try these in the web
+console:
+
+1. "What is the project ID of Phoenix Rising, and who is its lead engineer?"
+   (from `test-kb-document.md`)
+2. "How does AgentCore differ from classic Bedrock Agents?" (from
+   `bedrock-agentcore-guide.md`)
+3. "What memory strategies does AgentCore support?", then, in the same chat,
+   "Which of those would remember how I like my answers formatted?" The second
+   question works only because the agent reads the earlier turn back.
+4. "What are good practices for asking the assistant questions?" (from
+   `getting-started.md`)
+5. Long-term memory: say "I prefer answers as short bullet lists." Wait a minute
+   or two, choose **Clear** to start a new conversation, then ask "How do I get
+   started with AgentCore?" The answer should follow your preference, which the
+   agent found in long-term memory rather than in this conversation.
 
 ## Observability
 
@@ -206,12 +252,12 @@ Python and JavaScript examples.
   `/aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent`. The agent's own
   output goes to `/aws/bedrock-agentcore/runtimes/<runtime-id>-DEFAULT`.
 - **API and Lambda logs**: `/aws/apigateway/AgentCoreApi` and
-  `/aws/lambda/AgentCoreApi-Chat`.
+  `/aws/lambda/AgentCoreApi-Chat`. The chat Lambda logs message lengths and
+  truncated IDs, not message text.
 - **Dashboard and alarms**: the `Knowledge-Base-RAG-Agent` CloudWatch dashboard,
   with alarms sent to the SNS topic subscribed to `ALERT_EMAIL`.
 
-All log groups are kept for one week (the network log group for one month) and
-encrypted with the sample's KMS key.
+All log groups are kept for one week and encrypted with the sample's KMS key.
 
 ## Customization
 
@@ -226,14 +272,14 @@ encrypted with the sample's KMS key.
 | Web interface             | `web-console/`                                                                |
 | API routes                | `infrastructure/lib/stacks/api-stack.ts`                                      |
 
-Deployment settings are environment variables; `infrastructure/.env.example`
-lists them.
+Deployment settings go in `infrastructure/.env`; `infrastructure/.env.example`
+lists them. A value set in the shell wins over the file.
 
 ## Development Checks
 
-From a clean checkout, these run every check the sample has. The repository's CI
-runs the same commands on each pull request that changes the sample
-(`.github/workflows/kb-rag-agent-checks.yml`).
+These are the checks CI runs. The repository's CI runs them on each pull request
+that changes the sample (`.github/workflows/kb-rag-agent-checks.yml`). From the
+sample folder:
 
 ```bash
 npm ci
@@ -254,6 +300,10 @@ build; `npm test` does that first.
 
 **Deploy stops with "CloudWatch Transaction Search is not enabled"**: run
 `./scripts/enable-transaction-search.sh`, or deploy with `ENABLE_TRACING=false`.
+
+**Deploy stops because `AgentCoreOpenSearchStack` or the `AgentCore-Sessions`
+table already exists**: an earlier version of the sample is deployed. See
+[Upgrading from an Earlier Version](#upgrading-from-an-earlier-version).
 
 **Synth fails with "Bundling the AgentCore agent needs uv on PATH"**: install
 [uv](https://docs.astral.sh/uv/getting-started/installation/). The agent package
@@ -287,10 +337,14 @@ What the sample does:
 - **Per-user isolation**: the agent verifies the access token's signature and
   takes the user from it, not from the request, and refuses a session that isn't
   the caller's. The chat Lambda refuses an access token that belongs to a
-  different user than the ID token.
-- **Guardrail**: a Bedrock Guardrail blocks prompt attacks (in the user's
-  message and in retrieved passages), harmful content, profanity and
-  credentials, and masks email addresses and phone numbers.
+  different user than the ID token, and a session ID it didn't create for the
+  caller.
+- **Guardrail**: a Bedrock Guardrail checks the user's latest message for prompt
+  attacks, and checks that message and the model's reply for harmful content,
+  profanity and credentials. It masks email addresses and phone numbers.
+  Bedrock's prompt attack filter does not evaluate tool results, so knowledge
+  base passages are not checked for prompt attacks: upload only documents you
+  trust.
 - **Edge**: API Gateway validates the chat request body and throttles every
   caller; CloudFront sends HSTS, a content security policy and anti-framing
   headers, and logs access (us-east-1).
@@ -298,15 +352,15 @@ What the sample does:
   (`infrastructure/agent/requirements.lock`); regenerate it with
   `scripts/lock-agent-requirements.sh` after changing `requirements.txt`.
 - **Encryption at rest**: one customer managed KMS key, with rotation, for the
-  S3 buckets that hold data, the managed knowledge base's vector store,
-  AgentCore Memory, both DynamoDB tables, every log group, the initial-user
-  secret and the alert SNS topic. The access logs bucket uses SSE-S3, which S3
-  log delivery requires.
+  knowledge base and website buckets, the managed knowledge base's vector store,
+  AgentCore Memory, the DynamoDB table, every log group, the initial-user secret
+  and the alert SNS topic. The access logs bucket uses SSE-S3, which S3 log
+  delivery requires.
 - **Encryption in transit**: every bucket denies non-TLS requests; CloudFront
   serves HTTPS only.
 - **Least privilege**: each role is scoped to the resources the sample creates
-  (the configured model, this knowledge base, this memory, this key, these
-  tables). A unit test synthesizes every stack and fails on any wildcard grant
+  (the configured model, this knowledge base, this memory, this key, this
+  table). A unit test synthesizes every stack and fails on any wildcard grant
   outside a short allowlist of actions that don't support resource-level
   permissions.
 - **Service role trust**: the runtime, memory and knowledge base roles trust
@@ -314,7 +368,8 @@ What the sample does:
   `aws:SourceArn` conditions.
 - **Logging**: S3 server access logs from every bucket, API Gateway access logs,
   runtime and Lambda logs, X-Ray traces. API Gateway full request/response
-  logging is off, so chat messages and tokens are not written to logs.
+  logging is off, and the chat Lambda logs lengths and truncated IDs, so chat
+  messages and tokens are not written to logs.
 - **Public access**: every bucket blocks public access; the website bucket is
   reachable only through CloudFront Origin Access Control.
 
@@ -322,8 +377,11 @@ What it leaves to you before production use:
 
 - Multi-factor authentication for Cognito users, and your own identity provider.
 - AWS WAF on CloudFront and API Gateway.
-- `RemovalPolicy.RETAIN` on data stores (this sample deletes most of them on
-  `cdk destroy`).
+- `RemovalPolicy.RETAIN` and versioning on data stores (this sample deletes the
+  knowledge base bucket and its documents on `cdk destroy`).
+- Vetting the documents you upload, since passages are not screened for prompt
+  attacks.
+- Allowed CORS origins, if another origin calls the API (`CORS_ORIGINS`).
 - Your organization's logging retention, alerting and incident response
   requirements.
 
@@ -331,12 +389,11 @@ See the [Security Guide](docs/SECURITY.md) for validation commands.
 
 ## Cost Estimation
 
-The sample's resources bill on usage, except a few that bill by the hour while
-deployed. Expect the hourly ones to dominate a demo that is mostly idle:
+The sample's resources bill on usage, except a few that bill while deployed.
+Expect token use to dominate an active demo:
 
 | Billed while deployed           | Notes                                   |
 | ------------------------------- | --------------------------------------- |
-| NAT gateway                     | One gateway, plus data processed        |
 | KMS key                         | One customer managed key, plus requests |
 | CloudWatch dashboard and alarms |                                         |
 
@@ -349,18 +406,36 @@ deployed. Expect the hourly ones to dominate a demo that is mostly idle:
 | X-Ray spans and CloudWatch Logs               | Ingestion and storage; spans are indexed by Transaction Search                 |
 
 Price your expected usage with the
-[AWS Pricing Calculator](https://calculator.aws), and run `cdk destroy` when you
-finish.
+[AWS Pricing Calculator](https://calculator.aws), and clean up when you finish.
 
 ## Cleanup
 
+Use the same AWS account and Region as the deploy. From the sample folder:
+
 ```bash
+# Note the KMS key before the stacks (and its SSM parameter) are deleted
+KEY_ARN=$(aws ssm get-parameter --name /AgentCoreTemplate/EncryptionKeyArn \
+  --query 'Parameter.Value' --output text)
+
 cd infrastructure
 npx cdk destroy --all
+
+# The sessions table is retained; delete it
+aws dynamodb delete-table --table-name AgentCore-Sessions
+
+# The KMS key is retained; schedule its deletion (7 to 30 days)
+aws kms schedule-key-deletion --key-id "$KEY_ARN" --pending-window-in-days 7
 ```
 
-The data bucket and the DynamoDB tables use `RemovalPolicy.RETAIN` and remain
-after `cdk destroy`; delete them from the console or CLI if you don't need them.
+`cdk destroy` deletes the stacks' resources, including the knowledge base bucket
+with its documents, the website and access logs buckets, the user pool and the
+initial-user secret. Two resources remain:
+
+- The `AgentCore-Sessions` DynamoDB table (`RemovalPolicy.RETAIN`). It holds
+  only session IDs, user IDs and timestamps.
+- The KMS key. CDK retains KMS keys by default. Delete the table before the key:
+  once the key is gone, data it encrypted can't be read.
+
 Transaction Search stays enabled for the account and Region.
 
 ## Additional Resources

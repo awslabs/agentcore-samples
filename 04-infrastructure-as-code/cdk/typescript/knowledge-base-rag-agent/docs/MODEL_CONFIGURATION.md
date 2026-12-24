@@ -157,7 +157,6 @@ A unit test fails if a role gets a wildcard grant, so don't widen these to
 # List available models in your Region
 aws bedrock list-foundation-models \
   --by-provider anthropic \
-  --region us-west-2 \
   --query 'modelSummaries[].{ModelId:modelId,Status:modelLifecycle.status}' \
   --output table
 ```

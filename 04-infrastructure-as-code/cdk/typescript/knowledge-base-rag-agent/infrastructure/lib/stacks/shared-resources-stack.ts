@@ -46,24 +46,11 @@ export class SharedResourcesStack extends cdk.Stack {
       description: 'Common Lambda Layer ARN for shared dependencies',
     });
 
-    // Store the parameter prefix for consistency across stacks
-    new ssm.StringParameter(this, 'ParameterPrefixParameter', {
-      parameterName: `${paramPrefix}/ParameterPrefix`,
-      stringValue: paramPrefix,
-      description: 'Common parameter prefix for all SSM parameters',
-    });
-
     // CloudFormation outputs for easy reference
     new cdk.CfnOutput(this, 'CommonLayerArn', {
       value: this.commonLayer.layerVersionArn,
       description: 'Common Lambda Layer ARN',
       exportName: `${this.stackName}-CommonLayerArn`,
-    });
-
-    new cdk.CfnOutput(this, 'ParameterPrefix', {
-      value: paramPrefix,
-      description: 'Common parameter prefix',
-      exportName: `${this.stackName}-ParameterPrefix`,
     });
 
     // Tag all resources for organization and cost tracking

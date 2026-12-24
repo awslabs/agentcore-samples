@@ -7,7 +7,6 @@ import * as ssm from 'aws-cdk-lib/aws-ssm';
 import { NagSuppressions } from 'cdk-nag';
 
 export class StorageStack extends cdk.Stack {
-  public readonly dataBucket: s3.Bucket;
   public readonly accessLogsBucket: s3.Bucket;
   public readonly encryptionKey: kms.Key;
 
@@ -124,34 +123,6 @@ export class StorageStack extends cdk.Stack {
       },
     ]);
 
-    // Create S3 bucket for data storage
-    this.dataBucket = new s3.Bucket(this, 'DataBucket', {
-      bucketName: cdk.PhysicalName.GENERATE_IF_NEEDED, // Let CloudFormation generate a unique name
-      encryption: s3.BucketEncryption.KMS,
-      encryptionKey: this.encryptionKey,
-      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
-      removalPolicy: cdk.RemovalPolicy.RETAIN,
-      versioned: true,
-      enforceSSL: true, // Require SSL/TLS for all requests
-      serverAccessLogsBucket: this.accessLogsBucket,
-      serverAccessLogsPrefix: 'data-bucket/',
-      lifecycleRules: [
-        {
-          id: 'archive-after-90-days',
-          transitions: [
-            {
-              storageClass: s3.StorageClass.INFREQUENT_ACCESS,
-              transitionAfter: cdk.Duration.days(30),
-            },
-            {
-              storageClass: s3.StorageClass.GLACIER,
-              transitionAfter: cdk.Duration.days(90),
-            },
-          ],
-        },
-      ],
-    });
-
     // Store KMS key ARN in SSM Parameter Store for other stacks to use
     new ssm.StringParameter(this, 'EncryptionKeyArnParameter', {
       parameterName: `${paramPrefix}/EncryptionKeyArn`,
@@ -163,20 +134,6 @@ export class StorageStack extends cdk.Stack {
       parameterName: `${paramPrefix}/AccessLogsBucketName`,
       description: 'Bucket for S3 server access logs',
       stringValue: this.accessLogsBucket.bucketName,
-    });
-
-    // Store bucket names in SSM Parameter Store
-    new ssm.StringParameter(this, 'DataBucketNameParameter', {
-      parameterName: `${paramPrefix}/DataBucketName`,
-      description: 'Data bucket name',
-      stringValue: this.dataBucket.bucketName,
-    });
-
-    // Outputs
-    new cdk.CfnOutput(this, 'DataBucketName', {
-      value: this.dataBucket.bucketName,
-      description: 'Data bucket name',
-      exportName: `${this.stackName}-DataBucketName`,
     });
   }
 }

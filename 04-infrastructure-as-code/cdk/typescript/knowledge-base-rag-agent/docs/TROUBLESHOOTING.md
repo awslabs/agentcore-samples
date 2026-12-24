@@ -128,11 +128,14 @@ cp infrastructure/.env.example infrastructure/.env
 nano infrastructure/.env
 ```
 
-The variables the sample reads are `AWS_REGION`, `CDK_DEFAULT_ACCOUNT`,
-`AGENTCORE_MODEL_ID`, `ENABLE_TRACING`, `VPC_CIDR`, `VPC_MAX_AZS`,
-`ALERT_EMAIL`, `CORS_ORIGINS` and `CDK_NAG_ENABLED`. Others are ignored. The
-Region comes from `AWS_REGION`, then `AWS_DEFAULT_REGION`, then your AWS CLI
-profile; with none set, deploy and synth stop rather than guess.
+The settings the sample reads are `AWS_REGION`, `AGENTCORE_MODEL_ID`,
+`ENABLE_TRACING`, `ALERT_EMAIL`, `CORS_ORIGINS` and `CDK_NAG_ENABLED`. Others
+are ignored. `./scripts/deploy.sh` reads `AWS_REGION` and `ENABLE_TRACING` from
+`infrastructure/.env` when they are not set in the shell; a value set in the
+shell wins, so check `echo $AWS_REGION $ENABLE_TRACING` if the file seems to be
+ignored. The Region comes from `AWS_REGION`, then `AWS_DEFAULT_REGION`, then
+your AWS CLI profile; with none set, deploy and synth stop rather than guess.
+The account comes from your credentials.
 
 ## Phase 2: Infrastructure Deployment Issues
 
@@ -169,7 +172,7 @@ ENABLE_TRACING=false ./scripts/deploy.sh
 
 ```bash
 # Check available models
-aws bedrock list-foundation-models --region us-east-1 --by-provider anthropic \
+aws bedrock list-foundation-models --by-provider anthropic \
   --query 'modelSummaries[?contains(modelId, `claude-sonnet-5-5`)].modelId'
 ```
 
@@ -205,6 +208,19 @@ aws cloudformation wait stack-delete-complete --stack-name failed-stack-name
 # Retry deployment
 ./scripts/deploy.sh
 ```
+
+### Issue: An Earlier Version of the Sample Is Deployed
+
+**Symptoms:** `deploy.sh` stops because `AgentCoreOpenSearchStack` exists, or
+because the table `AgentCore-Sessions` exists without `AgentCoreDatabaseStack`;
+or it warns that `AgentCoreNetworkStack` is still deployed
+
+**Solution:** This version is not an in-place upgrade from the one that used
+OpenSearch Serverless. Follow
+[Upgrading from an Earlier Version](DEPLOYMENT.md#upgrading-from-an-earlier-version).
+`AgentCoreNetworkStack` is no longer used, and its NAT gateway bills by the
+hour; delete it with
+`aws cloudformation delete-stack --stack-name AgentCoreNetworkStack`.
 
 ### Issue: Managed Knowledge Base Deployment Is Slow
 
@@ -243,10 +259,11 @@ aws iam list-attached-user-policies --user-name your-username
 **Symptoms:** Stack deployment fails due to naming conflicts
 
 **Solution:** Resources kept by an earlier `cdk destroy` can block a new deploy:
-the data bucket and the DynamoDB table `AgentCore-Sessions` use
-`RemovalPolicy.RETAIN`. An `AgentCore-ChatHistory` table left by an older
-version of this sample is no longer used and can be deleted. Delete them if you
-don't need their data, or deploy to another account or Region.
+the DynamoDB table `AgentCore-Sessions` uses `RemovalPolicy.RETAIN`. An
+`AgentCore-ChatHistory` table left by an older version of this sample is no
+longer used. Delete them if you don't need their data
+(`aws dynamodb delete-table --table-name AgentCore-Sessions`), or deploy to
+another account or Region.
 
 ```bash
 aws dynamodb list-tables --query 'TableNames[?starts_with(@, `AgentCore-`)]'
@@ -368,7 +385,7 @@ Origin Access Control, so opening the bucket URL directly returns 403.
 ```bash
 # Check Cognito User Pool configuration
 USER_POOL_ID=$(aws cloudformation describe-stacks \
-  --stack-name AgentCoreApiStack \
+  --stack-name AgentCoreCognitoStack \
   --query 'Stacks[0].Outputs[?OutputKey==`UserPoolId`].OutputValue' \
   --output text)
 
@@ -390,9 +407,15 @@ creates them with `aws cognito-idp admin-create-user` (see
 
 **Solution:** The chat endpoint needs two tokens:
 `Authorization: Bearer <ID token>` for the API Gateway authorizer and
-`X-AgentCore-Token: <access token>` for AgentCore Runtime. A missing or expired
-token, or a request that sends only one of them, is rejected. Get fresh tokens
-as shown in [API_USAGE.md](API_USAGE.md).
+`X-AgentCore-Token: <access token>` for AgentCore Runtime.
+
+- **401**: the ID token is missing, expired or invalid (API Gateway).
+- **403**: the access token is missing, or was issued to a different user or app
+  client than the ID token; or the request sent a `sessionId` the API didn't
+  create for this user (chat Lambda). Omit `sessionId` on a conversation's first
+  message and send back the one the response returns.
+
+Get fresh tokens as shown in [API_USAGE.md](API_USAGE.md).
 
 ### Issue: API Gateway Timeout
 
@@ -437,11 +460,14 @@ aws service-quotas list-service-quotas --service-code bedrock
 3. **Monitor Lambda Duration:**
 
 ```bash
+# GNU date (Linux). On macOS use: START=$(date -u -v-1H +%Y-%m-%dT%H:%M:%SZ)
+START=$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)
+
 aws cloudwatch get-metric-statistics \
   --namespace AWS/Lambda \
   --metric-name Duration \
   --dimensions Name=FunctionName,Value=AgentCoreApi-Chat \
-  --start-time $(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ) \
+  --start-time "$START" \
   --end-time $(date -u +%Y-%m-%dT%H:%M:%SZ) \
   --period 300 \
   --statistics Average
@@ -455,9 +481,10 @@ aws cloudwatch get-metric-statistics \
 
 **Solution:**
 
-1. **Know what bills while deployed:** the NAT gateway, the KMS key, and the
-   CloudWatch dashboard and alarms bill by the hour even when the sample is
-   idle.
+1. **Know what bills while deployed:** the KMS key, and the CloudWatch dashboard
+   and alarms, bill even when the sample is idle. An `AgentCoreNetworkStack`
+   left from an earlier version bills by the hour for its NAT gateway; delete
+   it.
 2. **Know what bills by use:** Bedrock model tokens, the managed knowledge base,
    AgentCore Runtime and Memory, Lambda, API Gateway, DynamoDB, S3, CloudFront,
    X-Ray spans and CloudWatch Logs.
@@ -466,7 +493,7 @@ aws cloudwatch get-metric-statistics \
      [AWS Pricing Calculator](https://calculator.aws)
    - Set up cost alerts and budgets
    - Keep Cognito self sign-up off so strangers cannot run up model costs
-   - Run `cdk destroy --all` when you finish
+   - Clean up when you finish (see [Cleanup](../README.md#cleanup))
 
 ### Issue: Security Concerns
 
@@ -484,9 +511,10 @@ aws s3api get-bucket-encryption --bucket $BUCKET_NAME
 aws iam list-roles --query 'Roles[?contains(RoleName, `AgentCore`)].RoleName'
 ```
 
-2. **Add what the sample leaves to you:** see "What it leaves to you" in
-   [SECURITY.md](SECURITY.md) (MFA, AWS WAF, CORS origins, retention and
-   alerting).
+2. **Add what the sample leaves to you:** see "What it leaves to you" in the
+   README's [Security](../README.md#security) section (MFA, AWS WAF, CORS
+   origins, retention and alerting) and
+   [Production Hardening](SECURITY.md#production-hardening).
 
 ## General Debugging Strategies
 
@@ -521,8 +549,11 @@ aws cloudformation describe-stack-events \
 # Check environment configuration
 cat infrastructure/.env
 
-# Verify CDK synthesis (also bundles the agent zip)
-cd infrastructure && npm run synth
+# Verify CDK synthesis (also bundles the agent zip). From the sample folder,
+# install dependencies and build the web console first:
+npm ci
+npm run build --workspace=web-console
+cd infrastructure && npx cdk synth
 ```
 
 ### 4. Test Individual Components
@@ -557,10 +588,11 @@ above 80% of its timeout). Alarms go to the SNS topic subscribed to
 `ALERT_EMAIL`.
 
 ```bash
-# Set up cost alerts
+# Set up cost alerts. The sample ships no budget file: write my-budget.json
+# yourself (see the AWS Budgets documentation for its format).
 aws budgets create-budget \
   --account-id $(aws sts get-caller-identity --query Account --output text) \
-  --budget file://cost-budget.json
+  --budget file://my-budget.json
 ```
 
 ### Log Analysis

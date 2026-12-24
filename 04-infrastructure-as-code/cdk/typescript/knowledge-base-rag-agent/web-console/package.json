@@ -14,8 +14,6 @@
     "type-check": "tsc --noEmit",
     "test": "jest --coverage",
     "test:watch": "jest --watch",
-    "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui",
     "export": "next export"
   },
   "dependencies": {
@@ -36,7 +34,6 @@
     "react-markdown": "^10.1.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.48.0",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "^6.5.0",
     "@testing-library/react": "^16.0.1",

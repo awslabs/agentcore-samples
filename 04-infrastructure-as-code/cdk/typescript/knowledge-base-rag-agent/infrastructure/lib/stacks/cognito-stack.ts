@@ -15,8 +15,6 @@ import { encryptedLogGroup, importTemplateKey } from '../utils/shared-resources'
  * This stack provides user authentication and authorization for the Bedrock Agent application:
  * - Cognito User Pool for user management and authentication
  * - User Pool Client for web application integration
- * - Identity Pool for AWS resource access with temporary credentials
- * - IAM roles for authenticated and unauthenticated users
  *
  * SECURITY ENHANCEMENTS (T-1 - Credential Protection):
  * - Enhanced password policy (12+ characters, complexity requirements)
@@ -40,12 +38,6 @@ export class CognitoStack extends cdk.Stack {
   public readonly userPool: cognito.UserPool;
   /** User Pool Client for web application authentication */
   public readonly userPoolClient: cognito.UserPoolClient;
-  /** Identity Pool for AWS credential federation */
-  public readonly identityPool: cognito.CfnIdentityPool;
-  /** IAM role for authenticated users */
-  public readonly authenticatedRole: iam.Role;
-  /** IAM role for unauthenticated users (if needed) */
-  public readonly unauthenticatedRole: iam.Role;
   /** Initial user credentials for easy access */
   public readonly initialUserEmail: string;
   public readonly initialUserPasswordSecret: secretsmanager.Secret;
@@ -151,60 +143,6 @@ export class CognitoStack extends cdk.Stack {
       'ALLOW_REFRESH_TOKEN_AUTH',
     ]);
 
-    // Create Identity Pool
-    this.identityPool = new cognito.CfnIdentityPool(this, 'IdentityPool', {
-      identityPoolName: 'AgentCoreTemplate',
-      allowUnauthenticatedIdentities: false,
-      cognitoIdentityProviders: [
-        {
-          clientId: this.userPoolClient.userPoolClientId,
-          providerName: this.userPool.userPoolProviderName,
-        },
-      ],
-    });
-
-    // Create roles for authenticated and unauthenticated users
-    this.authenticatedRole = new iam.Role(this, 'AuthenticatedRole', {
-      roleName: 'AgentCoreTemplate-Auth',
-      assumedBy: new iam.FederatedPrincipal(
-        'cognito-identity.amazonaws.com',
-        {
-          StringEquals: {
-            'cognito-identity.amazonaws.com:aud': this.identityPool.ref,
-          },
-          'ForAnyValue:StringLike': {
-            'cognito-identity.amazonaws.com:amr': 'authenticated',
-          },
-        },
-        'sts:AssumeRoleWithWebIdentity'
-      ),
-    });
-
-    this.unauthenticatedRole = new iam.Role(this, 'UnauthenticatedRole', {
-      roleName: 'AgentCoreTemplate-Unauth',
-      assumedBy: new iam.FederatedPrincipal(
-        'cognito-identity.amazonaws.com',
-        {
-          StringEquals: {
-            'cognito-identity.amazonaws.com:aud': this.identityPool.ref,
-          },
-          'ForAnyValue:StringLike': {
-            'cognito-identity.amazonaws.com:amr': 'unauthenticated',
-          },
-        },
-        'sts:AssumeRoleWithWebIdentity'
-      ),
-    });
-
-    // Attach roles to Identity Pool
-    new cognito.CfnIdentityPoolRoleAttachment(this, 'IdentityPoolRoleAttachment', {
-      identityPoolId: this.identityPool.ref,
-      roles: {
-        authenticated: this.authenticatedRole.roleArn,
-        unauthenticated: this.unauthenticatedRole.roleArn,
-      },
-    });
-
     // Create initial user for easy access
     this.initialUserEmail = 'admin@example.com';
 
@@ -297,31 +235,6 @@ export class CognitoStack extends cdk.Stack {
       },
     });
 
-    new ssm.StringParameter(this, 'InitialUserPasswordSecretArnParameter', {
-      parameterName: `${paramPrefix}/InitialUserPasswordSecretArn`,
-      description: 'Initial user password secret ARN',
-      stringValue: this.initialUserPasswordSecret.secretArn,
-    });
-
-    // Store values in SSM Parameter Store
-    new ssm.StringParameter(this, 'UserPoolIdParameter', {
-      parameterName: `${paramPrefix}/UserPoolId`,
-      description: 'Cognito User Pool ID',
-      stringValue: this.userPool.userPoolId,
-    });
-
-    new ssm.StringParameter(this, 'UserPoolClientIdParameter', {
-      parameterName: `${paramPrefix}/UserPoolClientId`,
-      description: 'Cognito User Pool Client ID',
-      stringValue: this.userPoolClient.userPoolClientId,
-    });
-
-    new ssm.StringParameter(this, 'IdentityPoolIdParameter', {
-      parameterName: `${paramPrefix}/IdentityPoolId`,
-      description: 'Cognito Identity Pool ID',
-      stringValue: this.identityPool.ref,
-    });
-
     // Outputs
     new cdk.CfnOutput(this, 'UserPoolId', {
       value: this.userPool.userPoolId,
@@ -333,12 +246,6 @@ export class CognitoStack extends cdk.Stack {
       value: this.userPoolClient.userPoolClientId,
       description: 'User Pool Client ID',
       exportName: `${this.stackName}-UserPoolClientId`,
-    });
-
-    new cdk.CfnOutput(this, 'IdentityPoolId', {
-      value: this.identityPool.ref,
-      description: 'Identity Pool ID',
-      exportName: `${this.stackName}-IdentityPoolId`,
     });
 
     new cdk.CfnOutput(this, 'InitialUserEmail', {

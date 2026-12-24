@@ -16,7 +16,6 @@ import { CorsCloudFrontConfig } from '../constructs/cors-cloudfront-config';
 export interface WebConsoleStackProps extends cdk.StackProps {
   userPoolId: string;
   userPoolClientId: string;
-  identityPoolId: string;
   apiGatewayId: string;
 }
 
@@ -26,7 +25,7 @@ export class WebConsoleStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: WebConsoleStackProps) {
     super(scope, id, props);
 
-    const { userPoolId, userPoolClientId, identityPoolId, apiGatewayId } = props;
+    const { userPoolId, userPoolClientId, apiGatewayId } = props;
 
     // Parameter prefix for SSM parameters
     const paramPrefix = '/AgentCoreTemplate';
@@ -125,7 +124,6 @@ export class WebConsoleStack extends cdk.Stack {
       apiUrl: `/api`, // Use CloudFront path instead of direct API Gateway URL
       userPoolId,
       userPoolClientId,
-      identityPoolId,
       region: this.region,
       // Environment variables for Next.js
       NEXT_PUBLIC_API_ENDPOINT: `/api`,
@@ -133,9 +131,6 @@ export class WebConsoleStack extends cdk.Stack {
       NEXT_PUBLIC_COGNITO_REGION: this.region,
       NEXT_PUBLIC_COGNITO_USER_POOL_ID: userPoolId,
       NEXT_PUBLIC_COGNITO_USER_POOL_WEB_CLIENT_ID: userPoolClientId,
-      NEXT_PUBLIC_COGNITO_IDENTITY_POOL_ID: identityPoolId,
-      NEXT_PUBLIC_ENVIRONMENT: 'production',
-      NEXT_PUBLIC_REGION: this.region,
     };
 
     // Deploy the site and its config.json in one deployment. Pruning removes

@@ -83,9 +83,9 @@ describe('request security', () => {
     expect(model.props.Schema.additionalProperties).toBe(false);
     expect(model.props.Schema.properties.message.maxLength).toBe(4000);
     expect(model.props.Schema.properties.sessionId.type).toBe('string');
-    // Every POST route takes that body; none may skip validation
+    // The chat route is the only POST route, and it may not skip validation
     const posts = ofType('AWS::ApiGateway::Method').filter(m => m.props.HttpMethod === 'POST');
-    expect(posts.length).toBeGreaterThanOrEqual(2);
+    expect(posts).toHaveLength(1);
     for (const m of posts) {
       expect(m.props.RequestModels?.['application/json']).toBeDefined();
       expect(m.props.RequestValidatorId).toBeDefined();

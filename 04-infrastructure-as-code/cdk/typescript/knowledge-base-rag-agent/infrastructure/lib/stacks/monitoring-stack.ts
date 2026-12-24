@@ -207,19 +207,6 @@ export class MonitoringStack extends cdk.Stack {
 
     api5xxErrorAlarm.addAlarmAction(new actions.SnsAction(alertTopic));
 
-    // Store monitoring resources in SSM Parameter Store
-    new ssm.StringParameter(this, 'DashboardNameParameter', {
-      parameterName: `${paramPrefix}/Monitoring/DashboardName`,
-      description: 'CloudWatch Dashboard Name',
-      stringValue: dashboard.dashboardName,
-    });
-
-    new ssm.StringParameter(this, 'AlertTopicArnParameter', {
-      parameterName: `${paramPrefix}/Monitoring/AlertTopicArn`,
-      description: 'SNS Alert Topic ARN',
-      stringValue: alertTopic.topicArn,
-    });
-
     // Outputs
     new cdk.CfnOutput(this, 'DashboardUrl', {
       value: `https://${this.region}.console.aws.amazon.com/cloudwatch/home?region=${this.region}#dashboards:name=${dashboard.dashboardName}`,

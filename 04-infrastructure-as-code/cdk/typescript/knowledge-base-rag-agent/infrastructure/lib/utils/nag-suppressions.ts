@@ -41,70 +41,6 @@ export function applyNagSuppressions(stack: Stack): void {
     },
   ]);
 
-  // Suppress EC23: Security group allows all inbound
-  NagSuppressions.addStackSuppressions(stack, [
-    {
-      id: 'AwsSolutions-EC23',
-      reason: 'Sample security groups intentionally permissive for demo connectivity',
-    },
-  ]);
-
-  // Suppress EC27: No description on security group rules
-  NagSuppressions.addStackSuppressions(stack, [
-    {
-      id: 'AwsSolutions-EC27',
-      reason: 'Security group rule descriptions not required for educational templates',
-    },
-  ]);
-
-  // Suppress ECS4: Container insights not enabled
-  NagSuppressions.addStackSuppressions(stack, [
-    {
-      id: 'AwsSolutions-ECS4',
-      reason: 'Container insights optional for educational templates; enable in production',
-    },
-  ]);
-
-  // Suppress ECS7: No awslogs log driver
-  NagSuppressions.addStackSuppressions(stack, [
-    {
-      id: 'AwsSolutions-ECS7',
-      reason: 'Log driver configuration optional for educational templates',
-    },
-  ]);
-
-  // Suppress DDB3: DynamoDB PITR
-  NagSuppressions.addStackSuppressions(stack, [
-    {
-      id: 'AwsSolutions-DDB3',
-      reason: 'PITR not required for educational template data; enable in production',
-    },
-  ]);
-
-  // Suppress S10: S3 deny public access policy
-  NagSuppressions.addStackSuppressions(stack, [
-    {
-      id: 'AwsSolutions-S10',
-      reason: 'S3 bucket policy configuration simplified for educational templates',
-    },
-  ]);
-
-  // Suppress RDS10: Multi-AZ
-  NagSuppressions.addStackSuppressions(stack, [
-    {
-      id: 'AwsSolutions-RDS10',
-      reason: 'Multi-AZ not required for educational template databases; enable in production',
-    },
-  ]);
-
-  // Suppress RDS11: Aurora reader instances
-  NagSuppressions.addStackSuppressions(stack, [
-    {
-      id: 'AwsSolutions-RDS11',
-      reason: 'Aurora reader not required for educational template; add in production',
-    },
-  ]);
-
   // Suppress IAM5: Wildcard Permissions
   // Justification: Bedrock model and AgentCore resource ARNs are created at deploy time
   NagSuppressions.addStackSuppressions(stack, [
@@ -112,20 +48,6 @@ export function applyNagSuppressions(stack: Stack): void {
       id: 'AwsSolutions-IAM5',
       reason:
         'Wildcards cover Bedrock foundation models and inference profiles across Regions, and AgentCore resources created at deploy time',
-    },
-  ]);
-}
-
-/**
- * Apply suppressions for S3-related warnings
- */
-export function suppressS3Warnings(stack: Stack): void {
-  // Suppress S1: S3 Access Logging
-  // Justification: Access logging is optional for demo templates
-  NagSuppressions.addStackSuppressions(stack, [
-    {
-      id: 'AwsSolutions-S1',
-      reason: 'S3 access logging is optional for educational templates. Enable in production.',
     },
   ]);
 }
@@ -154,6 +76,16 @@ export function suppressCognitoWarnings(stack: Stack): void {
     },
   ]);
 
+  // Suppress COG8: Cognito Plus feature plan (threat protection), for the same
+  // reason as COG3
+  NagSuppressions.addStackSuppressions(stack, [
+    {
+      id: 'AwsSolutions-COG8',
+      reason:
+        'The Plus feature plan costs extra per user; turn it on in production for threat protection.',
+    },
+  ]);
+
   // Suppress SMG4: Secrets Manager Automatic Rotation
   // Justification: Automatic rotation is optional for initial user passwords in demo templates
   NagSuppressions.addStackSuppressions(stack, [
@@ -169,15 +101,6 @@ export function suppressCognitoWarnings(stack: Stack): void {
  * Apply suppressions for API Gateway warnings
  */
 export function suppressApiGatewayWarnings(stack: Stack): void {
-  // Suppress APIG2: Request Validation
-  // Justification: Request validation handled in Lambda functions
-  NagSuppressions.addStackSuppressions(stack, [
-    {
-      id: 'AwsSolutions-APIG2',
-      reason: 'Request validation is performed in Lambda functions with input sanitization',
-    },
-  ]);
-
   // Suppress APIG3: WAF Integration
   // Justification: WAF is optional for demo templates, adds significant cost
   NagSuppressions.addStackSuppressions(stack, [
@@ -240,26 +163,13 @@ export function suppressCloudFrontWarnings(stack: Stack): void {
   ]);
 
   // Suppress CFR4: TLS Version
-  // Justification: CloudFront default certificate enforces TLS 1.2+
+  // Justification: the *.cloudfront.net default certificate can't set a
+  // minimum TLS version; a custom domain and certificate can (docs/SECURITY.md)
   NagSuppressions.addStackSuppressions(stack, [
     {
       id: 'AwsSolutions-CFR4',
-      reason: 'Using CloudFront default certificate which enforces TLS 1.2+ for viewer connections',
-    },
-  ]);
-}
-
-/**
- * Apply suppressions for VPC warnings
- */
-export function suppressVpcWarnings(stack: Stack): void {
-  // Suppress VPC7: VPC Flow Logs
-  // Justification: Flow logs are optional for demo templates
-  NagSuppressions.addStackSuppressions(stack, [
-    {
-      id: 'AwsSolutions-VPC7',
       reason:
-        'VPC Flow Logs are optional for educational templates. Enable in production for network monitoring.',
+        'The default CloudFront certificate cannot set a minimum TLS version; use a custom domain and certificate in production',
     },
   ]);
 }

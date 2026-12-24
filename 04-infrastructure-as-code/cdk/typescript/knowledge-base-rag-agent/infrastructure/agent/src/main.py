@@ -15,6 +15,7 @@ from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from src.agent import create_agent
 from src.identity import IdentityError, caller_from_context
 from src.memory import MemoryManager
+from src.region import aws_region
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -38,7 +39,7 @@ def get_memory_manager():
     if _memory_manager is None:
         _memory_manager = MemoryManager(
             memory_id=os.environ.get("MEMORY_ID"),
-            region=os.environ.get("AWS_REGION", "us-east-1"),
+            region=aws_region(),
         )
     return _memory_manager
 

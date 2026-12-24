@@ -10,12 +10,10 @@ export interface WebConfig {
   NEXT_PUBLIC_COGNITO_REGION?: string;
   NEXT_PUBLIC_COGNITO_USER_POOL_ID?: string;
   NEXT_PUBLIC_COGNITO_USER_POOL_WEB_CLIENT_ID?: string;
-  NEXT_PUBLIC_COGNITO_IDENTITY_POOL_ID?: string;
   NEXT_PUBLIC_BEDROCK_AGENT_API_URL?: string;
   region?: string;
   userPoolId?: string;
   userPoolClientId?: string;
-  identityPoolId?: string;
   apiUrl?: string;
 }
 
@@ -25,7 +23,6 @@ export const envConfig = (): WebConfig => ({
   NEXT_PUBLIC_COGNITO_USER_POOL_ID: process.env.NEXT_PUBLIC_COGNITO_USER_POOL_ID,
   NEXT_PUBLIC_COGNITO_USER_POOL_WEB_CLIENT_ID:
     process.env.NEXT_PUBLIC_COGNITO_USER_POOL_WEB_CLIENT_ID,
-  NEXT_PUBLIC_COGNITO_IDENTITY_POOL_ID: process.env.NEXT_PUBLIC_COGNITO_IDENTITY_POOL_ID,
   NEXT_PUBLIC_BEDROCK_AGENT_API_URL: process.env.NEXT_PUBLIC_BEDROCK_AGENT_API_URL,
 });
 
@@ -40,18 +37,14 @@ export function buildAmplifyConfig(config: WebConfig): ResourcesConfig | null {
     config.NEXT_PUBLIC_COGNITO_USER_POOL_WEB_CLIENT_ID || config.userPoolClientId;
   if (!userPoolId || !userPoolClientId) return null;
 
-  const identityPoolId = config.NEXT_PUBLIC_COGNITO_IDENTITY_POOL_ID || config.identityPoolId;
   const API = {
     REST: {
       AgentCoreApi: {
         endpoint: config.NEXT_PUBLIC_BEDROCK_AGENT_API_URL || config.apiUrl || DEFAULT_API_URL,
-        region: config.NEXT_PUBLIC_COGNITO_REGION || config.region || 'us-east-1',
+        region: config.NEXT_PUBLIC_COGNITO_REGION || config.region,
       },
     },
   };
-  if (identityPoolId) {
-    return { Auth: { Cognito: { userPoolId, userPoolClientId, identityPoolId } }, API };
-  }
   return { Auth: { Cognito: { userPoolId, userPoolClientId } }, API };
 }
 

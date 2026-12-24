@@ -15,6 +15,10 @@ The deployment process consists of four main phases:
 
 **Estimated Time**: 40-50 minutes, most of it the first deploy
 
+Run every command in this guide from the sample folder
+(`04-infrastructure-as-code/cdk/typescript/knowledge-base-rag-agent`) unless the
+step says otherwise.
+
 ## Phase 1: Environment Preparation
 
 ### 1.1 Prerequisites Verification
@@ -55,32 +59,32 @@ cd agentcore-samples/04-infrastructure-as-code/cdk/typescript/knowledge-base-rag
 `./scripts/deploy.sh` installs dependencies and builds the web console, so you
 don't need to run those steps yourself.
 
-### 1.3 Environment Configuration
+### 1.3 Deployment Settings
 
-Deployment settings are environment variables. `infrastructure/.env.example`
-lists them:
+Deployment settings go in `infrastructure/.env`, copied from
+`infrastructure/.env.example`:
 
 ```bash
-# Copy environment template
 cp infrastructure/.env.example infrastructure/.env
-
-# Edit the environment file
 nano infrastructure/.env
 ```
 
-**Environment Variables:**
+| Variable             | Purpose                                                                                                   |
+| -------------------- | --------------------------------------------------------------------------------------------------------- |
+| `AWS_REGION`         | Deploy Region. Commented out in `.env.example`; see the Region order below                                |
+| `AGENTCORE_MODEL_ID` | Model or inference profile (default `us.anthropic.claude-sonnet-5-5`)                                     |
+| `ENABLE_TRACING`     | Set `false` to deploy without X-Ray tracing                                                               |
+| `ALERT_EMAIL`        | Email subscribed to the alert SNS topic                                                                   |
+| `CORS_ORIGINS`       | Exact origins allowed to call the API cross-origin, comma separated (default none; a wildcard is refused) |
+| `CDK_NAG_ENABLED`    | Run cdk-nag checks at synth                                                                               |
 
-| Variable              | Purpose                                                                                                   |
-| --------------------- | --------------------------------------------------------------------------------------------------------- |
-| `AWS_REGION`          | Deploy Region (then `AWS_DEFAULT_REGION`, then your AWS CLI profile; deploy stops if none is set)         |
-| `CDK_DEFAULT_ACCOUNT` | Deploy account                                                                                            |
-| `AGENTCORE_MODEL_ID`  | Model or inference profile (default `us.anthropic.claude-sonnet-5-5`)                                     |
-| `ENABLE_TRACING`      | Set `false` to deploy without X-Ray tracing                                                               |
-| `VPC_CIDR`            | VPC CIDR range                                                                                            |
-| `VPC_MAX_AZS`         | Number of Availability Zones                                                                              |
-| `ALERT_EMAIL`         | Email subscribed to the alert SNS topic                                                                   |
-| `CORS_ORIGINS`        | Exact origins allowed to call the API cross-origin, comma separated (default none; a wildcard is refused) |
-| `CDK_NAG_ENABLED`     | Run cdk-nag checks at synth                                                                               |
+`./scripts/deploy.sh` reads `AWS_REGION` and `ENABLE_TRACING` from
+`infrastructure/.env` when they are not set in the shell. A value set in the
+shell wins over the file.
+
+The Region is the first one set of `AWS_REGION`, `AWS_DEFAULT_REGION` and your
+AWS CLI profile's region. There is no fallback: the deploy stops if none is set.
+The account comes from your credentials.
 
 ### 1.4 AWS Account Preparation
 
@@ -90,8 +94,8 @@ nano infrastructure/.env
 ./scripts/enable-transaction-search.sh --dry-run   # show what it changes
 ./scripts/enable-transaction-search.sh             # idempotent; waits until ACTIVE
 
-# Verify the model is available
-aws bedrock list-foundation-models --region us-east-1 --by-provider anthropic \
+# Verify the model is available in your deploy Region
+aws bedrock list-foundation-models --by-provider anthropic \
   --query 'modelSummaries[?contains(modelId, `claude-sonnet-5-5`)].modelId'
 ```
 
@@ -100,63 +104,80 @@ bootstraps CDK for you.
 
 ## Phase 2: Infrastructure Deployment
 
-### 2.1 Pre-Deployment Validation
+### 2.1 Pre-Deployment Validation (optional)
+
+To check that the app synthesizes before deploying, from a clean checkout:
 
 ```bash
-cd infrastructure
-
-# Run type checking
-npm run build
+# Install dependencies and build the web console, whose files synth packages
+npm ci
+npm run build --workspace=web-console
 
 # Synthesize CloudFormation templates (also bundles the agent zip with uv)
-npm run synth
+cd infrastructure
+npx cdk synth
+cd ..
 ```
 
 ### 2.2 Deploy Infrastructure
 
+From the sample folder:
+
 ```bash
-# Deploy all stacks
 ./scripts/deploy.sh
 ```
 
-The script installs dependencies, builds the web console, bootstraps CDK, checks
-Transaction Search and deploys every stack. `npx cdk deploy --all` from
-`infrastructure/` also works.
+The script runs `npm ci`, builds the web console and the agent package, checks
+Transaction Search (unless `ENABLE_TRACING=false`), bootstraps CDK and deploys
+the stacks in order. Use it rather than `npx cdk deploy --all`, which skips the
+web console build and the Transaction Search check.
 
 **Deployment Order:**
 
-1. **SharedResourcesStack** - Common resources and Lambda layers
-2. **NetworkStack** - VPC and networking (if enabled)
-3. **StorageStack** - S3 buckets and KMS key
-4. **CognitoStack** - User authentication
-5. **DatabaseStack** - DynamoDB tables
-6. **KnowledgeBaseStack** (`AgentCoreKnowledgeBaseStack`) - Managed Bedrock
-   knowledge base and its S3 data source
-7. **MemoryStack** - AgentCore Memory
-8. **RuntimeStack** - AgentCore Runtime (direct code deployment)
-9. **ApiStack** - API Gateway and Lambda
-10. **MonitoringStack** - CloudWatch dashboards
-11. **WebConsoleStack** - CloudFront and web UI
+1. **AgentCoreSharedResourcesStack** - Common Lambda layer
+2. **AgentCoreStorageStack** - KMS key and S3 access logs bucket
+3. **AgentCoreCognitoStack** - User pool and the initial user
+4. **AgentCoreDatabaseStack** - DynamoDB table `AgentCore-Sessions`
+5. **AgentCoreKnowledgeBaseStack** - Managed Bedrock knowledge base and its S3
+   document bucket
+6. **AgentCoreMemoryStack** - AgentCore Memory
+7. **AgentCoreRuntimeStack** - AgentCore Runtime (direct code deployment) and
+   the Bedrock Guardrail
+8. **AgentCoreApiStack** - API Gateway and the chat Lambda
+9. **AgentCoreMonitoringStack** - CloudWatch dashboard and alarms
+10. **AgentCoreWebConsoleStack** - CloudFront and web UI
 
 **Expected Duration:** 30-40 minutes for a first deploy; the managed knowledge
 base takes about 20 of that.
 
 ### 2.3 Verify Deployment
 
+The deploy prints the web console URL and the initial user's sign-in details at
+the end. To read the outputs again:
+
 ```bash
-# Check stack outputs
-aws cloudformation describe-stacks \
-  --stack-name AgentCoreApiStack \
+# API endpoint
+aws cloudformation describe-stacks --stack-name AgentCoreApiStack \
+  --query 'Stacks[0].Outputs'
+
+# User pool, app client and initial-user secret
+aws cloudformation describe-stacks --stack-name AgentCoreCognitoStack \
+  --query 'Stacks[0].Outputs'
+
+# Web console URL
+aws cloudformation describe-stacks --stack-name AgentCoreWebConsoleStack \
   --query 'Stacks[0].Outputs'
 ```
 
 **Key Outputs:**
 
-- `ApiEndpoint` - API Gateway URL, ending in `/v1/` (also in SSM
-  `/AgentCoreTemplate/ApiEndpoint`)
-- `WebsiteUrl` - CloudFront URL (from WebConsoleStack)
-- `UserPoolId` - Cognito User Pool ID
-- `UserPoolClientId` - Cognito app client ID, used to get tokens for the API
+| Output                         | Stack                      | Notes                                                      |
+| ------------------------------ | -------------------------- | ---------------------------------------------------------- |
+| `ApiEndpoint`                  | `AgentCoreApiStack`        | Ends in `/v1/`; also SSM `/AgentCoreTemplate/ApiEndpoint`  |
+| `UserPoolId`                   | `AgentCoreCognitoStack`    | Cognito user pool ID                                       |
+| `UserPoolClientId`             | `AgentCoreCognitoStack`    | Cognito app client ID, used to get tokens for the API      |
+| `InitialUserPasswordSecretArn` | `AgentCoreCognitoStack`    | Secrets Manager secret with the initial temporary password |
+| `WebsiteUrl`                   | `AgentCoreWebConsoleStack` | CloudFront URL                                             |
 
 ## Phase 3: Knowledge Base Configuration
 
@@ -178,12 +199,15 @@ BUCKET_NAME=$(aws ssm get-parameter \
   --name /AgentCoreTemplate/KnowledgeBaseBucket \
   --query 'Parameter.Value' --output text)
 
-aws s3 cp docs/knowledge-base-examples/ "s3://$BUCKET_NAME/" --recursive
+aws s3 cp docs/knowledge-base-examples/ "s3://$BUCKET_NAME/" --recursive \
+  --exclude README.md
 aws s3 ls "s3://$BUCKET_NAME/"
 
 # Sync the knowledge base
 ./scripts/upload-documents.sh --sync-only --wait
 ```
+
+The bucket is not versioned, and `cdk destroy` deletes it with its documents.
 
 ### 3.2 Supported Document Formats
 
@@ -199,10 +223,7 @@ aws s3 ls "s3://$BUCKET_NAME/"
 
 ```bash
 # Get CloudFront URL
-WEB_URL=$(aws ssm get-parameter \
-  --name /AgentCoreTemplate/WebsiteUrl \
-  --query 'Parameter.Value' --output text 2>/dev/null || \
-  aws cloudformation describe-stacks \
+WEB_URL=$(aws cloudformation describe-stacks \
   --stack-name AgentCoreWebConsoleStack \
   --query 'Stacks[0].Outputs[?OutputKey==`WebsiteUrl`].OutputValue' \
   --output text)
@@ -222,18 +243,23 @@ echo "Web Interface URL: $WEB_URL"
 Self sign-up is off, so only an administrator creates users. To add one:
 
 ```bash
-aws cognito-idp admin-create-user --user-pool-id <UserPoolId> --username user@example.com --user-attributes Name=email,Value=user@example.com Name=email_verified,Value=true
+USER_POOL_ID=$(aws cloudformation describe-stacks \
+  --stack-name AgentCoreCognitoStack \
+  --query 'Stacks[0].Outputs[?OutputKey==`UserPoolId`].OutputValue' \
+  --output text)
+
+aws cognito-idp admin-create-user --user-pool-id "$USER_POOL_ID" \
+  --username user@example.com \
+  --user-attributes Name=email,Value=user@example.com Name=email_verified,Value=true
 ```
 
 Cognito emails the new user a temporary password.
 
 ### 4.3 Test Agent Functionality
 
-**Test Scenarios:**
-
-1. "Hello, how can you help me?"
-2. "What is Amazon Bedrock AgentCore and what does its runtime provide?"
-3. "What memory strategies does AgentCore support?"
+Try the [Sample Prompts](../README.md#sample-prompts) in the README. They cover
+retrieval from the example documents, a follow-up in the same conversation and
+long-term memory across conversations.
 
 ### 4.4 API Testing
 
@@ -250,6 +276,44 @@ curl -X GET "$API_URL/api/health"
 
 For chat requests, which need an ID token and an access token, see
 [API_USAGE.md](API_USAGE.md).
+
+## Upgrading from an Earlier Version
+
+The previous version of this sample used OpenSearch Serverless and deployed
+`AgentCoreOpenSearchStack`. This version is not an in-place upgrade. Its
+knowledge base stack reuses resource names the old stack still holds, so
+`deploy.sh` stops if `AgentCoreOpenSearchStack` exists, or if the table
+`AgentCore-Sessions` exists without `AgentCoreDatabaseStack`.
+
+To move to this version:
+
+1. From the previous version's checkout, destroy the old deployment:
+
+   ```bash
+   cd infrastructure
+   npx cdk destroy --all
+   ```
+
+2. Delete the tables the old version retained:
+
+   ```bash
+   aws dynamodb delete-table --table-name AgentCore-Sessions
+   aws dynamodb delete-table --table-name AgentCore-ChatHistory
+   ```
+
+   The old version also retained a data bucket (`DataBucketName` output of
+   `AgentCoreStorageStack`). Delete it if you don't need its contents.
+
+3. Deploy this version with `./scripts/deploy.sh`, then upload your documents
+   again (`./scripts/upload-documents.sh`).
+
+If an `AgentCoreNetworkStack` is still deployed, `deploy.sh` warns and
+continues. This version doesn't use it, and its NAT gateway bills by the hour.
+Delete it:
+
+```bash
+aws cloudformation delete-stack --stack-name AgentCoreNetworkStack
+```
 
 ## Troubleshooting
 
@@ -268,6 +332,10 @@ npx cdk bootstrap aws://ACCOUNT-ID/REGION
 # or deploy without tracing
 ENABLE_TRACING=false ./scripts/deploy.sh
 ```
+
+**Deploy stops because `AgentCoreOpenSearchStack` or the `AgentCore-Sessions`
+table exists:** see
+[Upgrading from an Earlier Version](#upgrading-from-an-earlier-version).
 
 **Synth fails with "Bundling the AgentCore agent needs uv on PATH":** Install
 [uv](https://docs.astral.sh/uv/getting-started/installation/).
@@ -297,17 +365,28 @@ aws logs tail /aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent --follo
 
 ## Cleanup
 
-To remove all deployed resources:
+Use the same account and Region as the deploy. From the sample folder:
 
 ```bash
+# Note the KMS key before the stacks (and its SSM parameter) are deleted
+KEY_ARN=$(aws ssm get-parameter --name /AgentCoreTemplate/EncryptionKeyArn \
+  --query 'Parameter.Value' --output text)
+
 cd infrastructure
 npx cdk destroy --all
+
+# The sessions table is retained; delete it
+aws dynamodb delete-table --table-name AgentCore-Sessions
+
+# The KMS key is retained; schedule its deletion (7 to 30 days)
+aws kms schedule-key-deletion --key-id "$KEY_ARN" --pending-window-in-days 7
 ```
 
-**Note:** This deletes most data, including the knowledge base, AgentCore Memory
-and user accounts. The data bucket and the DynamoDB table `AgentCore-Sessions`
-use `RemovalPolicy.RETAIN` and remain; delete them yourself if you don't need
-them. Transaction Search stays enabled for the account and Region.
+**Note:** `cdk destroy` deletes the knowledge base bucket with its documents,
+and the user accounts. Two resources remain: the `AgentCore-Sessions` table
+(`RemovalPolicy.RETAIN`), which holds only session IDs, user IDs and timestamps,
+and the KMS key, which CDK retains by default. Delete the table before the key.
+Transaction Search stays enabled for the account and Region.
 
 ## Next Steps
 
@@ -329,6 +408,9 @@ After deployment, validate security controls:
 
 ```bash
 # Verify S3 encryption (expect aws:kms with the sample's key)
+BUCKET_NAME=$(aws ssm get-parameter \
+  --name /AgentCoreTemplate/KnowledgeBaseBucket \
+  --query 'Parameter.Value' --output text)
 aws s3api get-bucket-encryption --bucket "$BUCKET_NAME"
 
 # Check IAM roles
