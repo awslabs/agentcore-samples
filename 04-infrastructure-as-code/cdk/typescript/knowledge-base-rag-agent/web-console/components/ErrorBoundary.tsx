@@ -78,9 +78,11 @@ class ErrorBoundary extends Component<Props, State> {
             <Typography variant="body1" paragraph>
               We apologize for the inconvenience. An error has occurred in the application.
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-              {this.state.error?.toString()}
-            </Typography>
+            {process.env.NODE_ENV === 'development' && (
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+                {this.state.error?.toString()}
+              </Typography>
+            )}
             <Button variant="contained" color="primary" onClick={this.handleReset} sx={{ mt: 2 }}>
               Return to Home Page
             </Button>

@@ -68,13 +68,13 @@ done
 # Get the knowledge base bucket name from CloudFormation
 echo -e "${YELLOW}🔍 Getting knowledge base bucket name...${NC}"
 BUCKET_NAME=$(aws cloudformation describe-stacks \
-  --stack-name AgentCoreOpenSearchStack \
+  --stack-name AgentCoreKnowledgeBaseStack \
   --query 'Stacks[0].Outputs[?OutputKey==`KnowledgeBaseBucketName`].OutputValue' \
   --output text 2>/dev/null)
 
 if [ -z "$BUCKET_NAME" ] || [ "$BUCKET_NAME" == "None" ]; then
     echo -e "${RED}❌ Error: Could not find knowledge base bucket${NC}"
-    echo -e "${YELLOW}Make sure the AgentCoreOpenSearchStack is deployed${NC}"
+    echo -e "${YELLOW}Make sure the AgentCoreKnowledgeBaseStack is deployed${NC}"
     exit 1
 fi
 
@@ -94,6 +94,7 @@ if [ "$SYNC_ONLY" = false ]; then
         echo -e "${YELLOW}📤 Uploading example documents from ${DOCS_DIR}...${NC}"
         aws s3 cp "$DOCS_DIR/" "s3://$BUCKET_NAME/" \
             --recursive \
+            --no-follow-symlinks \
             --exclude "README.md" \
             --exclude "*.DS_Store"
         
@@ -105,10 +106,17 @@ if [ "$SYNC_ONLY" = false ]; then
             echo -e "${RED}❌ Error: Directory not found: $CUSTOM_DIR${NC}"
             exit 1
         fi
+        # Every signed-in user can search what is uploaded, so upload only
+        # regular files inside this directory: no symlinks to files elsewhere
+        if [ -L "$CUSTOM_DIR" ] || [ -n "$(find "$CUSTOM_DIR" -type l -print -quit)" ]; then
+            echo -e "${RED}❌ Error: $CUSTOM_DIR is or contains a symlink. Upload regular files only.${NC}"
+            exit 1
+        fi
         
         echo -e "${YELLOW}📤 Uploading documents from ${CUSTOM_DIR}...${NC}"
         aws s3 cp "$CUSTOM_DIR/" "s3://$BUCKET_NAME/" \
             --recursive \
+            --no-follow-symlinks \
             --exclude "*.DS_Store"
         
         echo -e "${GREEN}✓ Documents uploaded from ${CUSTOM_DIR}${NC}\n"
@@ -127,12 +135,12 @@ fi
 # Get knowledge base and data source IDs
 echo -e "${YELLOW}🔍 Getting knowledge base configuration...${NC}"
 KB_ID=$(aws cloudformation describe-stacks \
-  --stack-name AgentCoreOpenSearchStack \
+  --stack-name AgentCoreKnowledgeBaseStack \
   --query 'Stacks[0].Outputs[?OutputKey==`KnowledgeBaseId`].OutputValue' \
   --output text 2>/dev/null)
 
 DS_ID=$(aws cloudformation describe-stacks \
-  --stack-name AgentCoreOpenSearchStack \
+  --stack-name AgentCoreKnowledgeBaseStack \
   --query 'Stacks[0].Outputs[?OutputKey==`DataSourceId`].OutputValue' \
   --output text 2>/dev/null)
 

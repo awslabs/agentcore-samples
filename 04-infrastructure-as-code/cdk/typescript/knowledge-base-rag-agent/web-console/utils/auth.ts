@@ -1,24 +1,9 @@
-import { Amplify } from 'aws-amplify';
-import { signIn as amplifySignIn, signOut as amplifySignOut, getCurrentUser as amplifyGetCurrentUser, fetchAuthSession } from 'aws-amplify/auth';
-
-// Configure Amplify
-export const configureAmplify = () => {
-  const config: any = {
-    Auth: {
-      Cognito: {
-        userPoolId: process.env.COGNITO_USER_POOL_ID,
-        userPoolClientId: process.env.COGNITO_USER_POOL_WEB_CLIENT_ID,
-      },
-    },
-  };
-
-  // Add identityPoolId only if it exists
-  if (process.env.COGNITO_IDENTITY_POOL_ID) {
-    config.Auth.Cognito.identityPoolId = process.env.COGNITO_IDENTITY_POOL_ID;
-  }
-
-  Amplify.configure(config);
-};
+import {
+  signIn as amplifySignIn,
+  signOut as amplifySignOut,
+  getCurrentUser as amplifyGetCurrentUser,
+  fetchAuthSession,
+} from 'aws-amplify/auth';
 
 // Sign in
 export const signIn = async (username: string, password: string) => {

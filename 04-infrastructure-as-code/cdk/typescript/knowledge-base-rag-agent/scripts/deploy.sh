@@ -41,9 +41,33 @@ fi
 
 echo -e "${GREEN}✅ Prerequisites check passed${NC}"
 
-# Install dependencies
+# Resolve the Region once, in the AWS CLI's order (AWS_REGION, then
+# AWS_DEFAULT_REGION, then the CLI profile), and export it so the Transaction
+# Search check, every CDK stack and the output lookups all use the same one.
+AWS_DEPLOY_REGION=${AWS_REGION:-${AWS_DEFAULT_REGION:-$(aws configure get region 2>/dev/null || true)}}
+if [ -z "$AWS_DEPLOY_REGION" ]; then
+    echo -e "${RED}❌ No AWS Region set. Set AWS_REGION, or a region in your AWS CLI profile.${NC}"
+    exit 1
+fi
+export AWS_REGION="$AWS_DEPLOY_REGION" AWS_DEFAULT_REGION="$AWS_DEPLOY_REGION"
+echo "Using AWS region: $AWS_DEPLOY_REGION"
+
+# Tracing needs CloudWatch Transaction Search (once per account and Region).
+# Check now: without it the runtime stack fails after the other stacks deploy.
+if [ "${ENABLE_TRACING:-true}" != "false" ]; then
+    TRACE_DEST=$(aws xray get-trace-segment-destination --region "$AWS_DEPLOY_REGION" --query '[Destination,Status]' --output text 2>/dev/null | tr '\t' ' ' || echo unknown)
+    if [ "$TRACE_DEST" != "CloudWatchLogs ACTIVE" ]; then
+        echo -e "${RED}❌ CloudWatch Transaction Search is not enabled (trace destination: ${TRACE_DEST})${NC}"
+        echo -e "${YELLOW}   Agent tracing needs it. Enable it once for this account and Region:${NC}"
+        echo -e "${GREEN}   ./scripts/enable-transaction-search.sh${NC}"
+        echo -e "${YELLOW}   Or deploy without tracing: ENABLE_TRACING=false ./scripts/deploy.sh${NC}"
+        exit 1
+    fi
+fi
+
+# Install exactly the reviewed dependency versions from the lockfile
 echo -e "${YELLOW}📦 Installing dependencies...${NC}"
-npm install
+npm ci
 
 # Build web console
 echo -e "${YELLOW}🏗️  Building web console...${NC}"
@@ -71,8 +95,8 @@ npx cdk deploy AgentCoreNetworkStack AgentCoreStorageStack AgentCoreCognitoStack
 echo -e "${YELLOW}🗄️  Deploying database layer...${NC}"
 npx cdk deploy AgentCoreDatabaseStack --require-approval never
 
-echo -e "${YELLOW}🔍 Deploying OpenSearch...${NC}"
-npx cdk deploy AgentCoreOpenSearchStack --require-approval never
+echo -e "${YELLOW}📚 Deploying knowledge base...${NC}"
+npx cdk deploy AgentCoreKnowledgeBaseStack --require-approval never
 
 echo -e "${YELLOW}🧠 Deploying AgentCore Memory...${NC}"
 npx cdk deploy AgentCoreMemoryStack --require-approval never
@@ -97,54 +121,6 @@ echo ""
 echo -e "${YELLOW}🔑 Getting deployment information...${NC}"
 echo ""
 
-# Function to get the AWS region dynamically
-get_aws_region() {
-    # Try to get region from environment variables first (AWS_REGION takes precedence)
-    if [ -n "$AWS_REGION" ]; then
-        echo "$AWS_REGION"
-        return
-    fi
-    
-    if [ -n "$AWS_DEFAULT_REGION" ]; then
-        echo "$AWS_DEFAULT_REGION"
-        return
-    fi
-    
-    # Try to get region from AWS CLI configuration
-    local cli_region=$(aws configure get region 2>/dev/null)
-    if [ -n "$cli_region" ]; then
-        echo "$cli_region"
-        return
-    fi
-    
-    # Try to get region from CDK context (if we're in infrastructure directory)
-    if [ -f "cdk.json" ]; then
-        local cdk_region=$(node -e "
-            try {
-                const context = require('./cdk.context.json');
-                const keys = Object.keys(context);
-                const regionKey = keys.find(key => key.includes('availability-zones'));
-                if (regionKey) {
-                    const region = regionKey.split(':')[3];
-                    console.log(region);
-                }
-            } catch (e) {
-                // Ignore errors
-            }
-        " 2>/dev/null)
-        if [ -n "$cdk_region" ]; then
-            echo "$cdk_region"
-            return
-        fi
-    fi
-    
-    # Default fallback
-    echo "us-east-1"
-}
-
-# Get the AWS region
-AWS_DEPLOY_REGION=$(get_aws_region)
-echo "Using AWS region: $AWS_DEPLOY_REGION" >&2
 
 # Function to safely get CloudFormation output
 get_cf_output() {
@@ -170,35 +146,11 @@ echo "Retrieving deployment outputs..." >&2
 # Get outputs using AWS CLI since cdk doesn't have a direct output command
 INITIAL_EMAIL=$(get_cf_output "AgentCoreCognitoStack" "InitialUserEmail" "admin@example.com")
 
-# Get password from Secrets Manager instead of CloudFormation output
+# The password stays in Secrets Manager: printing it would leave it in
+# terminal scrollback and CI logs. Print the command that reads it instead.
 INITIAL_PASSWORD_SECRET_ARN=$(get_cf_output "AgentCoreCognitoStack" "InitialUserPasswordSecretArn" "")
-if [ -n "$INITIAL_PASSWORD_SECRET_ARN" ] && [ "$INITIAL_PASSWORD_SECRET_ARN" != "None" ]; then
-    # Get the secret value and extract the password field
-    SECRET_JSON=$(aws secretsmanager get-secret-value \
-        --secret-id "$INITIAL_PASSWORD_SECRET_ARN" \
-        --region "$AWS_DEPLOY_REGION" \
-        --query 'SecretString' \
-        --output text 2>/dev/null)
-    
-    if [ $? -eq 0 ] && [ -n "$SECRET_JSON" ]; then
-        # Parse the JSON to extract the password field
-        INITIAL_PASSWORD=$(echo "$SECRET_JSON" | jq -r '.password' 2>/dev/null)
-        
-        # If jq parsing fails or password is null, try alternative parsing
-        if [ $? -ne 0 ] || [ "$INITIAL_PASSWORD" = "null" ] || [ -z "$INITIAL_PASSWORD" ]; then
-            # Fallback: try to extract password using grep/sed if jq fails
-            INITIAL_PASSWORD=$(echo "$SECRET_JSON" | grep -o '"password":"[^"]*"' | sed 's/"password":"\([^"]*\)"/\1/' 2>/dev/null)
-        fi
-        
-        # Final fallback if all parsing fails
-        if [ -z "$INITIAL_PASSWORD" ] || [ "$INITIAL_PASSWORD" = "null" ]; then
-            INITIAL_PASSWORD="Check Secrets Manager: $INITIAL_PASSWORD_SECRET_ARN"
-        fi
-    else
-        INITIAL_PASSWORD="Error retrieving from Secrets Manager"
-    fi
-else
-    INITIAL_PASSWORD="Secrets Manager ARN not found"
+if [ -z "$INITIAL_PASSWORD_SECRET_ARN" ] || [ "$INITIAL_PASSWORD_SECRET_ARN" = "None" ]; then
+    INITIAL_PASSWORD_SECRET_ARN="KnowledgeBaseRagAgent/InitialUserPassword"
 fi
 
 # Get web console URL and CloudFront distribution ID
@@ -219,15 +171,8 @@ echo ""
 
 echo -e "${YELLOW}🔑 Login Credentials:${NC}"
 echo -e "  Email:    ${GREEN}${INITIAL_EMAIL}${NC}"
-echo -e "  Password: ${GREEN}${INITIAL_PASSWORD}${NC}"
-
-# If password retrieval failed, provide manual instructions
-if [[ "$INITIAL_PASSWORD" == *"Check Secrets Manager"* ]] || [[ "$INITIAL_PASSWORD" == *"Error"* ]] || [[ "$INITIAL_PASSWORD" == *"not found"* ]]; then
-    echo ""
-    echo -e "${YELLOW}💡 To manually retrieve the password:${NC}"
-    echo -e "   ${GREEN}aws secretsmanager get-secret-value --secret-id AgentCoreTemplate/InitialUserPassword --region ${AWS_DEPLOY_REGION} --query 'SecretString' --output text | jq -r '.password'${NC}"
-fi
-
+echo -e "  Password: in Secrets Manager. To read it:"
+echo -e "   ${GREEN}aws secretsmanager get-secret-value --secret-id '${INITIAL_PASSWORD_SECRET_ARN}' --region ${AWS_DEPLOY_REGION} --query SecretString --output text | jq -r .password${NC}"
 echo ""
 
 echo -e "${YELLOW}📝 Next steps:${NC}"

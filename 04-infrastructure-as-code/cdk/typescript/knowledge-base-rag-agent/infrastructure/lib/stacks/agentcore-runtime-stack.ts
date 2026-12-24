@@ -1,15 +1,34 @@
 import * as cdk from 'aws-cdk-lib';
 import { Construct } from 'constructs';
-import * as agentcore from '@aws-cdk/aws-bedrock-agentcore-alpha';
+import * as agentcore from 'aws-cdk-lib/aws-bedrockagentcore';
+import * as bedrock from 'aws-cdk-lib/aws-bedrock';
+import { createHash } from 'crypto';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
+import * as cr from 'aws-cdk-lib/custom-resources';
 import * as iam from 'aws-cdk-lib/aws-iam';
+import * as kms from 'aws-cdk-lib/aws-kms';
+import * as logs from 'aws-cdk-lib/aws-logs';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as path from 'path';
+import { pythonArm64Bundling } from '../utils/python-arm64-bundling';
+import { encryptedLogGroup } from '../utils/shared-resources';
+
+/**
+ * Strands span setting that redacts every message attribute: the latest
+ * GenAI conventions, with an empty list of attributes left unredacted.
+ * infrastructure/agent/tests/test_telemetry.py checks Strands honors it.
+ */
+export const TRACE_REDACTION_OPT_IN = 'gen_ai_latest_experimental,gen_ai_unredacted_attributes=';
 
 export interface AgentCoreRuntimeStackProps extends cdk.StackProps {
   userPool: cognito.IUserPool;
   userPoolClient: cognito.IUserPoolClient;
   modelId?: string;
+  /**
+   * Send X-Ray traces to CloudWatch. Needs CloudWatch Transaction Search,
+   * enabled once per account and Region. Default: true
+   */
+  tracingEnabled?: boolean;
 }
 
 export class AgentCoreRuntimeStack extends cdk.Stack {
@@ -21,19 +40,8 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
 
     const paramPrefix = '/AgentCoreTemplate';
 
-    // Use cross-region inference profile for Claude Sonnet 4 (latest model)
-    const modelId = props.modelId || 'us.anthropic.claude-sonnet-4-20250514-v1:0';
-
-    // Get OpenSearch collection endpoint for RAG
-    const collectionEndpoint = ssm.StringParameter.valueForStringParameter(
-      this,
-      `${paramPrefix}/OpenSearch/CollectionEndpoint`
-    );
-
-    const vectorIndexName = ssm.StringParameter.valueForStringParameter(
-      this,
-      `${paramPrefix}/OpenSearch/VectorIndexName`
-    );
+    // US cross-Region inference profile for Claude Sonnet 5.5
+    const modelId = props.modelId || 'us.anthropic.claude-sonnet-5-5';
 
     // Get Memory ID for agent memory integration
     const memoryId = ssm.StringParameter.valueForStringParameter(
@@ -41,17 +49,109 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       `${paramPrefix}/AgentCore/MemoryId`
     );
 
+    const memoryArn = ssm.StringParameter.valueForStringParameter(
+      this,
+      `${paramPrefix}/AgentCore/MemoryArn`
+    );
+
     // Get Knowledge Base ID for RAG
     const knowledgeBaseId = ssm.StringParameter.valueForStringParameter(
       this,
       `${paramPrefix}/KnowledgeBaseId`
     );
-
-    // Create AgentCore Runtime using local asset (Dockerfile)
-    // The agent code is in infrastructure/agent directory
-    const agentRuntimeArtifact = agentcore.AgentRuntimeArtifact.fromAsset(
-      path.join(__dirname, '../../agent')
+    const knowledgeBaseArn = ssm.StringParameter.valueForStringParameter(
+      this,
+      `${paramPrefix}/KnowledgeBaseArn`
     );
+
+    // Customer managed key that encrypts the knowledge base's vector store
+    const encryptionKeyArn = ssm.StringParameter.valueForStringParameter(
+      this,
+      `${paramPrefix}/EncryptionKeyArn`
+    );
+
+    // Direct code deployment: the agent ships as a zip of its code and its
+    // Linux arm64 dependencies, built on the host with uv. No container image,
+    // no Docker, and AgentCore patches the Python runtime itself.
+    const agentDir = path.join(__dirname, '../../agent');
+    const agentRuntimeArtifact = agentcore.AgentRuntimeArtifact.fromCodeAsset({
+      path: agentDir,
+      runtime: agentcore.AgentCoreRuntime.PYTHON_3_13,
+      // opentelemetry-instrument comes from aws-opentelemetry-distro (ADOT)
+      entrypoint: ['opentelemetry-instrument', 'main.py'],
+      bundling: pythonArm64Bundling({
+        sourceDir: agentDir,
+        pythonVersion: '3.13',
+        include: ['main.py', 'src'],
+      }),
+    });
+
+    // Bedrock Guardrail on every model call: blocks prompt attacks, harmful
+    // content and profanity, and masks or blocks sensitive data. The agent
+    // guards the user's message on input (agent/src/agent.py) and the
+    // model's reply on output; Bedrock's prompt attack filter never
+    // evaluates tool results, so knowledge base passages are not its input.
+    const blocked = "Sorry, I can't help with that request.";
+    const filter = (type: string, inputStrength = 'HIGH', outputStrength = 'HIGH') => ({
+      type,
+      inputStrength,
+      outputStrength,
+    });
+    const guardrailPolicies = {
+      blockedInputMessaging: blocked,
+      blockedOutputsMessaging: blocked,
+      contentPolicyConfig: {
+        filtersConfig: [
+          filter('SEXUAL'),
+          filter('VIOLENCE'),
+          filter('HATE'),
+          filter('INSULTS'),
+          filter('MISCONDUCT'),
+          // Prompt attack filtering applies to input only
+          filter('PROMPT_ATTACK', 'HIGH', 'NONE'),
+        ],
+      },
+      wordPolicyConfig: { managedWordListsConfig: [{ type: 'PROFANITY' }] },
+      // Mask contact details and block credentials and payment data in
+      // either direction
+      sensitiveInformationPolicyConfig: {
+        piiEntitiesConfig: [
+          { type: 'EMAIL', action: 'ANONYMIZE' },
+          { type: 'PHONE', action: 'ANONYMIZE' },
+          { type: 'US_SOCIAL_SECURITY_NUMBER', action: 'BLOCK' },
+          { type: 'CREDIT_DEBIT_CARD_NUMBER', action: 'BLOCK' },
+          { type: 'AWS_ACCESS_KEY', action: 'BLOCK' },
+          { type: 'AWS_SECRET_KEY', action: 'BLOCK' },
+          { type: 'PASSWORD', action: 'BLOCK' },
+        ],
+      },
+    };
+    const guardrail = new bedrock.CfnGuardrail(this, 'Guardrail', {
+      name: 'knowledge-base-rag-agent',
+      description: 'Content, prompt attack and profanity filters for the RAG agent',
+      kmsKeyArn: encryptionKeyArn,
+      ...guardrailPolicies,
+    });
+    // The description carries a hash of the policies, so changing them
+    // publishes a new version and the agent moves to it.
+    const policiesHash = createHash('sha256')
+      .update(JSON.stringify(guardrailPolicies))
+      .digest('hex')
+      .slice(0, 12);
+    const guardrailVersion = new bedrock.CfnGuardrailVersion(this, 'GuardrailVersion', {
+      guardrailIdentifier: guardrail.attrGuardrailId,
+      description: `Policies ${policiesHash}`,
+    });
+
+    // Runtime logs: application logs (each invocation) and usage logs
+    // (session resource use). A /aws/vendedlogs/ log group in the same
+    // account needs no delivery resource policy.
+    const runtimeLogGroup = new logs.LogGroup(this, 'RuntimeLogGroup', {
+      logGroupName: '/aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent',
+      retention: logs.RetentionDays.ONE_WEEK,
+      encryptionKey: kms.Key.fromKeyArn(this, 'ImportedLogKey', encryptionKeyArn),
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
 
     // Create the AgentCore Runtime
     this.runtime = new agentcore.Runtime(this, 'AgentRuntime', {
@@ -62,15 +162,40 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
         props.userPool,
         [props.userPoolClient]
       ),
+      // Forward the validated access token so the agent can take the user from
+      // its sub claim instead of trusting a user ID in the request payload.
+      requestHeaderConfiguration: { allowlistedHeaders: ['Authorization'] },
       // Environment variables for the agent
       environmentVariables: {
         MODEL_ID: modelId,
-        OPENSEARCH_ENDPOINT: collectionEndpoint,
-        OPENSEARCH_INDEX: vectorIndexName,
         KNOWLEDGE_BASE_ID: knowledgeBaseId,
         MEMORY_ID: memoryId,
         AWS_REGION: this.region,
+        // The agent verifies the forwarded access token against this pool
+        COGNITO_USER_POOL_ID: props.userPool.userPoolId,
+        COGNITO_CLIENT_ID: props.userPoolClient.userPoolClientId,
+        GUARDRAIL_ID: guardrail.attrGuardrailId,
+        GUARDRAIL_VERSION: guardrailVersion.attrVersion,
+        // Keep chat text out of traces: ADOT turns message capture on by
+        // default, and Strands records prompts, passages and replies on its
+        // spans unless redaction is opted into with an empty allow list.
+        // Spans keep timing, token counts and tool names.
+        OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: 'false',
+        OTEL_SEMCONV_STABILITY_OPT_IN: TRACE_REDACTION_OPT_IN,
       },
+      // Observability: traces from opentelemetry-instrument, plus logs
+      tracingEnabled: props.tracingEnabled ?? true,
+      loggingConfigs: [
+        {
+          logType: agentcore.LogType.APPLICATION_LOGS,
+          destination: agentcore.LoggingDestination.cloudWatchLogs(runtimeLogGroup),
+        },
+        {
+          logType: agentcore.LogType.USAGE_LOGS,
+          destination: agentcore.LoggingDestination.cloudWatchLogs(runtimeLogGroup),
+        },
+      ],
+      manageDeliveryResourcePolicy: false,
       // Lifecycle configuration
       lifecycleConfiguration: {
         idleRuntimeSessionTimeout: cdk.Duration.minutes(15),
@@ -78,70 +203,87 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       },
     });
 
-    // Grant permissions to invoke Bedrock models
-    // Use wildcard region for foundation models because cross-region inference
-    // profiles can route requests to any region where the model is available
+    // Grant permission to invoke only the configured model. A cross-Region
+    // inference profile (us., eu., apac., global., ...) routes to the
+    // foundation model in any of its Regions, so that ARN uses a "*" Region.
+    const profileMatch = /^(us|eu|apac|global|us-gov|jp|au|ca)\.(.+)$/.exec(modelId);
+    const modelResources = profileMatch
+      ? [
+          `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/${modelId}`,
+          `arn:aws:bedrock:*::foundation-model/${profileMatch[2]}`,
+        ]
+      : [`arn:aws:bedrock:${this.region}::foundation-model/${modelId}`];
     this.runtime.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
-        actions: [
-          'bedrock:InvokeModel',
-          'bedrock:InvokeModelWithResponseStream',
-        ],
-        resources: [
-          // Allow all regions for foundation models (cross-region inference)
-          'arn:aws:bedrock:*::foundation-model/*',
-          // Allow inference profiles in this account
-          `arn:aws:bedrock:*:${this.account}:inference-profile/*`,
-        ],
+        actions: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
+        resources: modelResources,
       })
     );
 
-    // Grant permissions to access OpenSearch Serverless
+    // Apply this template's guardrail, and only it
     this.runtime.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
-        actions: ['aoss:APIAccessAll'],
-        resources: [`arn:aws:aoss:${this.region}:${this.account}:collection/*`],
+        actions: ['bedrock:ApplyGuardrail'],
+        resources: [guardrail.attrGuardrailArn],
       })
     );
 
-    // Grant permissions to use Bedrock Knowledge Base Retrieve API
+    // Grant permission to search this template's knowledge base, and only it
     this.runtime.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
-        actions: [
-          'bedrock:Retrieve',
-          'bedrock:RetrieveAndGenerate',
-        ],
-        resources: [`arn:aws:bedrock:${this.region}:${this.account}:knowledge-base/*`],
+        actions: ['bedrock:Retrieve'],
+        resources: [knowledgeBaseArn],
       })
     );
 
-    // Grant permissions to use AgentCore Memory
+    // Retrieve on a knowledge base encrypted with a customer managed key needs
+    // kms:Decrypt on that key for the caller. Allow it through Bedrock only.
     this.runtime.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
-        actions: [
-          'bedrock-agentcore:CreateEvent',
-          'bedrock-agentcore:GetEvent',
-          'bedrock-agentcore:DeleteEvent',
-          'bedrock-agentcore:ListEvents',
-        ],
-        resources: [`arn:aws:bedrock-agentcore:${this.region}:${this.account}:memory/*`],
+        actions: ['kms:Decrypt'],
+        resources: [encryptionKeyArn],
+        conditions: {
+          StringEquals: { 'kms:ViaService': `bedrock.${this.region}.amazonaws.com` },
+        },
       })
     );
 
-    // Grant KMS permissions for Memory encryption
+    // Grant permissions to use AgentCore Memory: record turns, read a session's
+    // turns back, and search long-term records (src/memory.py). The role is
+    // shared by every user, so per-user isolation is in the agent, which takes
+    // the actor from the verified token; the condition below keeps long-term
+    // search inside the per-actor namespaces the memory stack defines.
     this.runtime.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
-        actions: [
-          'kms:Encrypt',
-          'kms:Decrypt',
-          'kms:GenerateDataKey',
-        ],
-        resources: ['*'],
+        actions: ['bedrock-agentcore:CreateEvent', 'bedrock-agentcore:ListEvents'],
+        resources: [memoryArn],
+      })
+    );
+    this.runtime.addToRolePolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.ALLOW,
+        actions: ['bedrock-agentcore:RetrieveMemoryRecords'],
+        resources: [memoryArn],
+        conditions: {
+          StringLike: {
+            'bedrock-agentcore:namespace': ['/actors/*/facts', '/actors/*/preferences'],
+          },
+        },
+      })
+    );
+
+    // Grant KMS permissions for Memory encryption. RetrieveMemoryRecords
+    // also describes the key, and fails without kms:DescribeKey.
+    this.runtime.addToRolePolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.ALLOW,
+        actions: ['kms:Encrypt', 'kms:Decrypt', 'kms:GenerateDataKey', 'kms:DescribeKey'],
+        resources: [encryptionKeyArn],
         conditions: {
           StringEquals: {
             'kms:ViaService': `bedrock-agentcore.${this.region}.amazonaws.com`,
@@ -150,11 +292,82 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       })
     );
 
-    // Create the default endpoint
-    this.runtime.addEndpoint('default', {
-      version: '1',
-      description: 'Default endpoint for Knowledge Base RAG Agent',
-    });
+    // The chat Lambda invokes the runtime without a qualifier, so every call
+    // goes to the DEFAULT endpoint AgentCore manages; the stack adds no other.
+    // AgentCore writes the endpoint's stdout to
+    // /aws/bedrock-agentcore/runtimes/<runtime id>-DEFAULT, and creates the
+    // DEFAULT group itself while the runtime starts: unencrypted and kept
+    // forever. A LogGroup resource would race it and fail with AlreadyExists
+    // on a fresh deploy, so after the runtime exists, create each group if
+    // missing and set the template key and a one-week retention either way.
+    const runtimeKey = kms.Key.fromKeyArn(this, 'ImportedRuntimeLogKey', encryptionKeyArn);
+    const logSetupLogGroup = encryptedLogGroup(this, 'EndpointLogSetupLogGroup', runtimeKey);
+    for (const endpoint of ['DEFAULT']) {
+      const logGroupName = `/aws/bedrock-agentcore/runtimes/${this.runtime.agentRuntimeId}-${endpoint}`;
+      const logGroupArn = this.formatArn({
+        service: 'logs',
+        resource: 'log-group',
+        resourceName: `${logGroupName}:*`,
+        arnFormat: cdk.ArnFormat.COLON_RESOURCE_NAME,
+      });
+      const policy = cr.AwsCustomResourcePolicy.fromStatements([
+        new iam.PolicyStatement({
+          actions: [
+            'logs:CreateLogGroup',
+            'logs:AssociateKmsKey',
+            'logs:PutRetentionPolicy',
+            'logs:DeleteLogGroup',
+          ],
+          resources: [logGroupArn],
+        }),
+        // AssociateKmsKey checks the key with the caller's own credentials
+        new iam.PolicyStatement({
+          actions: ['kms:DescribeKey'],
+          resources: [encryptionKeyArn],
+        }),
+      ]);
+      const step = (id: string, call: cr.AwsSdkCall, onDelete?: cr.AwsSdkCall) => {
+        const resource = new cr.AwsCustomResource(this, `EndpointLogGroup${endpoint}${id}`, {
+          onCreate: call,
+          onUpdate: call,
+          onDelete,
+          policy,
+          logGroup: logSetupLogGroup,
+          installLatestAwsSdk: false,
+        });
+        resource.node.addDependency(this.runtime);
+        return resource;
+      };
+      const physicalResourceId = cr.PhysicalResourceId.of(logGroupName);
+      const create = step(
+        'Create',
+        {
+          service: 'CloudWatchLogs',
+          action: 'createLogGroup',
+          parameters: { logGroupName, kmsKeyId: encryptionKeyArn },
+          physicalResourceId,
+          ignoreErrorCodesMatching: 'ResourceAlreadyExistsException',
+        },
+        {
+          service: 'CloudWatchLogs',
+          action: 'deleteLogGroup',
+          parameters: { logGroupName },
+          ignoreErrorCodesMatching: 'ResourceNotFoundException',
+        }
+      );
+      step('Key', {
+        service: 'CloudWatchLogs',
+        action: 'associateKmsKey',
+        parameters: { logGroupName, kmsKeyId: encryptionKeyArn },
+        physicalResourceId,
+      }).node.addDependency(create);
+      step('Retention', {
+        service: 'CloudWatchLogs',
+        action: 'putRetentionPolicy',
+        parameters: { logGroupName, retentionInDays: 7 },
+        physicalResourceId,
+      }).node.addDependency(create);
+    }
 
     // Store runtime ID in SSM Parameter Store
     this.runtimeIdParameter = new ssm.StringParameter(this, 'RuntimeIdParameter', {
@@ -168,13 +381,6 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       parameterName: `${paramPrefix}/AgentCore/RuntimeArn`,
       description: 'AgentCore Runtime ARN for Knowledge Base RAG Agent',
       stringValue: this.runtime.agentRuntimeArn,
-    });
-
-    // Store endpoint name
-    new ssm.StringParameter(this, 'RuntimeEndpointParameter', {
-      parameterName: `${paramPrefix}/AgentCore/RuntimeEndpoint`,
-      description: 'AgentCore Runtime Endpoint for Knowledge Base RAG Agent',
-      stringValue: 'default',
     });
 
     // Store model ID

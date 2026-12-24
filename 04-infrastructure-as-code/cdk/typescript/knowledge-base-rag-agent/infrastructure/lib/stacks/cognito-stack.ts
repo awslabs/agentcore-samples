@@ -7,16 +7,17 @@ import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import * as path from 'path';
+import { encryptedLogGroup, importTemplateKey } from '../utils/shared-resources';
 
 /**
  * AWS CDK Stack for User Authentication with Amazon Cognito
- * 
+ *
  * This stack provides user authentication and authorization for the Bedrock Agent application:
  * - Cognito User Pool for user management and authentication
  * - User Pool Client for web application integration
  * - Identity Pool for AWS resource access with temporary credentials
  * - IAM roles for authenticated and unauthenticated users
- * 
+ *
  * SECURITY ENHANCEMENTS (T-1 - Credential Protection):
  * - Enhanced password policy (12+ characters, complexity requirements)
  * - Account recovery via email only to prevent enumeration
@@ -24,12 +25,12 @@ import * as path from 'path';
  * - User existence error prevention to prevent enumeration
  * - Token revocation capability for compromised sessions
  * - API rate limiting and Lambda concurrency controls (Tasks 9 & 3)
- * 
+ *
  * Note: Uses ESSENTIALS pricing tier for cost-effective educational deployment.
  * Advanced Security Mode (risk-based auth) requires STANDARD tier but is not
  * essential for demonstrating core Bedrock Agent patterns. Security is maintained
  * through multiple layers including strong policies and infrastructure controls.
- * 
+ *
  * The authentication system is designed to be simple yet secure, providing
  * the foundation for user-specific features and access control while protecting
  * against common authentication attacks per NIST SP 800-53 AC-7.
@@ -59,7 +60,9 @@ export class CognitoStack extends cdk.Stack {
     // This manages user accounts, passwords, and basic profile information
     this.userPool = new cognito.UserPool(this, 'UserPool', {
       userPoolName: `AgentCore-Users-${cdk.Stack.of(this).account}`, // Make name unique to avoid conflicts
-      selfSignUpEnabled: true, // Allow users to create accounts
+      // Only an administrator creates users. With self sign-up on, anyone who
+      // reads the public client ID from config.json could create an account.
+      selfSignUpEnabled: false,
       autoVerify: { email: true }, // Automatically verify email addresses
       signInAliases: { email: true }, // Allow sign-in with email
       standardAttributes: {
@@ -120,8 +123,9 @@ export class CognitoStack extends cdk.Stack {
     // Create User Pool Client with enhanced security settings (T-1)
     this.userPoolClient = this.userPool.addClient('WebClient', {
       userPoolClientName: 'AgentCoreTemplate-WebClient',
+      // The web console signs in with SRP (Amplify's default), so the password
+      // never leaves the browser; plain USER_PASSWORD_AUTH stays off.
       authFlows: {
-        userPassword: true,
         userSrp: true,
       },
       // Enhanced security settings to prevent credential stuffing (T-1)
@@ -130,32 +134,19 @@ export class CognitoStack extends cdk.Stack {
       accessTokenValidity: cdk.Duration.hours(1), // Short-lived access tokens
       idTokenValidity: cdk.Duration.hours(1), // Short-lived ID tokens
       refreshTokenValidity: cdk.Duration.days(30), // Longer-lived refresh tokens
-      oAuth: {
-        flows: {
-          authorizationCodeGrant: true,
-          implicitCodeGrant: true,
-        },
-        scopes: [cognito.OAuthScope.EMAIL, cognito.OAuthScope.OPENID, cognito.OAuthScope.PROFILE],
-        callbackUrls: [
-          'http://localhost:3000/callback',
-          'https://knowledge-base-rag-agent.aws/callback',
-        ],
-        logoutUrls: [
-          'http://localhost:3000/',
-          'https://knowledge-base-rag-agent.aws/',
-        ],
-      },
+      // The web console signs in through Amplify (SRP); there is no hosted
+      // UI, so no OAuth flows or redirect URLs
+      disableOAuth: true,
     });
 
     // Configure additional security settings on the User Pool Client (T-1)
     const cfnUserPoolClient = this.userPoolClient.node.defaultChild as cognito.CfnUserPoolClient;
-    
+
     // Enable token revocation for better security
     cfnUserPoolClient.addPropertyOverride('EnableTokenRevocation', true);
-    
+
     // Configure authentication flow policy to prevent certain attack vectors
     cfnUserPoolClient.addPropertyOverride('ExplicitAuthFlows', [
-      'ALLOW_USER_PASSWORD_AUTH',
       'ALLOW_USER_SRP_AUTH',
       'ALLOW_REFRESH_TOKEN_AUTH',
     ]);
@@ -216,12 +207,15 @@ export class CognitoStack extends cdk.Stack {
 
     // Create initial user for easy access
     this.initialUserEmail = 'admin@example.com';
-    
-    // Create Secrets Manager secret for initial user password
+
+    // Create Secrets Manager secret for the initial user's temporary password.
+    // Cognito makes the user replace it at first sign-in.
     // Password meets enhanced policy requirements: 12+ chars, uppercase, lowercase, digits, symbols
+    const templateKey = importTemplateKey(this);
     this.initialUserPasswordSecret = new secretsmanager.Secret(this, 'InitialUserPasswordSecret', {
       secretName: 'KnowledgeBaseRagAgent/InitialUserPassword',
       description: 'Initial user password for Knowledge Base RAG Agent',
+      encryptionKey: templateKey,
       generateSecretString: {
         secretStringTemplate: JSON.stringify({ username: this.initialUserEmail }),
         generateStringKey: 'password',
@@ -246,25 +240,24 @@ export class CognitoStack extends cdk.Stack {
 
     // Lambda function to create initial user
     const createUserFunction = new lambda.Function(this, 'CreateInitialUserFunction', {
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       handler: 'index.handler',
-      code: lambda.Code.fromAsset(path.resolve(__dirname, '../../src/functions/create-initial-user')),
+      code: lambda.Code.fromAsset(
+        path.resolve(__dirname, '../../src/functions/create-initial-user')
+      ),
       layers: [commonLayer],
       timeout: cdk.Duration.minutes(5),
       description: 'Creates initial Cognito user for the application',
       // T-3 DoS Protection: Set reserved concurrency for setup function (lower limit as it's used less frequently)
       reservedConcurrentExecutions: 5, // Lower limit for setup/configuration function
+      logGroup: encryptedLogGroup(this, 'CreateInitialUserLogGroup', templateKey),
     });
 
     // Grant permissions to manage Cognito users and read secrets
     createUserFunction.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
-        actions: [
-          'cognito-idp:AdminCreateUser',
-          'cognito-idp:AdminSetUserPassword',
-          'cognito-idp:AdminGetUser',
-        ],
+        actions: ['cognito-idp:AdminCreateUser'],
         resources: [this.userPool.userPoolArn],
       })
     );
@@ -273,10 +266,19 @@ export class CognitoStack extends cdk.Stack {
     createUserFunction.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
-        actions: [
-          'secretsmanager:GetSecretValue',
-        ],
+        actions: ['secretsmanager:GetSecretValue'],
         resources: [this.initialUserPasswordSecret.secretArn],
+      })
+    );
+    // The secret is encrypted with the template key; decrypt it only through Secrets Manager
+    createUserFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.ALLOW,
+        actions: ['kms:Decrypt'],
+        resources: [this.initialUserPasswordSecret.encryptionKey!.keyArn],
+        conditions: {
+          StringEquals: { 'kms:ViaService': `secretsmanager.${this.region}.amazonaws.com` },
+        },
       })
     );
 
@@ -284,6 +286,7 @@ export class CognitoStack extends cdk.Stack {
     new cdk.CustomResource(this, 'CreateInitialUser', {
       serviceToken: new cr.Provider(this, 'CreateInitialUserProvider', {
         onEventHandler: createUserFunction,
+        logGroup: encryptedLogGroup(this, 'CreateInitialUserProviderLogGroup', templateKey),
       }).serviceToken,
       properties: {
         UserPoolId: this.userPool.userPoolId,
@@ -293,8 +296,6 @@ export class CognitoStack extends cdk.Stack {
         Version: '2.1', // Increment to force re-execution after user deletion
       },
     });
-
-
 
     new ssm.StringParameter(this, 'InitialUserPasswordSecretArnParameter', {
       parameterName: `${paramPrefix}/InitialUserPasswordSecretArn`,
@@ -351,7 +352,5 @@ export class CognitoStack extends cdk.Stack {
       description: 'Initial user password secret ARN',
       exportName: `${this.stackName}-InitialUserPasswordSecretArn`,
     });
-
-
   }
 }

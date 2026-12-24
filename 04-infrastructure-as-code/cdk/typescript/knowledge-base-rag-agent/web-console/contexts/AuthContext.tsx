@@ -1,5 +1,19 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
-import { signIn as amplifySignIn, signOut as amplifySignOut, getCurrentUser, fetchAuthSession } from 'aws-amplify/auth';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  ReactNode,
+} from 'react';
+import {
+  signIn as amplifySignIn,
+  confirmSignIn,
+  signOut as amplifySignOut,
+  getCurrentUser,
+  fetchAuthSession,
+} from 'aws-amplify/auth';
 import { Hub } from 'aws-amplify/utils';
 import { useRouter } from 'next/router';
 
@@ -8,6 +22,8 @@ interface AuthContextType {
   isLoading: boolean;
   user: any;
   signIn: (username: string, password: string) => Promise<any>;
+  /** Finish a sign-in that Cognito answered with a new-password challenge */
+  completeNewPassword: (newPassword: string) => Promise<any>;
   signOut: () => Promise<void>;
   refreshSession: () => Promise<void>;
   error: string | null;
@@ -54,9 +70,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         setIsAuthenticated(true);
         setUser(user);
         return { success: true, user };
+      } else if (nextStep.signInStep === 'CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED') {
+        // The initial user signs in with a temporary password and must replace it
+        return { success: false, newPasswordRequired: true };
       } else {
-        // Handle additional steps if needed (MFA, etc.)
-        console.log('Additional sign-in steps required:', nextStep);
+        console.log('Additional sign-in steps required:', nextStep.signInStep);
         return { success: false, error: 'Additional authentication steps required' };
       }
     } catch (error) {
@@ -65,6 +83,21 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       return { success: false, error };
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const completeNewPassword = async (newPassword: string) => {
+    setError(null);
+    try {
+      const { isSignedIn } = await confirmSignIn({ challengeResponse: newPassword });
+      if (!isSignedIn) return { success: false, error: 'Sign-in not complete' };
+      const user = await getCurrentUser();
+      setIsAuthenticated(true);
+      setUser(user);
+      return { success: true, user };
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not set the new password');
+      return { success: false, error };
     }
   };
 
@@ -103,7 +136,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
     try {
       const session = await fetchAuthSession({ forceRefresh: true });
-      
+
       if (session.tokens) {
         console.log('Session refreshed successfully');
         refreshAttempts.current = 0; // Reset on success
@@ -112,12 +145,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       }
     } catch (error) {
       console.error('Error refreshing session:', error);
-      
+
       // Exponential backoff before retry
       const backoffDelay = Math.min(1000 * Math.pow(2, refreshAttempts.current), 30000);
-      
+
       if (refreshAttempts.current < maxRefreshAttempts) {
-        console.log(`Retrying refresh in ${backoffDelay}ms (attempt ${refreshAttempts.current}/${maxRefreshAttempts})`);
+        console.log(
+          `Retrying refresh in ${backoffDelay}ms (attempt ${refreshAttempts.current}/${maxRefreshAttempts})`
+        );
         setTimeout(() => {
           setIsRefreshing(false);
           refreshSession();
@@ -173,6 +208,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         isLoading,
         user,
         signIn,
+        completeNewPassword,
         signOut,
         refreshSession,
         error,

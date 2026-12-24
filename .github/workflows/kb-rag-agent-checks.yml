@@ -1,0 +1,51 @@
+name: Knowledge Base RAG Agent sample checks
+
+# Runs the sample's own documented checks (see its README, "Development
+# Checks") on any pull request that changes the sample.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "04-infrastructure-as-code/cdk/typescript/knowledge-base-rag-agent/**"
+      - ".github/workflows/kb-rag-agent-checks.yml"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: 04-infrastructure-as-code/cdk/typescript/knowledge-base-rag-agent
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.8"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test (builds the web console, then both Jest suites)
+        run: npm test
+
+      - name: Type check
+        run: npm run type-check
+
+      - name: Lint
+        run: npm run lint:check
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Agent tests
+        working-directory: 04-infrastructure-as-code/cdk/typescript/knowledge-base-rag-agent/infrastructure/agent
+        run: uv run --no-project --python 3.13 --with-requirements requirements.txt --with pytest python -m pytest -q tests

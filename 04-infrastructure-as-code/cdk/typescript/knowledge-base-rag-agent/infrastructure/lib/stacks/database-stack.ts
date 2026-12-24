@@ -3,6 +3,7 @@ import { Construct } from 'constructs';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
+import { importTemplateKey } from '../utils/shared-resources';
 
 export interface DatabaseStackProps extends cdk.StackProps {
   vpc: ec2.Vpc;
@@ -19,18 +20,12 @@ export class DatabaseStack extends cdk.Stack {
     // Set parameter prefix for SSM parameters
     const paramPrefix = '/AgentCoreTemplate';
 
-    // Create DynamoDB tables for Bedrock agent chat functionality
-    this.tables = {
-      // Chat history table - stores conversation history
-      chatHistory: new dynamodb.Table(this, 'ChatHistoryTable', {
-        tableName: 'AgentCore-ChatHistory',
-        partitionKey: { name: 'sessionId', type: dynamodb.AttributeType.STRING },
-        sortKey: { name: 'messageId', type: dynamodb.AttributeType.STRING },
-        billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-        removalPolicy: cdk.RemovalPolicy.RETAIN,
-        pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
-      }),
+    // The table is encrypted with the template's customer managed key
+    const encryptionKey = importTemplateKey(this);
 
+    // Conversation turns live in AgentCore Memory (agent/src/memory.py); this
+    // table only records which user owns each chat session.
+    this.tables = {
       // Sessions table - stores user session information with user-level access control
       sessions: new dynamodb.Table(this, 'SessionsTable', {
         tableName: 'AgentCore-Sessions',
@@ -38,16 +33,10 @@ export class DatabaseStack extends cdk.Stack {
         billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
         removalPolicy: cdk.RemovalPolicy.RETAIN,
         pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+        encryption: dynamodb.TableEncryption.CUSTOMER_MANAGED,
+        encryptionKey,
       }),
     };
-
-    // Add GSI to chat history table for querying by user
-    this.tables.chatHistory.addGlobalSecondaryIndex({
-      indexName: 'UserIdIndex',
-      partitionKey: { name: 'userId', type: dynamodb.AttributeType.STRING },
-      sortKey: { name: 'timestamp', type: dynamodb.AttributeType.STRING },
-      projectionType: dynamodb.ProjectionType.ALL,
-    });
 
     // Add GSI to sessions table for querying user sessions (for authorization)
     this.tables.sessions.addGlobalSecondaryIndex({

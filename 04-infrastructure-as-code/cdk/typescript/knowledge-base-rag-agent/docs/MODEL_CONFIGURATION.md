@@ -1,76 +1,85 @@
 # Model Configuration Guide
 
-This guide explains how to configure different foundation models with your Bedrock AgentCore Template, including cross-region inference profiles for improved availability.
+This guide explains how to configure different foundation models with your
+Bedrock AgentCore Template, including cross-Region inference profiles.
 
 ## Default Configuration
 
-This template uses **Claude Sonnet 4** with **cross-region inference profile**:
+This template uses **Claude Sonnet 5.5** through a **cross-Region inference
+profile**:
 
-```typescript
-// infrastructure/agent/src/agent.py
-model_id = 'us.anthropic.claude-sonnet-4-20250514-v1:0'
+```bash
+# Default when AGENTCORE_MODEL_ID is not set (infrastructure/bin/app.ts)
+AGENTCORE_MODEL_ID=us.anthropic.claude-sonnet-5-5
 ```
+
+The CDK app passes the model ID to the AgentCore Runtime and uses it to scope
+the runtime role's model permissions.
 
 ### Cross-Region Inference Profiles
 
-Cross-region inference profiles provide:
-- **Higher availability** - Automatically routes to available regions
-- **Better performance** - Uses the closest available region
-- **Simplified configuration** - Works across all Bedrock-supported regions
-- **Automatic failover** - Switches regions if one becomes unavailable
+Cross-Region inference profiles provide:
+
+- **Higher availability** - Bedrock routes each request to one of the profile's
+  Regions
+- **Higher throughput** - Requests can use capacity in more than one Region
+- **Simple configuration** - One ID covers every Region in the profile
 
 ## Supported Models
 
-### Anthropic Claude Models (Recommended)
+### Anthropic Claude Models
 
-| Model | Inference Profile | Description | Use Case |
-|-------|------------------|-------------|----------|
-| Claude Sonnet 4 | `us.anthropic.claude-sonnet-4-20250514-v1:0` | Latest Claude Sonnet (Default) | General purpose, best balance |
-| Claude 3.5 Sonnet v2 | `us.anthropic.claude-3-5-sonnet-20241022-v2:0` | Previous generation | Legacy compatibility |
-| Claude 3 Haiku | `us.anthropic.claude-3-haiku-20240307-v1:0` | Fast, cost-effective | Development, simple queries |
-| Claude 3 Opus | `us.anthropic.claude-3-opus-20240229-v1:0` | Highest quality | Complex reasoning tasks |
+| Model             | ID                               | Status in this sample                            |
+| ----------------- | -------------------------------- | ------------------------------------------------ |
+| Claude Sonnet 5.5 | `us.anthropic.claude-sonnet-5-5` | Default                                          |
+| Claude Sonnet 4.5 |                                  | LEGACY; plan to move off it                      |
+| Claude Sonnet 4   | `claude-sonnet-4-20250514`       | Retired; requests fail with an end-of-life error |
 
-### Amazon Titan Models
+Model lifecycles change. Check what is active in your Region before choosing a
+model:
 
-| Model | Inference Profile | Description |
-|-------|------------------|-------------|
-| Titan Text Premier | `us.amazon.titan-text-premier-v1:0` | Enterprise text generation |
-| Titan Text Express | `us.amazon.titan-text-express-v1` | Fast text generation |
+```bash
+aws bedrock list-foundation-models --by-provider anthropic \
+  --query 'modelSummaries[].{ModelId:modelId,Status:modelLifecycle.status}' \
+  --output table
+```
 
-For the complete list, visit the [AWS Bedrock Model Catalog](https://docs.aws.amazon.com/bedrock/latest/userguide/models-supported.html).
+For the complete list, visit the
+[AWS Bedrock Model Catalog](https://docs.aws.amazon.com/bedrock/latest/userguide/models-supported.html).
 
 ## Changing the Model
 
-### Update the Stack Configuration
+Set `AGENTCORE_MODEL_ID` before deploying, either in your shell or in
+`infrastructure/.env`:
 
-Edit `infrastructure/agent/src/agent.py`:
-
-```python
-# Change the default model
-model_id = os.environ.get('MODEL_ID', 'us.anthropic.claude-3-haiku-20240307-v1:0')
+```bash
+AGENTCORE_MODEL_ID=<inference profile ID or model ID>
 ```
 
 Then redeploy:
+
 ```bash
 ./scripts/deploy.sh
 ```
 
-### Using Environment Variables
-
-Set in `infrastructure/.env`:
-```bash
-BEDROCK_MODEL_ID=us.anthropic.claude-3-haiku-20240307-v1:0
-```
+You can pass an inference profile ID (with a `us.`, `eu.` or `global.` prefix)
+or a direct model ID (no prefix). The choice changes the IAM permissions the
+runtime gets; see [IAM Permissions](#iam-permissions).
 
 ## Regional Availability
 
 ### Cross-Region Profile Coverage
 
-| Profile Prefix | Regions Included |
-|---------------|------------------|
-| `us.*` | us-east-1, us-west-2, us-east-2, us-west-1 |
-| `eu.*` | eu-west-1, eu-west-2, eu-west-3, eu-central-1 |
-| `ap.*` | ap-southeast-1, ap-southeast-2, ap-northeast-1 |
+| Profile Prefix | Routes to                              |
+| -------------- | -------------------------------------- |
+| `us.*`         | Regions in the United States           |
+| `eu.*`         | Regions in Europe                      |
+| `global.*`     | Supported commercial Regions worldwide |
+
+The exact Regions differ per profile. See
+[Cross-Region Inference](https://docs.aws.amazon.com/bedrock/latest/userguide/cross-region-inference.html)
+or run
+`aws bedrock get-inference-profile --inference-profile-identifier <profile id>`.
 
 ### Model Access Requirements
 
@@ -78,51 +87,74 @@ Before using a model, request access in the Bedrock console:
 
 1. Go to **Amazon Bedrock** → **Model access**
 2. Click **Manage model access**
-3. Select desired models (e.g., Claude 3.5 Sonnet)
+3. Select desired models (e.g., Claude Sonnet 5.5)
 4. Click **Request model access**
 5. Wait for approval (usually instant)
 
-**Note**: Model access is per-region. Request access in each deployment region.
+**Note**: Model access is per-Region. Request access in each deployment Region.
 
 ## IAM Permissions
 
-Cross-region inference profiles require permissions for all regions:
+The runtime role may invoke only the configured model:
+
+- **Inference profile ID** (`us.`, `eu.` or `global.` prefix):
+  `inference-profile/<profile id>` in the deploy Region, plus
+  `foundation-model/<model id>` in any Region (`*`), because the profile can
+  route to any of its Regions.
+- **Direct model ID** (no prefix): `foundation-model/<model id>` in the deploy
+  Region only.
+
+For the default profile, the policy looks like:
 
 ```typescript
 new iam.PolicyStatement({
   effect: iam.Effect.ALLOW,
-  actions: [
-    'bedrock:InvokeModel',
-    'bedrock:InvokeModelWithResponseStream'
-  ],
+  actions: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'],
   resources: [
-    // IMPORTANT: Use wildcard for all regions
-    'arn:aws:bedrock:*::foundation-model/*',
-    // Inference profiles in your account region
-    `arn:aws:bedrock:${region}:${account}:inference-profile/*`
+    // The configured inference profile, in the deploy Region
+    `arn:aws:bedrock:${region}:${account}:inference-profile/us.anthropic.claude-sonnet-5-5`,
+    // The underlying model, in any Region the profile can route to
+    'arn:aws:bedrock:*::foundation-model/anthropic.claude-sonnet-5-5',
   ],
-})
+});
 ```
+
+A unit test fails if a role gets a wildcard grant, so don't widen these to
+`foundation-model/*`.
 
 ## Troubleshooting
 
 ### Common Issues
 
 **Access Denied Error**
-- **Cause**: Model access not granted or IAM permissions scoped to single region
-- **Solution**: Request model access in Bedrock console and update IAM policy to use `arn:aws:bedrock:*::foundation-model/*`
+
+- **Cause**: Model access not granted, or the model you are calling is not the
+  one in `AGENTCORE_MODEL_ID`
+- **Solution**: Request model access in the Bedrock console. To use another
+  model, change `AGENTCORE_MODEL_ID` and redeploy so the role's permissions
+  follow it.
+
+**Model Has Reached End of Life**
+
+- **Cause**: The configured model is retired (for example Claude Sonnet 4)
+- **Solution**: Set `AGENTCORE_MODEL_ID` to an active model, or unset it to use
+  the default, and redeploy the runtime stack
 
 **Model Not Found Error**
-- **Cause**: Wrong model ID or model not available in region
-- **Solution**: Verify model ID spelling and check availability in AWS Console → Bedrock → Model catalog
+
+- **Cause**: Wrong model ID or model not available in Region
+- **Solution**: Verify model ID spelling and check availability in AWS Console →
+  Bedrock → Model catalog
 
 **Slow Response Times**
-- **Solution**: Use Claude Haiku for faster responses or deploy closer to users
+
+- **Solution**: Check the request's trace in CloudWatch Transaction Search, or
+  use a smaller, faster model
 
 ### Checking Model Availability
 
 ```bash
-# List available models in your region
+# List available models in your Region
 aws bedrock list-foundation-models \
   --by-provider anthropic \
   --region us-west-2 \
@@ -132,19 +164,23 @@ aws bedrock list-foundation-models \
 
 ## Best Practices
 
-### Production Deployments
-- ✅ Use cross-region inference profiles for high availability
-- ✅ Request model access in all deployment regions
+### Deployments
+
+- ✅ Use cross-Region inference profiles for availability
+- ✅ Request model access in all deployment Regions
 - ✅ Set up CloudWatch alarms for model invocation errors
 - ✅ Test with multiple models to find the best fit
+- ✅ Watch model lifecycle status and move off LEGACY models before they retire
 
 ### Cost Optimization
-- ✅ Start with Claude Haiku for development/testing
+
+- ✅ Use a smaller model for development and testing
 - ✅ Monitor token usage in CloudWatch
 - ✅ Set up billing alerts for unexpected costs
 - ✅ Cache common responses at the application layer
 
 ### Security
+
 - ✅ Use IAM roles, never hardcode credentials
 - ✅ Apply least privilege to model access
 - ✅ Enable CloudTrail for audit logging

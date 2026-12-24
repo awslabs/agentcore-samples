@@ -9,8 +9,7 @@ Bedrock Agent application.
 
 ### Core Stacks
 
-- **AgentCoreApiStack**: API Gateway and Lambda functions for agent
-  interactions
+- **AgentCoreApiStack**: API Gateway and Lambda functions for agent interactions
 - **BedrockStack**: Bedrock agent configuration and model access
 - **WebHostingStack**: CloudFront distribution and S3 bucket for web console
 

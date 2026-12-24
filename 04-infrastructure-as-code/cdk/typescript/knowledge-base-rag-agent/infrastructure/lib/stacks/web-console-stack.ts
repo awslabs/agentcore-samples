@@ -1,11 +1,13 @@
 import * as cdk from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import * as s3 from 'aws-cdk-lib/aws-s3';
-import * as kms from 'aws-cdk-lib/aws-kms';
 import * as iam from 'aws-cdk-lib/aws-iam';
+import * as kms from 'aws-cdk-lib/aws-kms';
+import * as logs from 'aws-cdk-lib/aws-logs';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
+import { encryptedLogGroup, importAccessLogsBucket } from '../utils/shared-resources';
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import * as apigateway from 'aws-cdk-lib/aws-apigateway';
 import * as path from 'path';
@@ -42,7 +44,12 @@ export class WebConsoleStack extends cdk.Stack {
       encryptionKey: encryptionKey,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       removalPolicy: cdk.RemovalPolicy.DESTROY,
+      // The site is rebuilt from source on every deploy; empty the bucket on
+      // destroy, which otherwise fails on a non-empty bucket
+      autoDeleteObjects: true,
       enforceSSL: true, // Require SSL/TLS for all requests
+      serverAccessLogsBucket: importAccessLogsBucket(this),
+      serverAccessLogsPrefix: 'website-bucket/',
     });
 
     // Origin Access Control for CloudFront
@@ -64,9 +71,54 @@ export class WebConsoleStack extends cdk.Stack {
       bedrockApiGateway: apiGateway,
       webBucketOrigin: webBucketOrigin,
       apiStageName: 'v1',
+      // The site loads only its own scripts and talks only to its own /api
+      // path and Cognito. MUI injects style elements, hence 'unsafe-inline'
+      // for styles only.
+      contentSecurityPolicy: [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data:",
+        "font-src 'self' data:",
+        `connect-src 'self' https://cognito-idp.${this.region}.amazonaws.com https://cognito-identity.${this.region}.amazonaws.com`,
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "object-src 'none'",
+      ].join('; '),
     });
 
     const distribution = corsCloudFront.distribution;
+
+    // CloudFront access logs (standard logging v2) to an encrypted log group.
+    // CloudFront log deliveries can be created only in us-east-1, so a stack
+    // in another Region skips them and says so at synth.
+    if (this.region === 'us-east-1') {
+      const accessLogGroup = new logs.LogGroup(this, 'CloudFrontAccessLogGroup', {
+        logGroupName: '/aws/vendedlogs/cloudfront/knowledge-base-rag-agent',
+        encryptionKey,
+        retention: logs.RetentionDays.ONE_WEEK,
+        removalPolicy: cdk.RemovalPolicy.DESTROY,
+      });
+      const logSource = new logs.CfnDeliverySource(this, 'CloudFrontLogSource', {
+        name: 'knowledge-base-rag-agent-cloudfront',
+        logType: 'ACCESS_LOGS',
+        resourceArn: `arn:${this.partition}:cloudfront::${this.account}:distribution/${distribution.distributionId}`,
+      });
+      const logDestination = new logs.CfnDeliveryDestination(this, 'CloudFrontLogDestination', {
+        name: 'knowledge-base-rag-agent-cloudfront-logs',
+        destinationResourceArn: accessLogGroup.logGroupArn,
+      });
+      const logDelivery = new logs.CfnDelivery(this, 'CloudFrontLogDelivery', {
+        deliverySourceName: logSource.name,
+        deliveryDestinationArn: logDestination.attrArn,
+      });
+      logDelivery.addDependency(logSource);
+    } else {
+      cdk.Annotations.of(this).addWarning(
+        'CloudFront access logging is configured only when deploying to us-east-1.'
+      );
+    }
 
     // Create configuration file for the web app
     const webConfig = {
@@ -86,36 +138,36 @@ export class WebConsoleStack extends cdk.Stack {
       NEXT_PUBLIC_REGION: this.region,
     };
 
-    // Deploy all static website files in a single deployment
-    // S3 automatically detects content types based on file extensions
+    // Deploy the site and its config.json in one deployment. Pruning removes
+    // anything not in the sources, so a separate config deployment would lose
+    // config.json (and sign-in) every time the site was redeployed.
+    // S3 sets each file's content type from its extension.
     const websiteDeployment = new s3deploy.BucketDeployment(this, 'WebsiteDeployment', {
-      sources: [s3deploy.Source.asset(path.join(__dirname, '../../../web-console/build'))],
-      destinationBucket: websiteBucket,
-      memoryLimit: 512,
-      ephemeralStorageSize: cdk.Size.mebibytes(1024),
-    });
-
-    // Deploy config.json separately to ensure it has the correct content type
-    const configDeployment = new s3deploy.BucketDeployment(this, 'ConfigDeployment', {
-      sources: [s3deploy.Source.jsonData('config.json', webConfig)],
-      destinationBucket: websiteBucket,
-      prune: false, // Don't delete other files
-      contentType: 'application/json',
-      cacheControl: [
-        s3deploy.CacheControl.setPublic(),
-        s3deploy.CacheControl.maxAge(cdk.Duration.hours(1)),
+      sources: [
+        s3deploy.Source.asset(path.join(__dirname, '../../../web-console/build')),
+        s3deploy.Source.jsonData('config.json', webConfig),
       ],
+      destinationBucket: websiteBucket,
       memoryLimit: 512,
+      logGroup: encryptedLogGroup(this, 'WebsiteDeploymentLogGroup', encryptionKey),
       ephemeralStorageSize: cdk.Size.mebibytes(1024),
-      // Force redeploy by adding a comment
     });
 
-    // Ensure config is deployed after website files
-    configDeployment.node.addDependency(websiteDeployment);
-
-    // Grant KMS permissions to BucketDeployment Lambda functions
-    encryptionKey.grantEncryptDecrypt(websiteDeployment.handlerRole);
-    encryptionKey.grantEncryptDecrypt(configDeployment.handlerRole);
+    // The BucketDeployment handler writes the site to the KMS-encrypted
+    // bucket; allow the key only through S3
+    websiteDeployment.handlerRole.addToPrincipalPolicy(
+      new iam.PolicyStatement({
+        actions: [
+          'kms:Encrypt',
+          'kms:Decrypt',
+          'kms:ReEncrypt*',
+          'kms:GenerateDataKey*',
+          'kms:DescribeKey',
+        ],
+        resources: [encryptionKeyArn],
+        conditions: { StringEquals: { 'kms:ViaService': `s3.${this.region}.amazonaws.com` } },
+      })
+    );
 
     this.distributionUrl = `https://${distribution.distributionDomainName}`;
 

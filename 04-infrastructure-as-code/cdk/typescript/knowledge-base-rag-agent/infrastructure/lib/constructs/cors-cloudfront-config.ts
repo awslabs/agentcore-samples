@@ -10,6 +10,8 @@ export interface CorsCloudFrontConfigProps {
   allowedOrigins?: string[];
   webBucketOrigin: cloudfront.IOrigin;
   apiStageName?: string;
+  /** Content-Security-Policy header for every response */
+  contentSecurityPolicy: string;
 }
 
 export class CorsCloudFrontConfig extends Construct {
@@ -20,32 +22,46 @@ export class CorsCloudFrontConfig extends Construct {
 
     // Configuration for CloudFront and CORS
 
-    // Start with the provided origins or an empty array
-    let allowedOrigins = props.allowedOrigins || [];
-
-    // Always add localhost for development
-    allowedOrigins.push('http://localhost:3000');
-
-    // Remove duplicates
-    allowedOrigins = [...new Set(allowedOrigins)];
+    // The site and its API share one CloudFront origin, so browsers need no
+    // CORS for it. Allow other origins (a local dev server, say) only when
+    // passed in; never by default.
+    const allowedOrigins = [...new Set(props.allowedOrigins ?? [])];
 
     const corsHeadersPolicy = new cloudfront.ResponseHeadersPolicy(this, 'CorsHeadersPolicy', {
-      corsBehavior: {
-        accessControlAllowOrigins: allowedOrigins.length > 0 ? allowedOrigins : ['*'], // Use specific origins if available, otherwise allow all
-        accessControlAllowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-        accessControlAllowHeaders: [
-          'Content-Type',
-          'Authorization',
-          'X-Api-Key',
-          'X-Amz-Security-Token',
-          'Accept',
-          'Origin',
-          'Referer',
-          'User-Agent',
-        ],
-        accessControlAllowCredentials: true,
-        accessControlMaxAge: cdk.Duration.seconds(600),
-        originOverride: true,
+      ...(allowedOrigins.length > 0
+        ? {
+            corsBehavior: {
+              accessControlAllowOrigins: allowedOrigins,
+              accessControlAllowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+              accessControlAllowHeaders: [
+                'Content-Type',
+                'Authorization',
+                'X-AgentCore-Token',
+                'Accept',
+                'Origin',
+              ],
+              accessControlAllowCredentials: false,
+              accessControlMaxAge: cdk.Duration.seconds(600),
+              originOverride: true,
+            },
+          }
+        : {}),
+      securityHeadersBehavior: {
+        strictTransportSecurity: {
+          accessControlMaxAge: cdk.Duration.days(365),
+          includeSubdomains: true,
+          override: true,
+        },
+        contentTypeOptions: { override: true },
+        frameOptions: { frameOption: cloudfront.HeadersFrameOption.DENY, override: true },
+        referrerPolicy: {
+          referrerPolicy: cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN,
+          override: true,
+        },
+        contentSecurityPolicy: {
+          contentSecurityPolicy: props.contentSecurityPolicy,
+          override: true,
+        },
       },
     });
 
@@ -119,6 +135,25 @@ export class CorsCloudFrontConfig extends Construct {
       responseHeadersPolicy: corsHeadersPolicy,
     };
 
+    // The static export puts each page at <path>/index.html. Map page paths
+    // to those files at the edge, instead of distribution-wide error
+    // responses, which also turned API errors (403, 500) into 200 OK pages.
+    const pageRouting = new cloudfront.Function(this, 'PageRoutingFunction', {
+      comment: 'Serve <path>/index.html for page paths of the static site',
+      runtime: cloudfront.FunctionRuntime.JS_2_0,
+      code: cloudfront.FunctionCode.fromInline(`
+function handler(event) {
+  var request = event.request;
+  var uri = request.uri;
+  if (uri.endsWith('/')) {
+    request.uri = uri + 'index.html';
+  } else if (uri.split('/').pop().indexOf('.') === -1) {
+    request.uri = uri + '/index.html';
+  }
+  return request;
+}`),
+    });
+
     // Create the CloudFront distribution with S3 origin as default and API Gateway for API paths
     this.distribution = new cloudfront.Distribution(this, 'Distribution', {
       defaultBehavior: {
@@ -129,29 +164,12 @@ export class CorsCloudFrontConfig extends Construct {
         compress: true,
         cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
         responseHeadersPolicy: corsHeadersPolicy,
+        functionAssociations: [
+          { function: pageRouting, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST },
+        ],
       },
       additionalBehaviors: additionalBehaviors,
       defaultRootObject: 'index.html',
-      errorResponses: [
-        {
-          httpStatus: 403,
-          responseHttpStatus: 200,
-          responsePagePath: '/index.html',
-          ttl: cdk.Duration.seconds(300),
-        },
-        {
-          httpStatus: 404,
-          responseHttpStatus: 200,
-          responsePagePath: '/index.html',
-          ttl: cdk.Duration.seconds(300),
-        },
-        {
-          httpStatus: 500,
-          responseHttpStatus: 200,
-          responsePagePath: '/index.html',
-          ttl: cdk.Duration.seconds(300),
-        },
-      ],
     });
   }
 }

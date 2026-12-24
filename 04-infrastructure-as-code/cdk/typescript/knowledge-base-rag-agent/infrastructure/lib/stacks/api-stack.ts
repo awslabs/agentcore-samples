@@ -9,37 +9,43 @@ import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as path from 'path';
+import { importTemplateKey } from '../utils/shared-resources';
 // Note: Using standard CDK constructs instead of custom constructs for simplicity
 
 /**
  * API Gateway Stack with Comprehensive DoS Protection (T-3)
- * 
+ *
  * This stack implements multiple layers of protection against Denial of Service attacks:
- * 
- * 1. API Gateway Rate Limiting:
- *    - 100 requests/second per user (rate limit)
- *    - 200 requests burst capacity
- *    - 10,000 requests/day quota per user
- * 
+ *
+ * 1. API Gateway stage throttling: 100 requests/second, 200 burst. The
+ *    limit is shared by every caller, not per user, so one client can use
+ *    all of it; add AWS WAF rate-based rules for per-client limits.
+ *
  * 2. Lambda Reserved Concurrency:
  *    - Chat Function: 50 concurrent executions max
- *    - Health Check Function: 10 concurrent executions max
  *    - Setup Functions: 5 concurrent executions max
- * 
+ *
  * 3. Request Validation:
  *    - Input validation on all endpoints
  *    - Authentication required for sensitive endpoints
- * 
+ *
  * 4. Monitoring and Logging:
  *    - CloudWatch logging for all requests
  *    - Metrics enabled for monitoring
  *    - Rate limit configuration stored in SSM for monitoring
  */
 
+/** The REST API's name; CloudWatch reports API Gateway metrics under it. */
+export const API_NAME = 'Knowledge Base RAG Agent API';
+/** The API's only stage; also a metric dimension. */
+export const API_STAGE = 'v1';
+/** The chat Lambda's timeout; API Gateway ends any request at 29 seconds anyway. */
+export const CHAT_FUNCTION_TIMEOUT = cdk.Duration.seconds(30);
+
 export interface ApiStackProps extends cdk.StackProps {
   vpc: ec2.Vpc;
   userPool: cognito.UserPool;
-  corsEnabled?: boolean;
+  /** Exact origins allowed to call the API cross-origin; none by default. */
   corsOrigins?: string[];
 }
 
@@ -52,21 +58,23 @@ export class ApiStack extends cdk.Stack {
 
     // Set parameter prefix for SSM parameters
     const paramPrefix = '/AgentCoreTemplate';
+    const encryptionKey = importTemplateKey(this);
 
-    // Configure CORS options if enabled
-    const corsOptions = props.corsEnabled
+    // CORS is off by default: the web console and the API share one CloudFront
+    // origin. Explicit origins turn it on for cross-origin callers. The API takes
+    // bearer tokens in headers, never cookies, so credentials stay disallowed,
+    // and the preflight lists the headers the console actually sends.
+    const corsOrigins = props.corsOrigins ?? [];
+    if (corsOrigins.some(o => o === '*' || !/^https?:\/\/[^/\s*]+$/.test(o))) {
+      throw new Error('CORS_ORIGINS must be explicit origins such as https://app.example.com');
+    }
+    const corsOptions = corsOrigins.length
       ? {
           defaultCorsPreflightOptions: {
-            allowOrigins: props.corsOrigins || apigateway.Cors.ALL_ORIGINS,
-            allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-            allowHeaders: [
-              'Content-Type',
-              'Authorization',
-              'X-Api-Key',
-              'X-Amz-Security-Token',
-              'Accept',
-            ],
-            allowCredentials: true,
+            allowOrigins: corsOrigins,
+            allowMethods: ['GET', 'POST', 'OPTIONS'],
+            allowHeaders: ['Content-Type', 'Authorization', 'X-AgentCore-Token'],
+            allowCredentials: false,
             maxAge: cdk.Duration.seconds(600),
           },
         }
@@ -76,7 +84,9 @@ export class ApiStack extends cdk.Stack {
     const apiGatewayCloudWatchRole = new iam.Role(this, 'ApiGatewayCloudWatchRole', {
       assumedBy: new iam.ServicePrincipal('apigateway.amazonaws.com'),
       managedPolicies: [
-        iam.ManagedPolicy.fromAwsManagedPolicyName('service-role/AmazonAPIGatewayPushToCloudWatchLogs'),
+        iam.ManagedPolicy.fromAwsManagedPolicyName(
+          'service-role/AmazonAPIGatewayPushToCloudWatchLogs'
+        ),
       ],
     });
 
@@ -89,18 +99,26 @@ export class ApiStack extends cdk.Stack {
     const apiLogGroup = new logs.LogGroup(this, 'ApiLogGroup', {
       logGroupName: `/aws/apigateway/AgentCoreApi`,
       retention: logs.RetentionDays.ONE_WEEK,
+      encryptionKey,
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
     // Create the API with proper options
     this.api = new apigateway.RestApi(this, 'Api', {
-      restApiName: 'Knowledge Base RAG Agent API',
-      description: 'Core API for Knowledge Base RAG Agent (chat, knowledge base, agent interactions)',
+      restApiName: API_NAME,
+      description:
+        'Core API for Knowledge Base RAG Agent (chat, knowledge base, agent interactions)',
       deployOptions: {
-        stageName: 'v1',
+        stageName: API_STAGE,
         metricsEnabled: true,
+        // Stage-wide throttling applies to every caller. (A usage plan
+        // throttles only requests that send its API key.)
+        throttlingRateLimit: 100,
+        throttlingBurstLimit: 200,
         loggingLevel: apigateway.MethodLoggingLevel.INFO,
-        dataTraceEnabled: true,
+        // Full request/response logging would write chat messages and the
+        // X-AgentCore-Token header to CloudWatch Logs
+        dataTraceEnabled: false,
         accessLogDestination: new apigateway.LogGroupLogDestination(apiLogGroup),
         accessLogFormat: apigateway.AccessLogFormat.jsonWithStandardFields({
           caller: true,
@@ -122,39 +140,10 @@ export class ApiStack extends cdk.Stack {
       cognitoUserPools: [props.userPool],
     });
 
-    // Create usage plan for rate limiting (T-3 DoS Protection)
-    const usagePlan = this.api.addUsagePlan('DefaultUsagePlan', {
-      name: 'AgentCore-DefaultPlan',
-      description: 'Default usage plan with rate limiting for DoS protection (T-3)',
-      throttle: {
-        rateLimit: 100, // 100 requests per second per user (T-3 requirement)
-        burstLimit: 200, // Allow bursts up to 200 requests (T-3 requirement)
-      },
-      quota: {
-        limit: 10000, // 10,000 requests per day per user to prevent abuse
-        period: apigateway.Period.DAY,
-      },
-    });
-
-    // Create API key for usage plan tracking
-    const apiKey = this.api.addApiKey('DefaultApiKey', {
-      apiKeyName: 'AgentCore-DefaultKey',
-      description: 'Default API key for rate limiting and DoS protection',
-    });
-
-    // Associate API key with usage plan
-    usagePlan.addApiKey(apiKey);
-
-    // Associate usage plan with API stage for rate limiting
-    usagePlan.addApiStage({
-      stage: this.api.deploymentStage,
-    });
-
     // Create API resources with /api prefix for Bedrock Agent interactions
     const apiRoot = this.api.root.addResource('api');
     const chatResource = apiRoot.addResource('chat');
     const knowledgeBaseResource = apiRoot.addResource('knowledge-base');
-    const agentResource = apiRoot.addResource('agent');
 
     // Create chat endpoints with Lambda integration
     const chatInvokeResource = chatResource.addResource('invoke');
@@ -174,6 +163,7 @@ export class ApiStack extends cdk.Stack {
     const chatLambdaLogGroup = new logs.LogGroup(this, 'ChatLambdaLogGroup', {
       logGroupName: `/aws/lambda/AgentCoreApi-Chat`,
       retention: logs.RetentionDays.ONE_WEEK,
+      encryptionKey,
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
@@ -186,24 +176,20 @@ export class ApiStack extends cdk.Stack {
       this,
       `${paramPrefix}/Tables/sessionsTableName`
     );
-    const chatHistoryTableName = ssm.StringParameter.valueForStringParameter(
-      this,
-      `${paramPrefix}/Tables/chatHistoryTableName`
-    );
 
     // Create Lambda function for chat interactions with AgentCore Runtime
     // Using NodejsFunction for esbuild-based bundling (no Docker required)
     this.chatFunction = new NodejsFunction(this, 'ChatFunction', {
       functionName: 'AgentCoreApi-Chat',
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       handler: 'handler',
       entry: path.join(__dirname, '../../src/functions/chat/index.ts'),
       environment: {
         AGENTCORE_RUNTIME_ARN: agentCoreRuntimeArn,
         SESSIONS_TABLE: sessionsTableName,
-        CHAT_HISTORY_TABLE: chatHistoryTableName,
+        ALLOWED_ORIGINS: corsOrigins.join(','),
       },
-      timeout: cdk.Duration.seconds(30),
+      timeout: CHAT_FUNCTION_TIMEOUT,
       memorySize: 256,
       layers: [commonLayer],
       logGroup: chatLambdaLogGroup,
@@ -217,62 +203,58 @@ export class ApiStack extends cdk.Stack {
       },
     });
 
-    // Import shared policies from the shared resources stack
-    const bedrockAccessPolicyArn = ssm.StringParameter.valueForStringParameter(
-      this,
-      `${paramPrefix}/Policies/BedrockAccessPolicyArn`
-    );
-    const ssmParameterAccessPolicyArn = ssm.StringParameter.valueForStringParameter(
-      this,
-      `${paramPrefix}/Policies/SSMParameterAccessPolicyArn`
-    );
-
-    // Attach shared policies to the chat Lambda function
-    this.chatFunction.role?.addManagedPolicy(
-      iam.ManagedPolicy.fromManagedPolicyArn(this, 'BedrockAccessPolicy', bedrockAccessPolicyArn)
-    );
-    this.chatFunction.role?.addManagedPolicy(
-      iam.ManagedPolicy.fromManagedPolicyArn(this, 'SSMParameterAccessPolicy', ssmParameterAccessPolicyArn)
-    );
-
-    // Grant AgentCore Runtime invocation permissions
+    // The chat Lambda calls AgentCore Runtime over HTTPS with the user's
+    // Cognito access token (OAuth), so it needs no Bedrock or AgentCore IAM
+    // permissions. It only records and checks session ownership.
     this.chatFunction.addToRolePolicy(
       new iam.PolicyStatement({
-        effect: iam.Effect.ALLOW,
-        actions: [
-          'bedrock-agentcore:InvokeAgentRuntime',
-          'bedrock-agentcore:InvokeAgentRuntimeForUser',
-        ],
+        actions: ['dynamodb:PutItem', 'dynamodb:Query'],
         resources: [
-          `arn:aws:bedrock-agentcore:${this.region}:${this.account}:runtime/*`,
+          `arn:aws:dynamodb:${this.region}:${this.account}:table/${sessionsTableName}`,
+          `arn:aws:dynamodb:${this.region}:${this.account}:table/${sessionsTableName}/index/*`,
         ],
       })
     );
 
-    // Grant DynamoDB permissions to the chat Lambda function
+    // The tables are encrypted with the template key; use it only through DynamoDB
     this.chatFunction.addToRolePolicy(
       new iam.PolicyStatement({
-        actions: [
-          'dynamodb:PutItem',
-          'dynamodb:GetItem',
-          'dynamodb:UpdateItem',
-          'dynamodb:Query',
-          'dynamodb:Scan',
-        ],
-        resources: [
-          `arn:aws:dynamodb:${this.region}:${this.account}:table/${sessionsTableName}`,
-          `arn:aws:dynamodb:${this.region}:${this.account}:table/${sessionsTableName}/index/*`,
-          `arn:aws:dynamodb:${this.region}:${this.account}:table/${chatHistoryTableName}`,
-          `arn:aws:dynamodb:${this.region}:${this.account}:table/${chatHistoryTableName}/index/*`,
-        ],
+        actions: ['kms:Decrypt', 'kms:GenerateDataKey'],
+        resources: [encryptionKey.keyArn],
+        conditions: { StringEquals: { 'kms:ViaService': `dynamodb.${this.region}.amazonaws.com` } },
       })
     );
 
     // CORS preflight OPTIONS method is automatically added by defaultCorsPreflightOptions
     // No need to manually add OPTIONS method
 
+    // API Gateway rejects a malformed chat request before it reaches Lambda
+    const chatRequestModel = this.api.addModel('ChatRequestModel', {
+      contentType: 'application/json',
+      modelName: 'ChatRequest',
+      schema: {
+        schema: apigateway.JsonSchemaVersion.DRAFT4,
+        type: apigateway.JsonSchemaType.OBJECT,
+        required: ['message'],
+        additionalProperties: false,
+        properties: {
+          message: { type: apigateway.JsonSchemaType.STRING, minLength: 1, maxLength: 4000 },
+          // Omitted on a conversation's first message. API Gateway's validator
+          // rejects a null here even with type [string, null].
+          sessionId: { type: apigateway.JsonSchemaType.STRING, minLength: 33, maxLength: 256 },
+        },
+      },
+    });
+
+    // One validator for every route that takes the chat body
+    const bodyValidator = this.api.addRequestValidator('BodyValidator', {
+      validateRequestBody: true,
+      validateRequestParameters: true,
+    });
+
     // T-3 DoS Protection: Add method-level throttling for chat endpoint
     chatInvokeResource.addMethod('POST', new apigateway.LambdaIntegration(this.chatFunction), {
+      requestModels: { 'application/json': chatRequestModel },
       methodResponses: [
         {
           statusCode: '200',
@@ -284,60 +266,52 @@ export class ApiStack extends cdk.Stack {
       authorizer,
       authorizationType: apigateway.AuthorizationType.COGNITO,
       // Method-level throttling provides additional protection beyond usage plan
-      requestValidatorOptions: {
-        validateRequestBody: true,
-        validateRequestParameters: true,
-      },
+      requestValidator: bodyValidator,
     });
 
     // Create knowledge base endpoints
     const knowledgeBaseQueryResource = knowledgeBaseResource.addResource('query');
-    knowledgeBaseQueryResource.addMethod('POST', new apigateway.LambdaIntegration(this.chatFunction), {
-      methodResponses: [
+    knowledgeBaseQueryResource.addMethod(
+      'POST',
+      new apigateway.LambdaIntegration(this.chatFunction),
+      {
+        methodResponses: [
+          {
+            statusCode: '200',
+            responseModels: {
+              'application/json': apigateway.Model.EMPTY_MODEL,
+            },
+          },
+        ],
+        authorizer,
+        authorizationType: apigateway.AuthorizationType.COGNITO,
+        // Same handler and body as chat, so the same validation
+        requestModels: { 'application/json': chatRequestModel },
+        requestValidator: bodyValidator,
+      }
+    );
+
+    // Health checks answer from API Gateway itself: no Lambda to invoke and
+    // nothing that logs the request, its token or its claims.
+    const healthIntegration = new apigateway.MockIntegration({
+      requestTemplates: { 'application/json': '{"statusCode": 200}' },
+      integrationResponses: [
         {
           statusCode: '200',
-          responseModels: {
-            'application/json': apigateway.Model.EMPTY_MODEL,
+          responseTemplates: {
+            'application/json': JSON.stringify({
+              status: 'healthy',
+              timestamp: '$context.requestTime',
+              message: 'API Gateway is working correctly',
+            }),
           },
         },
       ],
-      authorizer,
-      authorizationType: apigateway.AuthorizationType.COGNITO,
-    });
-
-    // Create a simple health check Lambda for testing
-    const healthCheckLambda = new lambda.Function(this, 'HealthCheckFunction', {
-      functionName: 'AgentCoreApi-HealthCheck',
-      runtime: lambda.Runtime.NODEJS_20_X,
-      handler: 'index.handler',
-      code: lambda.Code.fromInline(`
-        exports.handler = async (event) => {
-          console.log('Health check called:', JSON.stringify(event, null, 2));
-          return {
-            statusCode: 200,
-            headers: {
-              'Content-Type': 'application/json',
-              'Access-Control-Allow-Origin': '*',
-              'Access-Control-Allow-Methods': 'OPTIONS,GET',
-              'Access-Control-Allow-Headers': 'Content-Type'
-            },
-            body: JSON.stringify({
-              status: 'healthy',
-              timestamp: new Date().toISOString(),
-              message: 'API Gateway is working correctly'
-            })
-          };
-        };
-      `),
-      timeout: cdk.Duration.seconds(10),
-      memorySize: 128,
-      // T-3 DoS Protection: Set reserved concurrency for health check function
-      reservedConcurrentExecutions: 10, // Lower limit for health check function
     });
 
     // Create health check endpoint (no auth required for testing)
     const healthResource = apiRoot.addResource('health');
-    healthResource.addMethod('GET', new apigateway.LambdaIntegration(healthCheckLambda), {
+    healthResource.addMethod('GET', healthIntegration, {
       methodResponses: [
         {
           statusCode: '200',
@@ -350,37 +324,7 @@ export class ApiStack extends cdk.Stack {
 
     // Create authenticated health check endpoint to test Cognito auth
     const authHealthResource = apiRoot.addResource('auth-health');
-    authHealthResource.addMethod('GET', new apigateway.LambdaIntegration(healthCheckLambda), {
-      methodResponses: [
-        {
-          statusCode: '200',
-          responseModels: {
-            'application/json': apigateway.Model.EMPTY_MODEL,
-          },
-        },
-      ],
-      authorizer,
-      authorizationType: apigateway.AuthorizationType.COGNITO,
-    });
-
-    // Create agent status endpoint
-    const agentStatusResource = agentResource.addResource('status');
-    agentStatusResource.addMethod('GET', new apigateway.LambdaIntegration(this.chatFunction), {
-      methodResponses: [
-        {
-          statusCode: '200',
-          responseModels: {
-            'application/json': apigateway.Model.EMPTY_MODEL,
-          },
-        },
-      ],
-      authorizer,
-      authorizationType: apigateway.AuthorizationType.COGNITO,
-    });
-
-    // Create chat history endpoint
-    const chatHistoryResource = chatResource.addResource('history');
-    chatHistoryResource.addMethod('GET', new apigateway.LambdaIntegration(this.chatFunction), {
+    authHealthResource.addMethod('GET', healthIntegration, {
       methodResponses: [
         {
           statusCode: '200',
@@ -398,17 +342,6 @@ export class ApiStack extends cdk.Stack {
       principal: new iam.ServicePrincipal('apigateway.amazonaws.com'),
       sourceArn: this.api.arnForExecuteApi(),
     });
-
-    healthCheckLambda.addPermission('ApiGatewayInvokeHealth', {
-      principal: new iam.ServicePrincipal('apigateway.amazonaws.com'),
-      sourceArn: this.api.arnForExecuteApi(),
-    });
-
-
-
-
-
-
 
     // Outputs
     // Store chat function name in SSM Parameter Store for monitoring
@@ -444,12 +377,11 @@ export class ApiStack extends cdk.Stack {
       parameterName: `${paramPrefix}/RateLimitConfig`,
       description: 'API Gateway rate limiting configuration for DoS protection (T-3)',
       stringValue: JSON.stringify({
+        scope: 'stage, shared by all callers',
         rateLimit: 100,
         burstLimit: 200,
-        dailyQuota: 10000,
         lambdaConcurrency: {
           chatFunction: 50,
-          healthCheckFunction: 10,
         },
       }),
     });

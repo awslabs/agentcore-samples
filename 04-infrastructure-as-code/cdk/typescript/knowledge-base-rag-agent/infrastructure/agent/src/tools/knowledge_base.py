@@ -9,6 +9,7 @@ import logging
 import os
 
 import boto3
+from botocore.exceptions import BotoCoreError, ClientError
 from strands.tools import tool
 
 logger = logging.getLogger(__name__)
@@ -59,11 +60,12 @@ def search_knowledge_base(query: str, max_results: int = 5) -> str:
     client = get_bedrock_agent_client()
 
     try:
-        # Use Bedrock KB Retrieve API for semantic search
+        # Managed knowledge bases take managedSearchConfiguration, not
+        # vectorSearchConfiguration: Bedrock picks the search strategy.
         response = client.retrieve(
             knowledgeBaseId=knowledge_base_id,
             retrievalQuery={"text": query},
-            retrievalConfiguration={"vectorSearchConfiguration": {"numberOfResults": max_results}},
+            retrievalConfiguration={"managedSearchConfiguration": {"numberOfResults": max_results}},
         )
 
         results = response.get("retrievalResults", [])
@@ -99,14 +101,17 @@ def search_knowledge_base(query: str, max_results: int = 5) -> str:
 
         return "\n---\n".join(formatted_results)
 
+    # Return generic messages: the model relays tool output to the user, and
+    # AWS error text names roles, key ARNs and resource IDs. Details go to
+    # the agent's logs only.
     except client.exceptions.ResourceNotFoundException:
-        logger.error(f"Knowledge base not found: {knowledge_base_id}")
-        return f"Error: Knowledge base '{knowledge_base_id}' not found. Please verify the knowledge base exists."
+        logger.exception("Knowledge base not found: %s", knowledge_base_id)
+        return "Error: the knowledge base was not found."
 
-    except client.exceptions.ValidationException as e:
-        logger.error(f"Validation error searching knowledge base: {e}")
-        return f"Error: Invalid search request - {str(e)}"
+    except client.exceptions.ValidationException:
+        logger.exception("Knowledge base rejected the search request")
+        return "Error: the knowledge base rejected the search request."
 
-    except Exception as e:
-        logger.error(f"Error searching knowledge base: {e}")
-        return f"Error searching knowledge base: {str(e)}"
+    except (BotoCoreError, ClientError):
+        logger.exception("Knowledge base search failed")
+        return "Error: the knowledge base search failed. Details are in the agent logs."

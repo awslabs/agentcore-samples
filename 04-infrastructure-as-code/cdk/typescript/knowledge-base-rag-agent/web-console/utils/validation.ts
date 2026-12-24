@@ -28,9 +28,10 @@ export const sanitizeInput = (input: string): string => {
   if (!input) return '';
 
   // Encode HTML entities - this prevents XSS by making all HTML inert
-  let sanitized = input.replace(/[&<>"'`=/]/g, (char) => HTML_ENTITIES[char] || char);
+  let sanitized = input.replace(/[&<>"'`=/]/g, char => HTML_ENTITIES[char] || char);
 
   // Remove control characters (non-printable)
+  // eslint-disable-next-line no-control-regex -- stripping control characters is the intent
   sanitized = sanitized.replace(/[\u0000-\u001F\u007F-\u009F]/g, '');
 
   return sanitized.trim();
@@ -54,36 +55,27 @@ export const sanitizeToPlainText = (input: string): string => {
   return sanitized.trim();
 };
 
+/** Longest prompt the chat API and the agent accept (MAX_PROMPT_LENGTH in the agent). */
+export const MAX_PROMPT_LENGTH = 4000;
+
 /**
- * Validate chat input for length and content
- * @param input - User input to validate
+ * Validate a chat prompt as typed. The prompt is sent to the agent unchanged:
+ * encoding it here would change what the model reads ("a/b" would arrive as
+ * "a&#x2F;b"). Display is safe without it, because React escapes the user's
+ * own text and replies render as Markdown with raw HTML disabled
+ * (components/MessageContent.tsx).
+ * @param input - The prompt as typed
  * @returns Validation result with error message if invalid
  */
 export const validateChatInput = (input: string): { valid: boolean; error?: string } => {
-  const sanitized = sanitizeInput(input);
+  const prompt = (input || '').trim();
 
-  // Check if empty after sanitization
-  if (!sanitized || sanitized.trim().length === 0) {
+  if (prompt.length === 0) {
     return { valid: false, error: 'Message cannot be empty' };
   }
 
-  // Check maximum length (4000 characters)
-  if (sanitized.length > 4000) {
-    return { valid: false, error: 'Message too long (maximum 4000 characters)' };
-  }
-
-  // Check for excessive special characters (potential injection attempt)
-  const specialCharCount = (sanitized.match(/[^a-zA-Z0-9\s.,!?;:()\-'"]/g) || []).length;
-  const specialCharRatio = specialCharCount / sanitized.length;
-
-  if (specialCharRatio > 0.5) {
-    return { valid: false, error: 'Message contains too many special characters' };
-  }
-
-  // Check for repeated characters (potential spam)
-  const repeatedChars = sanitized.match(/(.)\1{10,}/g);
-  if (repeatedChars) {
-    return { valid: false, error: 'Message contains excessive repeated characters' };
+  if (prompt.length > MAX_PROMPT_LENGTH) {
+    return { valid: false, error: `Message too long (maximum ${MAX_PROMPT_LENGTH} characters)` };
   }
 
   return { valid: true };
@@ -110,7 +102,10 @@ export const validateUsername = (username: string): { valid: boolean; error?: st
   // Only allow alphanumeric, underscore, hyphen, and period
   const validPattern = /^[a-zA-Z0-9._-]+$/;
   if (!validPattern.test(username)) {
-    return { valid: false, error: 'Username can only contain letters, numbers, dots, underscores, and hyphens' };
+    return {
+      valid: false,
+      error: 'Username can only contain letters, numbers, dots, underscores, and hyphens',
+    };
   }
 
   return { valid: true };

@@ -12,13 +12,13 @@
   "scripts": {
     "postinstall": "npm install --prefix infrastructure/src/functions/layers/common/nodejs",
     "build": "npm run build --workspaces",
-    "test": "npm run test --workspaces",
+    "test": "npm run build --workspace=web-console && npm run test --workspaces --if-present",
     "test:e2e": "cd web-console && npm run test:e2e",
     "lint": "eslint . --fix",
     "lint:check": "eslint .",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,yml,yaml}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,yml,yaml}\"",
-    "type-check": "tsc --noEmit && npm run type-check --workspaces",
+    "type-check": "tsc --noEmit && npm run type-check --workspaces --if-present",
     "quality:check": "npm run lint:check && npm run format:check && npm run type-check",
     "quality:fix": "npm run lint && npm run format",
     "audit:fix": "npm audit fix && cd infrastructure && npm audit fix && cd ../web-console && npm audit fix && cd ../infrastructure/src/functions && npm audit fix && cd ../../..",
@@ -58,5 +58,9 @@
     "template"
   ],
   "author": "Your Name",
-  "license": "MIT"
+  "license": "Apache-2.0",
+  "overrides": {
+    "postcss": "8.5.35",
+    "parse5": "8.1.1"
+  }
 }

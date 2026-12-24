@@ -32,7 +32,7 @@
     "@types/node": "^22.7.0",
     "@typescript-eslint/eslint-plugin": "^8.15.0",
     "@typescript-eslint/parser": "^8.15.0",
-    "aws-cdk": "^2.236.0",
+    "aws-cdk": "^2.1151.0",
     "cdk-nag": "^2.37.55",
     "esbuild": "0.27.2",
     "eslint": "^9.15.0",
@@ -46,10 +46,9 @@
     "typescript": "^5.6.0"
   },
   "dependencies": {
-    "@aws-cdk/aws-bedrock-agentcore-alpha": "2.236.0-alpha.0",
     "@aws-lambda-powertools/logger": "^2.0.0",
-    "aws-cdk-lib": "^2.236.0",
-    "constructs": "^10.4.2",
+    "aws-cdk-lib": "^2.279.0",
+    "constructs": "^10.5.0",
     "dotenv": "^16.3.1",
     "source-map-support": "^0.5.21"
   }
