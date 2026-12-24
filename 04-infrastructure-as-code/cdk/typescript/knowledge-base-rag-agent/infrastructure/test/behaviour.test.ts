@@ -57,6 +57,25 @@ describe('default deployment', () => {
     expect(ofType('AWS::BedrockAgentCore::RuntimeEndpoint')).toHaveLength(0);
   });
 
+  it('lets the runtime search long-term memory, which describes the memory key', () => {
+    // RetrieveMemoryRecords fails with "Missing permission for encryption key"
+    // unless the role can call kms:DescribeKey through AgentCore; ListEvents
+    // needs only Decrypt, so short-term memory works without it.
+    const statements = ofType('AWS::IAM::Policy')
+      .filter(r => r.where.startsWith('AgentCoreRuntimeStack/'))
+      .flatMap(r => r.props.PolicyDocument.Statement as any[]);
+    const memoryKey = statements.filter(st => {
+      const via = st.Condition?.StringEquals?.['kms:ViaService'];
+      return typeof via === 'string'
+        ? via.startsWith('bedrock-agentcore.')
+        : JSON.stringify(via ?? '').includes('bedrock-agentcore.');
+    });
+    expect(memoryKey).toHaveLength(1);
+    expect([memoryKey[0].Action].flat()).toEqual(
+      expect.arrayContaining(['kms:Decrypt', 'kms:GenerateDataKey', 'kms:DescribeKey'])
+    );
+  });
+
   it('watches the API and the chat function by the names they are deployed with', () => {
     const [api] = ofType('AWS::ApiGateway::RestApi');
     expect(api.props.Name).toBe(API_NAME);

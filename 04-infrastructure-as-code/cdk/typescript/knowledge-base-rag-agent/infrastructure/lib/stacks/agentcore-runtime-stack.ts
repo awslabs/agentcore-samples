@@ -276,11 +276,12 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       })
     );
 
-    // Grant KMS permissions for Memory encryption
+    // Grant KMS permissions for Memory encryption. RetrieveMemoryRecords
+    // also describes the key, and fails without kms:DescribeKey.
     this.runtime.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
-        actions: ['kms:Encrypt', 'kms:Decrypt', 'kms:GenerateDataKey'],
+        actions: ['kms:Encrypt', 'kms:Decrypt', 'kms:GenerateDataKey', 'kms:DescribeKey'],
         resources: [encryptionKeyArn],
         conditions: {
           StringEquals: {
