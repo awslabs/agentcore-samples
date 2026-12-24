@@ -1,0 +1,881 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: "Credit review assistant sample, services stack: Example Credit Bureau (synthetic) and AnyCompany Lending's loan origination system (LOS, synthetic). Two Regional REST APIs with AWS_IAM on every method. Synthetic data only."
+
+# scripts/03_services.sh renders this template (services/stack_tool.py render): it replaces the eight zeros in
+# the two Deployment names and in the DeploymentHash output with the first 8 hex digits of a SHA-256 of the
+# template and every parameter value. So any change of either, a newly named principal included, makes new
+# deployments, which a resource-policy change needs before it takes effect.
+#
+# Gate first. Each function starts as a stub that answers 503 and touches no data, and the tables start
+# empty. Only after the gate checks pass does 03_services.sh install services/bureau.py and
+# services/loan_system.py, byte for byte (aws lambda update-function-code; `check` compares CodeSha256), and
+# then load the synthetic data. Before it updates an existing stack, it puts the stubs back. The handlers
+# aren't inline: with both of them inline, this template would be about 80,000 bytes, over
+# CloudFormation's 51,200-byte limit for a template body.
+#
+# Who may call each route. API Gateway lets a caller of this account in when its own IAM policy or the
+# resource policy allows the call and no Deny applies. The Allow statements below name the account root with
+# an aws:PrincipalArn condition, which delegates to the caller's IAM policies: they record who is meant to
+# call and grant nothing alone. So every caller needs its own identity grant: you, your IAM permissions; the
+# Box gateway's role, agentcore/credit-apis-policy.json (03_services.sh connect); the two underwriter roles,
+# UnderwriterInvokePolicy. Only the Deny statements limit callers, administrators included: OnlyNamedCallers
+# refuses every path of its API to each principal that the API doesn't name, and the per-route Denies refuse
+# each route to the named principals it isn't for:
+#   bureau GET  /v1/subscriber, /v1/reports/{id}                          you, the Box gateway's role
+#   bureau POST /v1/reports/{id}/dispute, .../freeze                      no one (consumer-side in a real bureau)
+#   LOS    POST /v1/applications/{id}/evaluation, .../recommendation      you, the Box gateway's role
+#   LOS    POST /v1/applications/{id}/decision, GET /v1/applications/{id} the two underwriter roles
+# The conditions compare ARNs, not unique IDs: a role deleted and created again with the same name and path
+# passes them again, and the LOS's role-name check too. The stack's roles have generated names.
+#
+# The trust boundary is your account's administrators. A principal of this account whose IAM policy allows
+# lambda:InvokeFunction can invoke the functions directly, with an event of its choosing (requestContext
+# included), past IAM authorization, the resource policies and the request validators; one with DynamoDB
+# permissions can read and write the tables. The functions' resource policies let only their own API invoke
+# them (SourceArn, SourceAccount): that limits API Gateway, not the IAM principals of your account.
+#
+# Account level: the first REST API in an account makes API Gateway create the service-linked role
+# AWSServiceRoleForAPIGateway, with your credentials. Deleting this stack leaves it, and other APIs may use
+# it; 03_services.sh delete says how to delete it.
+
+Parameters:
+  DeployerPrincipalArn:
+    Type: String
+    Description: "You: the IAM role or user ARN, with its path, of the credentials that deploy the stack. Under agentcore dev, Box signs the agent's calls with this identity; the checks sign with it; only it may assume the stack's roles. 03_services.sh fills it in."
+    AllowedPattern: '^arn:aws[a-z-]*:iam::[0-9]{12}:(role|user)/[\w+=,.@/-]+$'
+  GatewayRoleArn:
+    Type: String
+    Default: ""
+    Description: "The Box gateway's role, which signs the agent's bureau and LOS calls on AgentCore Runtime (bedrock-agentcore-control get-gateway .roleArn). Empty until 03_services.sh allow-gateway names it. It needs its own grant too: agentcore/credit-apis-policy.json."
+    AllowedPattern: '^$|^arn:aws[a-z-]*:iam::[0-9]{12}:role/[\w+=,.@/-]+$'
+  TlsPolicy:
+    Type: String
+    Default: SecurityPolicy_TLS13_1_2_PFS_PQ_2025_09
+    AllowedValues: [SecurityPolicy_TLS13_1_2_PFS_PQ_2025_09, SecurityPolicy_TLS13_1_2_2021_06]
+    Description: "The APIs' TLS policy, set at creation: TLS 1.3, and TLS 1.2 with forward secrecy only (the default), or also RSA key exchange."
+  EndpointAccessMode:
+    Type: String
+    Default: STRICT
+    AllowedValues: [STRICT, BASIC]
+    Description: "STRICT checks the endpoint type and SNI host matching. Choose at creation: STRICT to BASIC makes the endpoint unavailable for about 15 minutes."
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365]
+    Description: "Days that CloudWatch Logs keeps the two functions' log lines."
+
+Rules:
+  SeparateCallers:
+    Assertions:
+      - Assert: !Not [!Equals [!Ref DeployerPrincipalArn, !Ref GatewayRoleArn]]
+        AssertDescription: "You and the Box gateway's role must be different principals."
+
+Conditions:
+  HasGatewayRole: !Not [!Equals [!Ref GatewayRoleArn, ""]]
+
+Resources:
+  # --- Data stores: private (IAM only, no resource policy), on demand. Encrypted at rest with an AWS owned
+  # key, DynamoDB's default. No point-in-time recovery: it would keep the synthetic data after teardown. ----
+  BureauTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+
+  LoanSystemTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+
+  BureauLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+
+  LoanSystemLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+
+  # --- Functions. Through API Gateway, each is invoked by its own API only (the permissions further down);
+  # no function URL. See the header on direct invocation by principals of this account. ------------------
+  BureauFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: bureau-function
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: OwnLogGroupOnly
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt BureauLogGroup.Arn
+              # A first pull writes the inquiry and its mark on the report in one TransactWriteItems, which
+              # these item actions authorize.
+              - Sid: BureauItems
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem]
+                Resource: !GetAtt BureauTable.Arn
+
+  LoanSystemFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: loan-system-function
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: OwnLogGroupOnly
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt LoanSystemLogGroup.Arn
+              # Its writes are puts, conditional where the LOS keeps one item per application.
+              - Sid: LoanSystemItems
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Query]
+                Resource: !GetAtt LoanSystemTable.Arn
+              # The bureau keys each report REPORT#<application ID>, and its other items (inquiries,
+              # disputes, freezes) under other prefixes, so the LOS reads delivered reports only.
+              - Sid: DeliveredReportsOnly
+                Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !GetAtt BureauTable.Arn
+                Condition:
+                  ForAllValues:StringLike:
+                    dynamodb:LeadingKeys: ["REPORT#APP-*"]
+                  "Null":
+                    dynamodb:LeadingKeys: "false"
+
+  BureauFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Description: "Example Credit Bureau (synthetic): the bureau API's handler"
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: index.handler
+      MemorySize: 256
+      Timeout: 10
+      Role: !GetAtt BureauFunctionRole.Arn
+      LoggingConfig:
+        LogFormat: Text
+        LogGroup: !Ref BureauLogGroup
+      Environment:
+        Variables:
+          BUREAU_TABLE: !Ref BureauTable
+      Code:
+        ZipFile: |
+          import json
+          def handler(event, context):
+              body = {"error": "not_installed", "rule": "03_services.sh installs services/bureau.py after the gate checks"}
+              return {"statusCode": 503, "headers": {"content-type": "application/json", "x-sample-service": "bureau-stub"}, "body": json.dumps(body)}
+
+  LoanSystemFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Description: "AnyCompany Lending's loan origination system (synthetic): the LOS API's handler and credit policy v1"
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: index.handler
+      MemorySize: 256
+      Timeout: 10
+      Role: !GetAtt LoanSystemFunctionRole.Arn
+      LoggingConfig:
+        LogFormat: Text
+        LogGroup: !Ref LoanSystemLogGroup
+      Environment:
+        Variables:
+          LOS_TABLE: !Ref LoanSystemTable
+          BUREAU_TABLE: !Ref BureauTable
+          DESK_ROLE_ARN: !GetAtt DeskUnderwriterRole.Arn
+          SENIOR_ROLE_ARN: !GetAtt SeniorUnderwriterRole.Arn
+      Code:
+        ZipFile: |
+          import json
+          def handler(event, context):
+              body = {"error": "not_installed", "rule": "03_services.sh installs services/loan_system.py after the gate checks"}
+              return {"statusCode": 503, "headers": {"content-type": "application/json", "x-sample-service": "los-stub"}, "body": json.dumps(body)}
+
+  # --- People's roles: each trusts only you, the deployer. -------------------------------------------------
+  DeskUnderwriterRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: "Desk underwriter (synthetic): decides applications up to 25,000 USD in the sample LOS. Only the deployer may assume it, and only with a source identity."
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TheDeployerWithASourceIdentity
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: [sts:AssumeRole, sts:SetSourceIdentity]
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: !Ref DeployerPrincipalArn
+              StringLike:
+                sts:SourceIdentity: "*"
+
+  SeniorUnderwriterRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: "Senior underwriter (synthetic): decides applications at any amount in the sample LOS. Only the deployer may assume it, and only with a source identity."
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TheDeployerWithASourceIdentity
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: [sts:AssumeRole, sts:SetSourceIdentity]
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: !Ref DeployerPrincipalArn
+              StringLike:
+                sts:SourceIdentity: "*"
+
+  # A separate resource: inline, the roles would need the LOS API's ID while the API's policy needs the roles.
+  UnderwriterInvokePolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: underwriter-routes
+      Roles: [!Ref DeskUnderwriterRole, !Ref SeniorUnderwriterRole]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DecisionAndRecordRoutesOnly
+            Effect: Allow
+            Action: execute-api:Invoke
+            Resource:
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LoanSystemApi}/sample/POST/v1/applications/APP-1001/decision"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LoanSystemApi}/sample/POST/v1/applications/APP-1002/decision"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LoanSystemApi}/sample/POST/v1/applications/APP-1003/decision"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LoanSystemApi}/sample/POST/v1/applications/APP-1004/decision"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LoanSystemApi}/sample/GET/v1/applications/APP-1001"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LoanSystemApi}/sample/GET/v1/applications/APP-1002"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LoanSystemApi}/sample/GET/v1/applications/APP-1003"
+              - !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LoanSystemApi}/sample/GET/v1/applications/APP-1004"
+
+  # No permission at all, and no resource policy names it. 03_services.sh signs a request with it to every
+  # route and path variant before any data is loaded, and expects 403 "... with an explicit deny in a
+  # resource-based policy" (OnlyNamedCallers): a refusal that only the gate gives. SetSourceIdentity lets
+  # you assume it when your own session carries a source identity.
+  NoPermissionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: "Has no permissions. 03_services.sh signs requests with it to show that the APIs refuse a valid signature from an identity that they don't name."
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TheDeployerOnly
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: [sts:AssumeRole, sts:SetSourceIdentity]
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: !Ref DeployerPrincipalArn
+
+  # --- Example Credit Bureau (synthetic) ---------------------------------------------------------------------
+  BureauApi:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: !Sub "${AWS::StackName}-bureau"
+      Description: "Example Credit Bureau (synthetic). AWS_IAM on every method; the resource policy refuses every caller it doesn't name, and every write."
+      EndpointConfiguration:
+        Types: [REGIONAL]
+      SecurityPolicy: !Ref TlsPolicy
+      EndpointAccessMode: !Ref EndpointAccessMode
+      FailOnWarnings: true
+      Policy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AgentReads
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: execute-api:Invoke
+            Resource:
+              - execute-api:/sample/GET/v1/subscriber
+              - execute-api:/sample/GET/v1/reports/APP-1001
+              - execute-api:/sample/GET/v1/reports/APP-1002
+              - execute-api:/sample/GET/v1/reports/APP-1003
+              - execute-api:/sample/GET/v1/reports/APP-1004
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: !If [HasGatewayRole, [!Ref DeployerPrincipalArn, !Ref GatewayRoleArn], [!Ref DeployerPrincipalArn]]
+          - Sid: OnlyNamedCallers
+            Effect: Deny
+            Principal: "*"
+            Action: execute-api:Invoke
+            Resource: execute-api:/*
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn: !If [HasGatewayRole, [!Ref DeployerPrincipalArn, !Ref GatewayRoleArn], [!Ref DeployerPrincipalArn]]
+          - Sid: ReadOnly
+            Effect: Deny
+            Principal: "*"
+            Action: execute-api:Invoke
+            Resource:
+              - execute-api:/*/POST/*
+              - execute-api:/*/PUT/*
+              - execute-api:/*/PATCH/*
+              - execute-api:/*/DELETE/*
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: !If [HasGatewayRole, [!Ref DeployerPrincipalArn, !Ref GatewayRoleArn], [!Ref DeployerPrincipalArn]]
+
+  BureauV1:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref BureauApi
+      ParentId: !GetAtt BureauApi.RootResourceId
+      PathPart: v1
+
+  BureauSubscriber:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref BureauApi
+      ParentId: !Ref BureauV1
+      PathPart: subscriber
+
+  BureauReports:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref BureauApi
+      ParentId: !Ref BureauV1
+      PathPart: reports
+
+  BureauReport:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref BureauApi
+      ParentId: !Ref BureauReports
+      PathPart: "{id}"
+
+  BureauDispute:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref BureauApi
+      ParentId: !Ref BureauReport
+      PathPart: dispute
+
+  BureauFreeze:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref BureauApi
+      ParentId: !Ref BureauReport
+      PathPart: freeze
+
+  BureauValidator:
+    Type: AWS::ApiGateway::RequestValidator
+    Properties:
+      RestApiId: !Ref BureauApi
+      Name: body-and-parameters
+      ValidateRequestBody: true
+      ValidateRequestParameters: true
+
+  BureauEmptyBodyModel:
+    Type: AWS::ApiGateway::Model
+    Properties:
+      RestApiId: !Ref BureauApi
+      ContentType: application/json
+      Description: "No fields: the consumer-side operations take none here"
+      Schema:
+        "$schema": "http://json-schema.org/draft-04/schema#"
+        type: object
+        additionalProperties: false
+
+  BureauSubscriberGet:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref BureauApi
+      ResourceId: !Ref BureauSubscriber
+      HttpMethod: GET
+      AuthorizationType: AWS_IAM
+      ApiKeyRequired: false
+      RequestValidatorId: !Ref BureauValidator
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${BureauFunction.Arn}/invocations"
+
+  BureauReportGet:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref BureauApi
+      ResourceId: !Ref BureauReport
+      HttpMethod: GET
+      AuthorizationType: AWS_IAM
+      ApiKeyRequired: false
+      RequestValidatorId: !Ref BureauValidator
+      RequestParameters:
+        method.request.path.id: true
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${BureauFunction.Arn}/invocations"
+
+  BureauDisputePost:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref BureauApi
+      ResourceId: !Ref BureauDispute
+      HttpMethod: POST
+      AuthorizationType: AWS_IAM
+      ApiKeyRequired: false
+      RequestValidatorId: !Ref BureauValidator
+      RequestParameters:
+        method.request.path.id: true
+      RequestModels:
+        "$default": !Ref BureauEmptyBodyModel
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${BureauFunction.Arn}/invocations"
+
+  BureauFreezePost:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref BureauApi
+      ResourceId: !Ref BureauFreeze
+      HttpMethod: POST
+      AuthorizationType: AWS_IAM
+      ApiKeyRequired: false
+      RequestValidatorId: !Ref BureauValidator
+      RequestParameters:
+        method.request.path.id: true
+      RequestModels:
+        "$default": !Ref BureauEmptyBodyModel
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${BureauFunction.Arn}/invocations"
+
+  BureauDeployment00000000:
+    Type: AWS::ApiGateway::Deployment
+    DependsOn: [BureauSubscriberGet, BureauReportGet, BureauDisputePost, BureauFreezePost, BureauValidator, BureauEmptyBodyModel]
+    Properties:
+      RestApiId: !Ref BureauApi
+      Description: "Named after a hash of the rendered template and its parameters"
+
+  BureauStage:
+    Type: AWS::ApiGateway::Stage
+    Properties:
+      RestApiId: !Ref BureauApi
+      DeploymentId: !Ref BureauDeployment00000000
+      StageName: sample
+      TracingEnabled: false
+      MethodSettings:
+        - ResourcePath: "/*"
+          HttpMethod: "*"
+          ThrottlingRateLimit: 10
+          ThrottlingBurstLimit: 20
+          LoggingLevel: "OFF"
+          DataTraceEnabled: false
+          MetricsEnabled: false
+
+  BureauReadPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt BureauFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${BureauApi}/sample/GET/v1/*"
+
+  BureauWritePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt BureauFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${BureauApi}/sample/POST/v1/reports/*"
+
+  # --- AnyCompany Lending's loan origination system (synthetic) ------------------------------------------------
+  LoanSystemApi:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: !Sub "${AWS::StackName}-loan-system"
+      Description: "AnyCompany Lending's loan origination system (synthetic). AWS_IAM on every method; the resource policy refuses every caller it doesn't name, and keeps each route for its own callers."
+      EndpointConfiguration:
+        Types: [REGIONAL]
+      SecurityPolicy: !Ref TlsPolicy
+      EndpointAccessMode: !Ref EndpointAccessMode
+      FailOnWarnings: true
+      Policy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AgentReviewCalls
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: execute-api:Invoke
+            Resource:
+              - execute-api:/sample/POST/v1/applications/APP-1001/evaluation
+              - execute-api:/sample/POST/v1/applications/APP-1001/recommendation
+              - execute-api:/sample/POST/v1/applications/APP-1002/evaluation
+              - execute-api:/sample/POST/v1/applications/APP-1002/recommendation
+              - execute-api:/sample/POST/v1/applications/APP-1003/evaluation
+              - execute-api:/sample/POST/v1/applications/APP-1003/recommendation
+              - execute-api:/sample/POST/v1/applications/APP-1004/evaluation
+              - execute-api:/sample/POST/v1/applications/APP-1004/recommendation
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: !If [HasGatewayRole, [!Ref DeployerPrincipalArn, !Ref GatewayRoleArn], [!Ref DeployerPrincipalArn]]
+          - Sid: UnderwriterCalls
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: execute-api:Invoke
+            Resource:
+              - execute-api:/sample/POST/v1/applications/APP-1001/decision
+              - execute-api:/sample/POST/v1/applications/APP-1002/decision
+              - execute-api:/sample/POST/v1/applications/APP-1003/decision
+              - execute-api:/sample/POST/v1/applications/APP-1004/decision
+              - execute-api:/sample/GET/v1/applications/APP-1001
+              - execute-api:/sample/GET/v1/applications/APP-1002
+              - execute-api:/sample/GET/v1/applications/APP-1003
+              - execute-api:/sample/GET/v1/applications/APP-1004
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: [!GetAtt DeskUnderwriterRole.Arn, !GetAtt SeniorUnderwriterRole.Arn]
+          - Sid: OnlyNamedCallers
+            Effect: Deny
+            Principal: "*"
+            Action: execute-api:Invoke
+            Resource: execute-api:/*
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn: !If [HasGatewayRole, [!Ref DeployerPrincipalArn, !Ref GatewayRoleArn, !GetAtt DeskUnderwriterRole.Arn, !GetAtt SeniorUnderwriterRole.Arn], [!Ref DeployerPrincipalArn, !GetAtt DeskUnderwriterRole.Arn, !GetAtt SeniorUnderwriterRole.Arn]]
+          - Sid: AgentOnlyRoutes
+            Effect: Deny
+            Principal: "*"
+            Action: execute-api:Invoke
+            Resource:
+              - execute-api:/*/*/v1/applications/*/evaluation*
+              - execute-api:/*/*/v1/applications/*/recommendation*
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn: !If [HasGatewayRole, [!Ref DeployerPrincipalArn, !Ref GatewayRoleArn], [!Ref DeployerPrincipalArn]]
+          - Sid: HumanOnlyRoutes
+            Effect: Deny
+            Principal: "*"
+            Action: execute-api:Invoke
+            Resource:
+              - execute-api:/*/*/v1/applications/*/decision*
+              - execute-api:/*/GET/v1/applications/*
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn: [!GetAtt DeskUnderwriterRole.Arn, !GetAtt SeniorUnderwriterRole.Arn]
+
+  LoanSystemV1:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref LoanSystemApi
+      ParentId: !GetAtt LoanSystemApi.RootResourceId
+      PathPart: v1
+
+  LoanSystemApplications:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref LoanSystemApi
+      ParentId: !Ref LoanSystemV1
+      PathPart: applications
+
+  LoanSystemApplication:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref LoanSystemApi
+      ParentId: !Ref LoanSystemApplications
+      PathPart: "{id}"
+
+  LoanSystemEvaluation:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref LoanSystemApi
+      ParentId: !Ref LoanSystemApplication
+      PathPart: evaluation
+
+  LoanSystemRecommendation:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref LoanSystemApi
+      ParentId: !Ref LoanSystemApplication
+      PathPart: recommendation
+
+  LoanSystemDecision:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref LoanSystemApi
+      ParentId: !Ref LoanSystemApplication
+      PathPart: decision
+
+  LoanSystemValidator:
+    Type: AWS::ApiGateway::RequestValidator
+    Properties:
+      RestApiId: !Ref LoanSystemApi
+      Name: body-and-parameters
+      ValidateRequestBody: true
+      ValidateRequestParameters: true
+
+  EvaluationModel:
+    Type: AWS::ApiGateway::Model
+    Properties:
+      RestApiId: !Ref LoanSystemApi
+      ContentType: application/json
+      Description: "Evaluate the credit policy for the requested amount"
+      Schema:
+        "$schema": "http://json-schema.org/draft-04/schema#"
+        type: object
+        additionalProperties: false
+        required: [amount_usd]
+        properties:
+          amount_usd:
+            type: integer
+            minimum: 1
+            maximum: 1000000
+
+  RecommendationModel:
+    Type: AWS::ApiGateway::Model
+    Properties:
+      RestApiId: !Ref LoanSystemApi
+      ContentType: application/json
+      Description: "A recommendation for an underwriter: never a final decision"
+      Schema:
+        "$schema": "http://json-schema.org/draft-04/schema#"
+        type: object
+        additionalProperties: false
+        required: [decision, amount_usd, memo, session_id, prepared_for]
+        properties:
+          decision:
+            type: string
+            enum: [recommend_approve, recommend_decline, refer]
+          amount_usd:
+            type: integer
+            minimum: 1
+            maximum: 1000000
+          memo:
+            type: string
+            minLength: 1
+            maxLength: 4000
+          session_id:
+            type: string
+            pattern: "^[A-Za-z0-9-]{1,100}$"
+          prepared_for:
+            type: string
+            pattern: "^[A-Za-z0-9._@-]{1,64}$"
+
+  DecisionModel:
+    Type: AWS::ApiGateway::Model
+    Properties:
+      RestApiId: !Ref LoanSystemApi
+      ContentType: application/json
+      Description: "A person's final decision, with a rationale when it departs from the credit policy"
+      Schema:
+        "$schema": "http://json-schema.org/draft-04/schema#"
+        type: object
+        additionalProperties: false
+        required: [decision]
+        properties:
+          decision:
+            type: string
+            enum: [approve, decline]
+          rationale:
+            type: string
+            minLength: 1
+            maxLength: 1000
+
+  LoanSystemEvaluationPost:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref LoanSystemApi
+      ResourceId: !Ref LoanSystemEvaluation
+      HttpMethod: POST
+      AuthorizationType: AWS_IAM
+      ApiKeyRequired: false
+      RequestValidatorId: !Ref LoanSystemValidator
+      RequestParameters:
+        method.request.path.id: true
+      RequestModels:
+        "$default": !Ref EvaluationModel
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${LoanSystemFunction.Arn}/invocations"
+
+  LoanSystemRecommendationPost:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref LoanSystemApi
+      ResourceId: !Ref LoanSystemRecommendation
+      HttpMethod: POST
+      AuthorizationType: AWS_IAM
+      ApiKeyRequired: false
+      RequestValidatorId: !Ref LoanSystemValidator
+      RequestParameters:
+        method.request.path.id: true
+      RequestModels:
+        "$default": !Ref RecommendationModel
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${LoanSystemFunction.Arn}/invocations"
+
+  LoanSystemDecisionPost:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref LoanSystemApi
+      ResourceId: !Ref LoanSystemDecision
+      HttpMethod: POST
+      AuthorizationType: AWS_IAM
+      ApiKeyRequired: false
+      RequestValidatorId: !Ref LoanSystemValidator
+      RequestParameters:
+        method.request.path.id: true
+      RequestModels:
+        "$default": !Ref DecisionModel
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${LoanSystemFunction.Arn}/invocations"
+
+  LoanSystemApplicationGet:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref LoanSystemApi
+      ResourceId: !Ref LoanSystemApplication
+      HttpMethod: GET
+      AuthorizationType: AWS_IAM
+      ApiKeyRequired: false
+      RequestValidatorId: !Ref LoanSystemValidator
+      RequestParameters:
+        method.request.path.id: true
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub "arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${LoanSystemFunction.Arn}/invocations"
+
+  LoanSystemDeployment00000000:
+    Type: AWS::ApiGateway::Deployment
+    DependsOn: [LoanSystemEvaluationPost, LoanSystemRecommendationPost, LoanSystemDecisionPost, LoanSystemApplicationGet, LoanSystemValidator, EvaluationModel, RecommendationModel, DecisionModel]
+    Properties:
+      RestApiId: !Ref LoanSystemApi
+      Description: "Named after a hash of the rendered template and its parameters"
+
+  LoanSystemStage:
+    Type: AWS::ApiGateway::Stage
+    Properties:
+      RestApiId: !Ref LoanSystemApi
+      DeploymentId: !Ref LoanSystemDeployment00000000
+      StageName: sample
+      TracingEnabled: false
+      MethodSettings:
+        - ResourcePath: "/*"
+          HttpMethod: "*"
+          ThrottlingRateLimit: 10
+          ThrottlingBurstLimit: 20
+          LoggingLevel: "OFF"
+          DataTraceEnabled: false
+          MetricsEnabled: false
+
+  LoanSystemReadPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt LoanSystemFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LoanSystemApi}/sample/GET/v1/applications/*"
+
+  LoanSystemWritePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt LoanSystemFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${LoanSystemApi}/sample/POST/v1/applications/*"
+
+Outputs:
+  BureauApiId:
+    Value: !Ref BureauApi
+  BureauHost:
+    Value: !Sub "${BureauApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}"
+  BureauUrl:
+    Value: !Sub "https://${BureauApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/sample"
+  LosApiId:
+    Value: !Ref LoanSystemApi
+  LosHost:
+    Value: !Sub "${LoanSystemApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}"
+  LosUrl:
+    Value: !Sub "https://${LoanSystemApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/sample"
+  BureauTableName:
+    Value: !Ref BureauTable
+  LoanSystemTableName:
+    Value: !Ref LoanSystemTable
+  DeskUnderwriterRoleArn:
+    Value: !GetAtt DeskUnderwriterRole.Arn
+  SeniorUnderwriterRoleArn:
+    Value: !GetAtt SeniorUnderwriterRole.Arn
+  NoPermissionRoleArn:
+    Value: !GetAtt NoPermissionRole.Arn
+  # "none" until 03_services.sh allow-gateway names the Box gateway's role.
+  NamedGatewayRole:
+    Value: !If [HasGatewayRole, !Ref GatewayRoleArn, "none"]
+  # The scripts install the handlers into these functions, check their policies and log groups, and
+  # compare this hash with a new render to tell whether an update changes anything.
+  BureauFunctionName:
+    Value: !Ref BureauFunction
+  LoanSystemFunctionName:
+    Value: !Ref LoanSystemFunction
+  BureauLogGroupName:
+    Value: !Ref BureauLogGroup
+  LoanSystemLogGroupName:
+    Value: !Ref LoanSystemLogGroup
+  DeploymentHash:
+    Value: "00000000"

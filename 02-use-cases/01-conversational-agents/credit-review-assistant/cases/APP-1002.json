@@ -1,0 +1,14 @@
+{
+  "synthetic": true,
+  "application_id": "APP-1002",
+  "applicant": {"name": "Bram Feldspark", "id_number": "SYN-ID-M3T8-1907", "id_type": "synthetic identity document"},
+  "loan": {"product": "unsecured personal installment loan", "amount_usd": 40000, "term_months": 60, "purpose": "home improvement"},
+  "income": {"stated_monthly_usd": 11500, "verified_monthly_usd": 11650, "verification": "verified against synthetic payroll record PR-5527"},
+  "employment": {"status": "full time", "months_with_employer": 96},
+  "housing": {"type": "mortgage", "monthly_payment_usd": 2600},
+  "identity_verified": true,
+  "credit_check_authorized": true,
+  "intake_screening": {"application_integrity_flag": false},
+  "applicant_statement": "Kitchen and roof repairs.",
+  "submitted_at": "2026-11-20T10:00:00Z"
+}

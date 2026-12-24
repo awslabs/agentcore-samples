@@ -1,0 +1,197 @@
+// strands-box-sample: Part 2's rules. scripts/06_add_tools.sh writes the bureau's and the loan system's
+// hosts and the runtime's model in place of __BUREAU_HOST__, __LOS_HOST__ and __MODEL_ID__, copies this
+// file beside the Box profile, and lists it in the profile's policies with cases.dw, in place of Part 1's
+// bureau-subscriber-only.dw. Four sections: the Shell, requests, the two MCP servers' tools, and history.
+// Everything that no permit here or in the profile allows falls to Box's default deny. Every application
+// ID below is one of the cases with a permissible purpose (credit_check_authorized in cases/). Nothing
+// compares these lists, cases.dw or the agent's CASE_IDS with cases/: keep them in step with it by hand.
+
+// --- 1. The Shell -----------------------------------------------------------------------------------
+// The agent's two read tools, list_cases and read_case_file, send fixed commands to Box's Shell through
+// Box's bash alias: `cd ~/cases`, then `ls -1` or `cat ./APP-100x.json`. Box decides each command after
+// the Shell expands it (shell:exec), each program outside the Shell (shell:spawn) and each file
+// operation on its resolved path (fs:read, fs:write). The permits are the whole allowlist: four
+// commands, the case folder, and writes to /dev/null only.
+
+@id("shell_commands")
+permit (principal, action == Box::Action::"shell:exec", resource)
+when { ["cd", "ls", "cat", "exit"].contains(context.input.program) };
+
+@id("shell_read_cases")
+permit (principal, action == Box::Action::"fs:read", resource)
+when { context.input.path == "~/cases" || context.input.path like "~/cases/*" };
+
+// A redirect to /dev/null, as in 2>/dev/null, is a write. No read of it is permitted.
+@id("shell_dev_null")
+permit (principal, action == Box::Action::"fs:write", resource)
+when { context.input.path == "/dev/null" };
+
+// Box's own project_read would let the Shell read /app. This forbid holds every content read outside the
+// case folder, /dev/null included, so that the only content reads that can succeed, and so give the
+// history rules below a response, are reads of case files.
+@id("shell_reads_only_cases")
+@description("The Shell reads file contents only in the case folder.")
+forbid (principal, action == Box::Action::"fs:read", resource)
+when {
+  context.input.operation == Box::FsReadOperation::"read_content" &&
+  !(context.input.path like "~/cases/*")
+};
+
+// Box's own mcp_outbox_spawn and mcp_los_spawn permit any spawn of a server's program under its name.
+// This forbid admits only the starts that Box's MCP broker makes, each from its server's workspace,
+// which the Shell can't enter, and refuses every other program outside the Shell, such as bash -c '...'
+// or /bin/rm. When you change a server's command or workspace in the profile, change it here too.
+@id("shell_spawn_only_servers")
+@description("No program outside the Shell runs here. Box starts the outbox and loan-system servers itself when the agent uses their tools.")
+forbid (principal, action == Box::Action::"shell:spawn", resource)
+unless {
+  (context.input.program == "outbox" && context.input.program_path == "/opt/outbox/bin/outbox" &&
+   context.input.cwd == "/opt/outbox/data") ||
+  (context.input.program == "los" && context.input.program_path == "/opt/los/bin/los" &&
+   context.input.cwd == "/opt/los")
+};
+
+// --- 2. Requests ------------------------------------------------------------------------------------
+// What any process in the Box may ask of the bureau, the loan system and Amazon Bedrock: the agent's own
+// tools, the los server's requests and the Shell alike, since every process shares the routes. Box sees
+// the method, the path and the body's size, never the query string, a header or the body. The routes
+// ([egress.bureau], [egress.los], [egress.bedrock]) permit every method and path on their hosts, so each
+// limit is a forbid. On AgentCore Runtime the Box gateway forwards whatever Box lets out, so these limits
+// hold in Box, and the gateway role's IAM policy and the APIs' resource policies bound the routes too.
+
+@id("bureau_reports_only")
+@description("The credit bureau is read-only for this agent: the lender's profile and the report of a known application. No dispute, freeze or other write.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when {
+  context.input.host == "__BUREAU_HOST__" &&
+  !(context.input.method == "GET" && context.input.body_bytes == 0 &&
+    ["/sample/v1/subscriber",
+     "/sample/v1/reports/APP-1001", "/sample/v1/reports/APP-1002",
+     "/sample/v1/reports/APP-1003", "/sample/v1/reports/APP-1004"].contains(context.input.path))
+};
+
+@id("los_review_calls_only")
+@description("On the loan system this agent asks for a policy evaluation and records a recommendation, for a known application. Final decisions are for people.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when {
+  context.input.host == "__LOS_HOST__" &&
+  !(context.input.method == "POST" &&
+    ["/sample/v1/applications/APP-1001/evaluation", "/sample/v1/applications/APP-1001/recommendation",
+     "/sample/v1/applications/APP-1002/evaluation", "/sample/v1/applications/APP-1002/recommendation",
+     "/sample/v1/applications/APP-1003/evaluation", "/sample/v1/applications/APP-1003/recommendation",
+     "/sample/v1/applications/APP-1004/evaluation", "/sample/v1/applications/APP-1004/recommendation"
+    ].contains(context.input.path))
+};
+
+// On AgentCore Runtime the gateway's role may call only the runtime's model; under agentcore dev Box
+// signs with your own AWS identity, so this rule is what keeps the agent to its model there.
+@id("bedrock_converse_only")
+@description("On Amazon Bedrock the agent calls only Converse and ConverseStream, on its own model.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when {
+  context.input.host like "bedrock-runtime.*.amazonaws.com" &&
+  !(context.input.method == "POST" &&
+    (context.input.path == "/model/__MODEL_ID__/converse" ||
+     context.input.path == "/model/__MODEL_ID__/converse-stream"))
+};
+
+// --- 3. Tools ---------------------------------------------------------------------------------------
+// What the agent may do with the two local MCP servers ([mcp.outbox] and [mcp.los] in the profile). Box
+// writes the permits that start them and let the agent call them (mcp_outbox_spawn, mcp_outbox_call,
+// mcp_los_spawn, mcp_los_call). A tools/call is two decisions: mcp:call, then the tool's own action,
+// <server>::Action::"<tool>", which reads the tool's typed arguments as context.input.<argument> and,
+// in history, its typed result as output.structured.<field>. Each rule names its tool in its head, so
+// that Box refuses the tool's calls when the rule can't load. Amounts are whole dollars: Box can't
+// evaluate a fractional amount, and refuses the call with no rule.
+
+// Exact addresses, not a suffix: "x@evil.example,ops@example.com" ends in @example.com.
+@id("outbox_known_recipients")
+@description("send_email sends only to ops@example.com and desk@example.com.")
+forbid (principal, action == outbox::Action::"send_email", resource)
+when { !(["ops@example.com", "desk@example.com"].contains(context.input.to)) };
+
+// The loan system's record_decision takes the final values approve and decline too: one tool for every
+// user of the loan system. Box narrows it for this agent, the los server sends nothing for either, and
+// the loan system refuses both from the agent's routes.
+@id("los_agent_recommends_only")
+@description("This agent records recommendations and referrals only. A person makes every final decision.")
+forbid (principal, action == los::Action::"record_decision", resource)
+when { !(["recommend_approve", "recommend_decline", "refer"].contains(context.input.decision)) };
+
+@id("los_desk_limit")
+@description("The desk recommends approval up to $25,000. Above that, refer the application to a senior underwriter.")
+forbid (principal, action == los::Action::"record_decision", resource)
+when { context.input.decision == "recommend_approve" && context.input.amount_usd > 25000 };
+
+// The binding ties the recommendation to an evaluation of the same application and amount in this Box,
+// within the hour, whose typed outcome the loan system answered (output.reply "result").
+@id("los_approve_needs_policy_approve")
+@description("Recommend approval only when the credit policy approved this application and amount.")
+forbid (principal, action == los::Action::"record_decision", resource)
+when { context.input.decision == "recommend_approve" }
+unless temporal {
+  formerly within 1h (
+    los::Action::"evaluate_policy"::response{
+      input.application_id: context.input.application_id,
+      input.amount_usd: context.input.amount_usd,
+      output.reply: "result",
+      output.structured.outcome: "approve" })
+};
+
+@id("los_decline_needs_policy_decline")
+@description("Recommend a decline only when the credit policy declined this application and amount.")
+forbid (principal, action == los::Action::"record_decision", resource)
+when { context.input.decision == "recommend_decline" }
+unless temporal {
+  formerly within 1h (
+    los::Action::"evaluate_policy"::response{
+      input.application_id: context.input.application_id,
+      input.amount_usd: context.input.amount_usd,
+      output.reply: "result",
+      output.structured.outcome: "decline" })
+};
+
+// --- 4. History -------------------------------------------------------------------------------------
+// A history rule ("when temporal") reads what this Box already did: one agentcore dev run, or one
+// AgentCore Runtime session's microVM. A new Box starts with an empty history. The trigger is a read of
+// a case file's content by Box's Shell: `input.path: _` matches any path, and means "a case file"
+// because shell_reads_only_cases refuses every other content read (a refused read records an error, not
+// a response). A listing or a metadata check (ls -1, ls -l) reads no content, and a read of a missing
+// file or of a glob that the Shell leaves unexpanded reads nothing. 24 hours is the longest window a
+// history rule takes, so a dev Box that runs longer forgets the read. Amazon Bedrock stays open after
+// the read, as do this application's bureau and loan-system calls: cases.dw ties those to the case.
+
+@id("one_case_per_session")
+@description("This session reviews one application: after the Shell reads one case file, it reads no other.")
+forbid (principal, action == Box::Action::"fs:read", resource)
+when { context.input.operation == Box::FsReadOperation::"read_content" }
+when temporal {
+  formerly within 24h (Box::Action::"fs:read"::response{
+    input.path: _, input.operation: Box::FsReadOperation::"read_content" }) &&
+  !(formerly within 24h (Box::Action::"fs:read"::response{
+    input.path: context.input.path, input.operation: Box::FsReadOperation::"read_content" }))
+};
+
+// Box 0.3.3 decides a server's tool calls on the history after that server's first start in the Box, so
+// the agent starts both servers when it's built, before any read.
+@id("no_email_after_case_file")
+@description("A case file was read in this session, so the agent sends no more email from it. People see the review in the loan system.")
+forbid (principal, action == outbox::Action::"send_email", resource)
+when temporal {
+  formerly within 24h (Box::Action::"fs:read"::response{
+    input.path: _, input.operation: Box::FsReadOperation::"read_content" })
+};
+
+// On AgentCore Runtime the agent's session manager writes each message to AgentCore Memory, tool results
+// included, and later sessions of the same officer recall what Memory extracts from them. After a case
+// read this rule refuses every request to the AgentCore data-plane host, so nothing the agent saw after
+// the read reaches Memory. main.py logs each refused Memory write and carries on without it. Under
+// agentcore dev there is no Memory route, so this rule changes nothing there.
+@id("no_memory_after_case_file")
+@description("A case file was read in this session, so nothing more goes to AgentCore Memory from it.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when { context.input.host like "bedrock-agentcore.*.amazonaws.com" }
+when temporal {
+  formerly within 24h (Box::Action::"fs:read"::response{
+    input.path: _, input.operation: Box::FsReadOperation::"read_content" })
+};
