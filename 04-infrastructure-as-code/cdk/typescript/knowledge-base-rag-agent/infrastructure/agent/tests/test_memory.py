@@ -4,9 +4,10 @@ The client is a stub that records each call, so the tests check which actor and
 session a read is scoped to, not just the results.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 import pytest
+from botocore.exceptions import ClientError, EndpointConnectionError
 from src.memory import LONG_TERM_NAMESPACES, MemoryManager, actor_namespaces
 
 ALICE = "11111111-aaaa-4aaa-8aaa-111111111111"
@@ -14,7 +15,7 @@ BOB = "22222222-bbbb-4bbb-8bbb-222222222222"
 
 
 class StubClient:
-    def __init__(self, events=None, records=None, fail=False):
+    def __init__(self, events=None, records=None, fail=None):
         self.calls = []
         self.events = events or {}
         self.records = records or {}
@@ -23,13 +24,13 @@ class StubClient:
     def list_events(self, **kw):
         self.calls.append(("list_events", kw))
         if self.fail:
-            raise RuntimeError("boom")
+            raise self.fail
         return {"events": self.events.get((kw["actorId"], kw["sessionId"]), [])}
 
     def retrieve_memory_records(self, **kw):
         self.calls.append(("retrieve_memory_records", kw))
         if self.fail:
-            raise RuntimeError("boom")
+            raise self.fail
         return {"memoryRecordSummaries": [{"content": {"text": t}} for t in self.records.get(kw["namespace"], [])]}
 
 
@@ -41,7 +42,7 @@ def manager(client):
 
 def event(ts, user, assistant):
     return {
-        "eventTimestamp": datetime.fromtimestamp(ts, timezone.utc),
+        "eventTimestamp": datetime.fromtimestamp(ts, UTC),
         "payload": [
             {"conversational": {"content": {"text": user}, "role": "USER"}},
             {"conversational": {"content": {"text": assistant}, "role": "ASSISTANT"}},
@@ -58,7 +59,7 @@ def test_history_is_scoped_to_the_callers_actor_and_session_and_ordered():
         {"role": "user", "content": "second?"},
         {"role": "assistant", "content": "B"},
     ]
-    (name, kw), = client.calls
+    ((name, kw),) = client.calls
     assert (name, kw["actorId"], kw["sessionId"], kw["includePayloads"]) == ("list_events", ALICE, "s1", True)
 
 
@@ -83,9 +84,24 @@ def test_namespaces_refuse_an_actor_id_that_could_escape_them():
             actor_namespaces(bad)
 
 
-def test_failures_and_disabled_memory_return_nothing():
-    assert manager(StubClient(fail=True)).get_conversation_history(ALICE, "s1") == []
-    assert manager(StubClient(fail=True)).retrieve_memories(ALICE, "q") == []
+AWS_FAILURES = [
+    ClientError({"Error": {"Code": "AccessDeniedException", "Message": "denied"}}, "RetrieveMemoryRecords"),
+    EndpointConnectionError(endpoint_url="https://bedrock-agentcore.us-east-1.amazonaws.com"),
+]
+
+
+@pytest.mark.parametrize("failure", AWS_FAILURES, ids=["client-error", "connection-error"])
+def test_aws_failures_return_nothing(failure):
+    assert manager(StubClient(fail=failure)).get_conversation_history(ALICE, "s1") == []
+    assert manager(StubClient(fail=failure)).retrieve_memories(ALICE, "q") == []
+
+
+def test_a_bug_is_not_hidden_as_no_memory():
+    with pytest.raises(TypeError):
+        manager(StubClient(fail=TypeError("bug"))).retrieve_memories(ALICE, "q")
+
+
+def test_disabled_memory_returns_nothing():
     off = MemoryManager(memory_id="")
     assert off.get_conversation_history(ALICE, "s1") == [] and off.retrieve_memories(ALICE, "q") == []
 

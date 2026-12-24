@@ -7,11 +7,10 @@ Based on: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/memory-g
 
 import logging
 import os
-from datetime import datetime, timezone
-from typing import List, Optional
+from datetime import UTC, datetime, timezone
 
 import boto3
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +24,7 @@ class MemoryManager:
     extraction strategies (semantic, user preference, summarization).
     """
 
-    def __init__(self, memory_id: Optional[str] = None, region: str = "us-east-1"):
+    def __init__(self, memory_id: str | None = None, region: str = "us-east-1"):
         """
         Initialize the memory manager.
 
@@ -67,7 +66,7 @@ class MemoryManager:
             return False
 
         try:
-            timestamp = datetime.now(timezone.utc)
+            timestamp = datetime.now(UTC)
 
             # Create event with both conversation turns
             # Based on: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/aws-sdk-memory.html
@@ -98,11 +97,11 @@ class MemoryManager:
         except ClientError as e:
             logger.error(f"Error storing interaction: {e}")
             return False
-        except Exception as e:
+        except BotoCoreError as e:
             logger.error(f"Unexpected error storing interaction: {e}")
             return False
 
-    def get_conversation_history(self, actor_id: str, session_id: str, max_results: int = 10) -> List[dict]:
+    def get_conversation_history(self, actor_id: str, session_id: str, max_results: int = 10) -> list[dict]:
         """
         Return this session's recent turns from short-term memory, oldest first.
 
@@ -125,7 +124,7 @@ class MemoryManager:
                 includePayloads=True,
                 maxResults=max_results,
             )
-        except (ClientError, Exception) as e:
+        except (ClientError, BotoCoreError) as e:
             logger.error(f"Error listing events: {e}")
             return []
 
@@ -140,7 +139,7 @@ class MemoryManager:
                     turns.append({"role": role, "content": text})
         return turns
 
-    def retrieve_memories(self, actor_id: str, query: str, max_results: int = 5) -> List[str]:
+    def retrieve_memories(self, actor_id: str, query: str, max_results: int = 5) -> list[str]:
         """
         Return long-term memories about this actor that are relevant to the query.
 
@@ -152,7 +151,7 @@ class MemoryManager:
         """
         if not self.memory_id or not query:
             return []
-        memories: List[str] = []
+        memories: list[str] = []
         for namespace in actor_namespaces(actor_id):
             try:
                 response = self.client.retrieve_memory_records(
@@ -161,7 +160,7 @@ class MemoryManager:
                     searchCriteria={"searchQuery": query[:1000], "topK": max_results},
                     maxResults=max_results,
                 )
-            except (ClientError, Exception) as e:
+            except (ClientError, BotoCoreError) as e:
                 logger.error(f"Error retrieving memory records: {e}")
                 continue
             for record in response.get("memoryRecordSummaries", []):
@@ -177,7 +176,7 @@ class MemoryManager:
 LONG_TERM_NAMESPACES = ("/actors/{actorId}/facts", "/actors/{actorId}/preferences")
 
 
-def actor_namespaces(actor_id: str) -> List[str]:
+def actor_namespaces(actor_id: str) -> list[str]:
     """The long-term memory namespaces holding one actor's records."""
     if not actor_id or "/" in actor_id:
         raise ValueError("actor id must be non-empty and contain no '/'")
