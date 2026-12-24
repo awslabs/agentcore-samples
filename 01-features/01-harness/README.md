@@ -147,9 +147,3 @@ python 02-use-cases/04-weather-agent/weather_agent.py
 # Refund desk (lifecycle hooks web app)
 ./02-use-cases/05-refund-desk-hooks/start.sh
 ```
-
-Run all tests:
-
-```bash
-python run_tests.py
-```
