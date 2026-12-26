@@ -13,9 +13,13 @@ permissions:
 jobs:
   comment:
     runs-on: ubuntu-latest
-    if: github.event.workflow_run.event == 'pull_request'
+    if: >
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success'
     steps:
       - name: Download artifacts
+        id: download-artifacts
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: ash-security-results
@@ -25,6 +29,7 @@ jobs:
 
       - name: Get PR information
         id: pr-info
+        if: steps.download-artifacts.outcome == 'success'
         run: |
           if [ -f /tmp/ash-results/pr_number.txt ]; then
             PR_NUMBER=$(cat /tmp/ash-results/pr_number.txt)
