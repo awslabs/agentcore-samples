@@ -4,13 +4,17 @@ Simple cleanup script for BedrockAgentCore resources.
 Run this periodically to clean up AWS resources and avoid costs.
 """
 
-import boto3
 import sys
 from datetime import datetime, timedelta
 
+import boto3
+
+# Both agents name the browsers they create competitive_intel_<random id>
+BROWSER_NAME_PREFIX = "competitive_intel_"
+
 
 def cleanup_browsers(region="us-west-2"):
-    """Delete all BedrockAgentCore browsers to stop charges."""
+    """Delete the BedrockAgentCore browsers created by the two agents to stop charges."""
     print("🧹 Cleaning up browsers...")
 
     try:
@@ -24,20 +28,25 @@ def cleanup_browsers(region="us-west-2"):
             endpoint_url=get_control_plane_endpoint(region),
         )
 
-        response = control_client.list_browsers()
-        browsers = response.get("browsers", [])
+        paginator = control_client.get_paginator("list_browsers")
+        browsers = [
+            browser
+            for page in paginator.paginate(type="CUSTOM")
+            for browser in page["browserSummaries"]
+            if browser.get("name", "").startswith(BROWSER_NAME_PREFIX)
+        ]
 
         for browser in browsers:
             try:
                 control_client.delete_browser(browserId=browser["browserId"])
                 print(f"  ✅ Deleted browser: {browser['browserId']}")
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - report it and go on with the next browser
                 print(f"  ❌ Failed to delete {browser['browserId']}: {e}")
 
         if not browsers:
             print("  ✓ No browsers to clean up")
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - report it and go on with the S3 cleanup
         print(f"  ⚠️  Could not list browsers: {e}")
         print("  Note: This might mean no browsers exist or API has changed")
 
@@ -74,7 +83,7 @@ def cleanup_old_s3_recordings(bucket_name, days_to_keep=7):
         else:
             print("  ✓ No old recordings to delete")
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - report any S3 failure
         print(f"  ❌ Error: {e}")
 
 
