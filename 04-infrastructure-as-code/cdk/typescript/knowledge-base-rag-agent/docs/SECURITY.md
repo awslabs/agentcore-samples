@@ -119,8 +119,8 @@ what it leaves to you.
 - **Pinned Agent Dependencies** - The agent's Python packages install only from
   `requirements.lock` with `--require-hashes`, so a package that doesn't match
   its recorded hash fails the build. A test fails when `requirements.txt` and
-  the lock disagree, and the agent tests run against the locked versions
-  (`./scripts/test-agent.sh`)
+  the lock disagree. `./scripts/test-agent.sh` installs the same lock, and
+  pytest from `requirements-test.lock`, with hashes required
 
 ### 🛡️ Network Security
 
@@ -137,9 +137,10 @@ what it leaves to you.
   limit is shared by all callers, not per user; add AWS WAF rate-based rules for
   per-client limits
 - **Request Validation** - API Gateway checks the chat request body against a
-  JSON schema (`message` 1-4000 characters, an optional `sessionId`, no other
-  fields) before Lambda runs; the Lambda also refuses a body that isn't JSON and
-  a message that is only whitespace (400)
+  JSON schema (`message` 1-4000 characters, an optional `sessionId` of 33-256
+  characters, no other fields) whatever its Content-Type, before Lambda runs.
+  The Lambda applies the same rules itself, and also refuses a body that isn't
+  JSON and a message that is only whitespace (400)
 - **Security Headers** - CloudFront adds `Strict-Transport-Security`, a
   `Content-Security-Policy` that allows scripts from the site only and
   connections to the site and Cognito, `X-Frame-Options: DENY`,

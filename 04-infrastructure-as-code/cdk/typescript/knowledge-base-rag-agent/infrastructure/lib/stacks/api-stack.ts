@@ -244,7 +244,9 @@ export class ApiStack extends cdk.Stack {
     });
 
     chatInvokeResource.addMethod('POST', new apigateway.LambdaIntegration(this.chatFunction), {
-      requestModels: { 'application/json': chatRequestModel },
+      // $default applies the schema to every other Content-Type too: API
+      // Gateway validates a body only against the model for its type
+      requestModels: { 'application/json': chatRequestModel, $default: chatRequestModel },
       methodResponses: [
         {
           statusCode: '200',

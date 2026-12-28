@@ -188,13 +188,16 @@ It exits 0 when the job completes, and 1 if the job fails or stops (it prints
 the reasons) or is still running after 10 minutes. Without `--wait`, the script
 starts the sync and returns; a sync takes a few minutes.
 
-To upload by hand (set `AWS_REGION` in the shell to your deploy Region first):
+To upload by hand (set `AWS_REGION` in the shell to your deploy Region first).
+Keep `--no-follow-symlinks`: without it, a link in the folder uploads the file
+it points to, and every signed-in user can then ask about it.
 
 ```bash
 BUCKET_NAME=$(aws ssm get-parameter --region "$AWS_REGION" \
   --name /AgentCoreTemplate/KnowledgeBaseBucket \
   --query 'Parameter.Value' --output text)
-aws s3 cp your-documents/ "s3://$BUCKET_NAME/" --recursive --region "$AWS_REGION"
+aws s3 cp your-documents/ "s3://$BUCKET_NAME/" --recursive --no-follow-symlinks \
+  --region "$AWS_REGION"
 ./scripts/upload-documents.sh --sync-only
 ```
 
@@ -411,7 +414,8 @@ What the sample does:
 - **Supply chain**: the agent's Python packages install only from a hash-pinned
   lock (`infrastructure/agent/requirements.lock`); regenerate it with
   `./scripts/lock-agent-requirements.sh` after changing `requirements.txt`. The
-  agent tests run against the locked versions.
+  agent tests install the same lock, plus a hash-pinned lock for pytest
+  (`requirements-test.lock`), with hashes required.
 - **Encryption at rest**: one customer managed KMS key, with rotation, for the
   knowledge base and website buckets, the managed knowledge base's vector store,
   AgentCore Memory, the DynamoDB table, the log groups the stacks create, the

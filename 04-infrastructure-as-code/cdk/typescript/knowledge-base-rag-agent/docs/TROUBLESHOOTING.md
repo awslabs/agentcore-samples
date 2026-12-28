@@ -373,7 +373,7 @@ no content to ingest
 BUCKET_NAME=$(aws ssm get-parameter --region "$AWS_REGION" \
   --name /AgentCoreTemplate/KnowledgeBaseBucket \
   --query 'Parameter.Value' --output text)
-aws s3 cp docs/knowledge-base-examples/ "s3://$BUCKET_NAME/" --recursive \
+aws s3 cp docs/knowledge-base-examples/ "s3://$BUCKET_NAME/" --recursive --no-follow-symlinks \
   --exclude "README.md" --region "$AWS_REGION"
 aws s3 ls "s3://$BUCKET_NAME/" --region "$AWS_REGION"
 

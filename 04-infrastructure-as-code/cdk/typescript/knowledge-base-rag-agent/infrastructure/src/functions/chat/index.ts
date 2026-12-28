@@ -246,7 +246,15 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
     } catch {
       throw new ValidationError('Request body must be JSON');
     }
-    const { message, sessionId } = body ?? ({} as ChatRequest);
+    // The same rules as the API Gateway schema, so the handler doesn't depend
+    // on that configuration. Messages don't quote the body.
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      throw new ValidationError('Request body must be a JSON object');
+    }
+    if (Object.keys(body).some(k => k !== 'message' && k !== 'sessionId')) {
+      throw new ValidationError('Request body may contain only message and sessionId');
+    }
+    const { message, sessionId } = body;
 
     if (!message || typeof message !== 'string' || !message.trim()) {
       throw new ValidationError('Message is required and must be a non-empty string');
@@ -254,6 +262,13 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
 
     if (message.length > 4000) {
       throw new ValidationError('Message too long (max 4000 characters)');
+    }
+
+    if (
+      sessionId !== undefined &&
+      (typeof sessionId !== 'string' || sessionId.length < 33 || sessionId.length > 256)
+    ) {
+      throw new ValidationError('sessionId must be the sessionId from an earlier response');
     }
 
     logger.info('Processing chat request', {

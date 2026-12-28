@@ -1,0 +1,3 @@
+# Test-only packages for scripts/test-agent.sh, locked with hashes in
+# requirements-test.lock by scripts/lock-agent-requirements.sh
+pytest

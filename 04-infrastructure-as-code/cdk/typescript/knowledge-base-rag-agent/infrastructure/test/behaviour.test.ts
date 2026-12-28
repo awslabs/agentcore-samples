@@ -107,6 +107,18 @@ describe('default deployment', () => {
     expect(schema.properties.sessionId).toMatchObject({ minLength: 33, maxLength: 256 });
   });
 
+  it('applies the chat schema whatever the request Content-Type', () => {
+    const [model] = ofType('AWS::ApiGateway::Model').filter(m => m.props.Name === 'ChatRequest');
+    const posts = ofType('AWS::ApiGateway::Method').filter(m => m.props.HttpMethod === 'POST');
+    expect(posts).toHaveLength(1);
+    const models = posts[0].props.RequestModels;
+    expect(Object.keys(models).sort()).toEqual(['$default', 'application/json']);
+    for (const ref of Object.values(models)) {
+      expect(ref).toEqual({ Ref: model.where.split('/')[1] });
+    }
+    expect(posts[0].props.RequestValidatorId).toBeDefined();
+  });
+
   it('requires a Cognito ID token on every route but the public health check', () => {
     const paths = new Map(
       ofType('AWS::ApiGateway::Resource').map(r => [r.where.split('/')[1], r.props.PathPart])

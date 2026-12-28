@@ -51,6 +51,6 @@ npm run format:check
 ./scripts/test-agent.sh
 ```
 
-After editing `agent/requirements.txt`, regenerate `agent/requirements.lock`
-with `./scripts/lock-agent-requirements.sh` from the sample folder. The CDK
-bundler installs only from the lock.
+After editing `agent/requirements.txt` or `agent/requirements-test.txt`,
+regenerate the locks with `./scripts/lock-agent-requirements.sh` from the sample
+folder. The CDK bundler installs only from `agent/requirements.lock`.

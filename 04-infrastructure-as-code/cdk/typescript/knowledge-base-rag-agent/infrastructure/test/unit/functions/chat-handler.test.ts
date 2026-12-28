@@ -130,6 +130,32 @@ describe('chat handler security', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['a numeric sessionId', { message: 'hello', sessionId: 12345 }],
+    ['a null sessionId', { message: 'hello', sessionId: null }],
+    ['an empty sessionId', { message: 'hello', sessionId: '' }],
+    ['a sessionId under 33 characters', { message: 'hello', sessionId: 'x'.repeat(32) }],
+    ['a sessionId over 256 characters', { message: 'hello', sessionId: 'x'.repeat(257) }],
+    ['an extra field', { message: 'hello', extra: 1 }],
+    ['an array', [{ message: 'hello' }]],
+    ['a JSON null', 'null'],
+  ])('refuses %s with 400, before looking up the session or calling the agent', async (_, body) => {
+    const { sent, fetchSpy } = stubs();
+    const r = await handler(chatEvent(body as object | string));
+    expect(r.statusCode).toBe(400);
+    expect(sent).toHaveLength(0);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('accepts a sessionId of 33 and of 256 characters (control)', async () => {
+    for (const sessionId of [`user-1-${'x'.repeat(26)}`, `user-1-${'x'.repeat(249)}`]) {
+      stubs({ items: [{ sessionId: { S: sessionId }, userId: { S: 'user-1' } }] });
+      const r = await handler(chatEvent({ message: 'hello', sessionId }));
+      expect(r.statusCode).toBe(200);
+      jest.restoreAllMocks();
+    }
+  });
+
   it('answers an agent refusal or failure with 502, and records no session', async () => {
     const { puts } = stubs({ agent: { response: 'Not authorized.', status: 'error' } });
     const r = await handler(chatEvent({ message: 'hello' }));

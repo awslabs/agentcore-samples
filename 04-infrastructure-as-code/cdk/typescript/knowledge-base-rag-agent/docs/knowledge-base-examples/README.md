@@ -35,7 +35,7 @@ BUCKET_NAME=$(aws ssm get-parameter --region "$AWS_REGION" \
   --query 'Parameter.Value' --output text)
 
 # Upload the example documents
-aws s3 cp docs/knowledge-base-examples/ "s3://$BUCKET_NAME/" --recursive \
+aws s3 cp docs/knowledge-base-examples/ "s3://$BUCKET_NAME/" --recursive --no-follow-symlinks \
   --exclude "README.md" --region "$AWS_REGION"
 
 # Get IDs for syncing
