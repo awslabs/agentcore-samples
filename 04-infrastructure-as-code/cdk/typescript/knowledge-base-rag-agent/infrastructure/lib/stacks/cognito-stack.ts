@@ -21,7 +21,8 @@ import { encryptedLogGroup, importTemplateKey } from '../utils/shared-resources'
  * - Account recovery via email only to prevent enumeration
  * - Short-lived access tokens (1 hour) for reduced exposure
  * - User existence error prevention to prevent enumeration
- * - Token revocation capability for compromised sessions
+ * - Token revocation: signing out revokes the refresh token; access and ID
+ *   tokens already issued stay valid until they expire (1 hour)
  * - API rate limiting and Lambda concurrency controls (Tasks 9 & 3)
  *
  * Note: Uses ESSENTIALS pricing tier for cost-effective educational deployment.
@@ -81,8 +82,8 @@ export class CognitoStack extends cdk.Stack {
     const cfnUserPool = this.userPool.node.defaultChild as cognito.CfnUserPool;
     cfnUserPool.cfnOptions.updateReplacePolicy = cdk.CfnDeletionPolicy.DELETE;
 
-    // Configure account lockout policy to prevent credential stuffing attacks (T-1)
-    // This implements NIST SP 800-53 AC-7 (Unsuccessful Logon Attempts)
+    // Account recovery by verified email only. Repeated failed sign-ins are
+    // throttled by Cognito itself; the sample sets no lockout policy.
     cfnUserPool.addPropertyOverride('AccountRecoverySetting', {
       RecoveryMechanisms: [
         {
@@ -134,7 +135,7 @@ export class CognitoStack extends cdk.Stack {
     // Configure additional security settings on the User Pool Client (T-1)
     const cfnUserPoolClient = this.userPoolClient.node.defaultChild as cognito.CfnUserPoolClient;
 
-    // Enable token revocation for better security
+    // Revoke refresh tokens on sign-out (issued access tokens expire on their own)
     cfnUserPoolClient.addPropertyOverride('EnableTokenRevocation', true);
 
     // Configure authentication flow policy to prevent certain attack vectors

@@ -75,21 +75,9 @@ export class ApiStack extends cdk.Stack {
         }
       : {};
 
-    // Create CloudWatch Logs role for API Gateway
-    const apiGatewayCloudWatchRole = new iam.Role(this, 'ApiGatewayCloudWatchRole', {
-      assumedBy: new iam.ServicePrincipal('apigateway.amazonaws.com'),
-      managedPolicies: [
-        iam.ManagedPolicy.fromAwsManagedPolicyName(
-          'service-role/AmazonAPIGatewayPushToCloudWatchLogs'
-        ),
-      ],
-    });
-
-    // Set the CloudWatch Logs role for API Gateway at the account level
-    new apigateway.CfnAccount(this, 'ApiGatewayAccount', {
-      cloudWatchRoleArn: apiGatewayCloudWatchRole.roleArn,
-    });
-
+    // API Gateway needs an account-level CloudWatch Logs role to write logs;
+    // the RestApi below creates it (cloudWatchRole) and sets it on the
+    // account, which is one setting per account and Region.
     // Create CloudWatch log group for API Gateway
     const apiLogGroup = new logs.LogGroup(this, 'ApiLogGroup', {
       logGroupName: `/aws/apigateway/AgentCoreApi`,
@@ -101,8 +89,8 @@ export class ApiStack extends cdk.Stack {
     // Create the API with proper options
     this.api = new apigateway.RestApi(this, 'Api', {
       restApiName: API_NAME,
-      description:
-        'Core API for Knowledge Base RAG Agent (chat, knowledge base, agent interactions)',
+      cloudWatchRole: true,
+      description: 'Chat API for the Knowledge Base RAG Agent sample',
       deployOptions: {
         stageName: API_STAGE,
         metricsEnabled: true,
@@ -203,8 +191,7 @@ export class ApiStack extends cdk.Stack {
       bundling: {
         minify: true,
         sourceMap: true,
-        // Bundle all dependencies - no external modules needed
-        // The Lambda layer provides AWS SDK clients, but logger is bundled
+        // The logger is bundled; the AWS SDK comes from the Node.js runtime
       },
     });
 

@@ -83,7 +83,7 @@ describe('AgentCoreRuntimeStack', () => {
     }
   });
 
-  it('turns on X-Ray tracing and delivers application and usage logs', () => {
+  it('turns on X-Ray tracing and delivers usage logs, not application logs', () => {
     template.hasResourceProperties('AWS::Logs::LogGroup', {
       LogGroupName: '/aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent',
       RetentionInDays: 7,

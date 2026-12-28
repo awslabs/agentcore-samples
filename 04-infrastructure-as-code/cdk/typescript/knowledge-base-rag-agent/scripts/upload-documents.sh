@@ -204,7 +204,8 @@ if [ "$WAIT_FOR_SYNC" = true ]; then
         echo -e "   ${GREEN}aws bedrock-agent get-ingestion-job \\${NC}"
         echo -e "   ${GREEN}  --knowledge-base-id $KB_ID \\${NC}"
         echo -e "   ${GREEN}  --data-source-id $DS_ID \\${NC}"
-        echo -e "   ${GREEN}  --ingestion-job-id $INGESTION_JOB_ID${NC}"
+        echo -e "   ${GREEN}  --ingestion-job-id $INGESTION_JOB_ID \\${NC}"
+        echo -e "   ${GREEN}  --region $AWS_DEPLOY_REGION${NC}"
         exit 1
     fi
 else
@@ -213,7 +214,7 @@ else
     echo -e "   ${GREEN}aws bedrock-agent list-ingestion-jobs \\${NC}"
     echo -e "   ${GREEN}  --knowledge-base-id $KB_ID \\${NC}"
     echo -e "   ${GREEN}  --data-source-id $DS_ID \\${NC}"
-    echo -e "   ${GREEN}  --max-results 5${NC}\n"
+    echo -e "   ${GREEN}  --max-results 5 --region $AWS_DEPLOY_REGION${NC}\n"
     
     echo -e "${YELLOW}   Or run this script with --wait flag to wait for completion${NC}\n"
 fi

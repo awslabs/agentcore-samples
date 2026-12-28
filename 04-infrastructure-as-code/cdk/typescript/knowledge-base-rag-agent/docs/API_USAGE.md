@@ -54,16 +54,17 @@ the message or the reply, the response is still a 200, with the refusal text in
 
 ### Status codes
 
-| Status | From                       | When                                                                                                                  |
-| ------ | -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| 200    | Chat Lambda                | The agent answered, or the guardrail refused (the refusal text is the reply)                                          |
-| 400    | API Gateway or chat Lambda | The body fails the request model, isn't JSON, or has a `message` that is empty or only whitespace                     |
-| 401    | API Gateway                | The ID token is missing or invalid                                                                                    |
-| 403    | Chat Lambda                | The access token is missing or belongs to another user or app client, or the `sessionId` wasn't created for this user |
-| 403    | API Gateway                | Any other path or method (`Missing Authentication Token`, or an Authorization header error when a token is sent)      |
-| 429    | API Gateway                | Throttled                                                                                                             |
-| 502    | Chat Lambda                | The agent refused the request or failed; the body has `error` and `message`                                           |
-| 504    | API Gateway                | The request took longer than 29 seconds                                                                               |
+| Status | From                       | When                                                                                                                                                           |
+| ------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200    | Chat Lambda                | The agent answered, or the guardrail refused (the refusal text is the reply)                                                                                   |
+| 400    | API Gateway or chat Lambda | The body fails the request model, isn't JSON, or has a `message` that is empty or only whitespace                                                              |
+| 401    | API Gateway                | The ID token is missing or invalid                                                                                                                             |
+| 403    | Chat Lambda                | The access token is missing or belongs to another user or app client, or the `sessionId` wasn't created for this user                                          |
+| 403    | API Gateway                | Any other path or method (`Missing Authentication Token`, or an Authorization header error when a token is sent)                                               |
+| 429    | API Gateway                | Throttled                                                                                                                                                      |
+| 500    | Chat Lambda                | Any other internal error, for example DynamoDB unavailable during the ownership check or the session write                                                     |
+| 502    | Chat Lambda                | The agent refused the request or failed, including when the runtime call returned an HTTP error or a reply that isn't JSON; the body has `error` and `message` |
+| 504    | API Gateway                | The request took longer than 29 seconds                                                                                                                        |
 
 The chat Lambda records a new session only when the agent answers, so a
 `sessionId` is returned only with a 200.

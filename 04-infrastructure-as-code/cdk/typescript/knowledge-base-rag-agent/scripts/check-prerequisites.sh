@@ -72,7 +72,11 @@ if command -v aws &> /dev/null; then
   # Check AWS credentials
   if aws sts get-caller-identity &> /dev/null; then
     ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-    REGION=$(aws configure get region || echo "not set")
+    # The Region deploy.sh will use, including AWS_REGION in infrastructure/.env
+    # shellcheck source=preflight.sh
+    . "$(dirname "$0")/preflight.sh"
+    REGION=$(resolve_region)
+    REGION=${REGION:-not set}
     print_status "ok" "AWS credentials configured (Account: $ACCOUNT_ID, Region: $REGION)"
   else
     print_status "error" "AWS credentials not configured"
@@ -145,9 +149,9 @@ if [ $ERRORS -eq 0 ] && [ $WARNINGS -eq 0 ]; then
   echo -e "${GREEN}✓ All prerequisites satisfied!${NC}"
   echo ""
   echo "Next steps:"
-  echo "  1. Run: npm ci (if dependencies not installed)"
-  echo "  2. Run: npm run build --workspace=web-console"
-  echo "  3. Run: ./scripts/deploy.sh"
+  echo "  1. Turn on CloudWatch Transaction Search once per account and Region:"
+  echo "     ./scripts/enable-transaction-search.sh (or set ENABLE_TRACING=false in infrastructure/.env)"
+  echo "  2. Run: ./scripts/deploy.sh (it runs npm ci and builds the web console)"
   exit 0
 elif [ $ERRORS -eq 0 ]; then
   echo -e "${YELLOW}⚠ Prerequisites mostly satisfied with $WARNINGS warning(s)${NC}"

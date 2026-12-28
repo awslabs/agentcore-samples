@@ -114,9 +114,10 @@ Run every command from the sample folder
 
    The default model is a `us.` inference profile, which Bedrock offers in US
    Regions (and a few others). Before deploying, `deploy.sh` asks Bedrock
-   whether the model or profile in `AGENTCORE_MODEL_ID` exists in the deploy
-   Region, and stops if it doesn't; elsewhere, set a profile Bedrock offers
-   there, such as a `global.` one (see
+   whether the profile or model in `AGENTCORE_MODEL_ID` exists in the deploy
+   Region, and stops if it doesn't. It also stops on a model that Bedrock offers
+   only through inference profiles, and names a profile to use. Outside the US,
+   set a profile Bedrock offers there, such as a `global.` one (see
    [Model Configuration](docs/MODEL_CONFIGURATION.md)).
 
 3. **Turn on CloudWatch Transaction Search** (once per account and Region).
@@ -127,8 +128,8 @@ Run every command from the sample folder
    ./scripts/enable-transaction-search.sh
    ```
 
-   To deploy without tracing instead, set `ENABLE_TRACING=false` in the shell or
-   in `infrastructure/.env`.
+   To deploy without tracing instead, set `ENABLE_TRACING=false` in
+   `infrastructure/.env`, or run `ENABLE_TRACING=false ./scripts/deploy.sh`.
 
 4. **Deploy**:
 
@@ -159,9 +160,10 @@ Run every command from the sample folder
 The previous version of this sample used OpenSearch Serverless
 (`AgentCoreOpenSearchStack`). This version can't be deployed over it:
 `deploy.sh` stops if `AgentCoreOpenSearchStack` exists, or if the table
-`AgentCore-Sessions` exists without `AgentCoreDatabaseStack`. Destroy the old
-deployment, delete its retained tables, schedule deletion of its retained KMS
-key, then deploy this version and upload your documents again. The
+`AgentCore-Sessions` exists without `AgentCoreDatabaseStack`. Delete the old
+stacks by name with the AWS CLI (you don't need the old checkout), delete its
+retained tables, schedule deletion of its retained KMS key, then deploy this
+version and upload your documents again. The
 [Deployment Guide](docs/DEPLOYMENT.md#upgrading-from-an-earlier-version) has the
 steps.
 
@@ -236,7 +238,9 @@ curl -X POST "$API_URL/api/chat/invoke" \
 
 The response holds a `sessionId`. Send it with follow-up messages to continue
 the conversation. If the agent refuses the request or fails, the API returns 502
-with `error` and `message`; a guardrail refusal is a normal 200 reply. See the
+with `error` and `message`; a guardrail refusal is a normal 200 reply. Any other
+internal error, such as DynamoDB being unavailable, returns 500. The session is
+recorded only when the agent answers. See the
 [API Usage Guide](docs/API_USAGE.md) for getting the tokens, the status codes,
 and Python and JavaScript examples.
 
@@ -279,7 +283,9 @@ console:
   `/aws/lambda/AgentCoreApi-Chat`. The chat Lambda logs message lengths and
   truncated IDs, not message text or the user's email.
 - **Dashboard and alarms**: the `Knowledge-Base-RAG-Agent` CloudWatch dashboard,
-  with alarms sent to the SNS topic subscribed to `ALERT_EMAIL`.
+  with alarms sent to an SNS topic. The topic emails `ALERT_EMAIL`, or
+  `admin@example.com` if it isn't set. Alarm email arrives only after the
+  recipient confirms the SNS subscription.
 
 The log groups the stacks create are kept for one week and encrypted with the
 sample's KMS key. Two kinds are not: the account-wide `aws/spans` group, where
@@ -300,7 +306,9 @@ on delete (S3 auto-delete), which have no retention.
 | API routes                | `infrastructure/lib/stacks/api-stack.ts`                                             |
 
 Deployment settings go in `infrastructure/.env`; `infrastructure/.env.example`
-lists them. A value set in the shell wins over the file.
+lists them. A value set in the shell wins over the file, even an empty one. A
+shell assignment reaches the scripts only when exported, or when written before
+the command (`ENABLE_TRACING=false ./scripts/deploy.sh`).
 
 `requirements.txt` lists the agent's direct dependencies. The CDK bundler
 installs only from `requirements.lock`, which pins every package with hashes for
@@ -332,7 +340,9 @@ build; `npm test` does that first.
 ## Troubleshooting
 
 **Deploy stops with "CloudWatch Transaction Search is not enabled"**: run
-`./scripts/enable-transaction-search.sh`, or deploy with `ENABLE_TRACING=false`.
+`./scripts/enable-transaction-search.sh`, or deploy without tracing
+(`ENABLE_TRACING=false ./scripts/deploy.sh`, or set it in
+`infrastructure/.env`).
 
 **Deploy stops because `AgentCoreOpenSearchStack` or the `AgentCore-Sessions`
 table already exists**: an earlier version of the sample is deployed. See
@@ -348,18 +358,23 @@ prebuilt Linux arm64 wheel. Pick another version or another package.
 
 **`deploy.sh` says Bedrock has no model or inference profile in the Region**:
 the profile or model in `AGENTCORE_MODEL_ID` isn't offered in the deploy Region
-(for example the default `us.` profile in `eu-west-1`). Set one Bedrock offers
-there, such as a `global.` profile. See
-[Model Configuration](docs/MODEL_CONFIGURATION.md).
+(for example the default `us.` profile in `eu-west-1`), or the model is offered
+only through inference profiles. Set one Bedrock offers there, such as a
+`global.` profile. See [Model Configuration](docs/MODEL_CONFIGURATION.md).
 
-**The agent says the model "has reached the end of its life"**: the model in
-`AGENTCORE_MODEL_ID` is retired. List active models with
-`aws bedrock list-foundation-models --by-provider anthropic --region "$AWS_REGION"`
-and redeploy the runtime stack.
+**Every chat fails with "Sorry, something went wrong"**: if the agent's log says
+the model "has reached the end of its life", the model in `AGENTCORE_MODEL_ID`
+is retired. Read the agent's log with
+`aws logs tail /aws/bedrock-agentcore/runtimes/<runtime-id>-DEFAULT --since 1h --region "$AWS_REGION"`.
+List active models with
+`aws bedrock list-foundation-models --by-provider anthropic --region "$AWS_REGION"`,
+set a current one and redeploy.
 
-**The API returns 502**: the agent refused the request or failed. The reply body
-has `error` and `message`; the agent's log group and the chat Lambda's log have
-the details (see [Observability](#observability)).
+**The API returns 502 or 500**: 502 means the agent refused the request or
+failed, including when the runtime call returned an HTTP error. 500 is any other
+internal error, such as DynamoDB being unavailable. The reply body has `error`
+and `message`; the agent's log group and the chat Lambda's log have the details
+(see [Observability](#observability)).
 
 **The agent answers but doesn't use the documents**: check the sync finished
 (`./scripts/upload-documents.sh --sync-only --wait`) and that the bucket has
@@ -391,7 +406,8 @@ What the sample does:
   documents you trust.
 - **Edge**: API Gateway validates the chat request body and throttles every
   caller; CloudFront sends HSTS, a content security policy and anti-framing
-  headers, and logs access (us-east-1).
+  headers, and logs access when deployed to us-east-1 (CloudFront log deliveries
+  can be created only there).
 - **Supply chain**: the agent's Python packages install only from a hash-pinned
   lock (`infrastructure/agent/requirements.lock`); regenerate it with
   `./scripts/lock-agent-requirements.sh` after changing `requirements.txt`. The
@@ -400,16 +416,21 @@ What the sample does:
   knowledge base and website buckets, the managed knowledge base's vector store,
   AgentCore Memory, the DynamoDB table, the log groups the stacks create, the
   initial-user secret and the alert SNS topic. The access logs bucket uses
-  SSE-S3, which S3 log delivery requires. The account-wide `aws/spans` group and
-  the log groups of CDK's S3 auto-delete Lambda functions are not encrypted with
-  the sample's key.
+  SSE-S3, because S3 server access log delivery to a bucket supports SSE-S3 only
+  ([S3 User Guide](https://docs.aws.amazon.com/AmazonS3/latest/userguide/ServerLogs.html)).
+  The account-wide `aws/spans` group and the log groups of CDK's S3 auto-delete
+  Lambda functions are not encrypted with the sample's key.
 - **Encryption in transit**: every bucket denies non-TLS requests; CloudFront
   serves HTTPS only.
-- **Least privilege**: each role is scoped to the resources the sample creates
-  (the configured model, this knowledge base, this memory, this key, this
-  table). A unit test synthesizes every stack and fails on any wildcard grant
-  outside a short allowlist of actions that don't support resource-level
-  permissions.
+- **Least privilege**: each role grants only what its function uses (the
+  configured model, this knowledge base, this memory, this key, this table). The
+  exceptions are AWS managed policies (`AWSLambdaBasicExecutionRole` on each
+  Lambda function, which allows writing to any log group, and API Gateway's
+  logging role), the AgentCore Runtime construct's own grants, which the stack
+  confines to this runtime with Deny statements, and X-Ray and CloudWatch
+  metrics actions, which don't support resource scoping. A unit test fails on
+  any other type-wide or account-wide grant and on any other managed policy. See
+  the [Security Guide](docs/SECURITY.md).
 - **Service role trust**: the runtime, memory and knowledge base roles trust
   their service only for this account, with `aws:SourceAccount` and
   `aws:SourceArn` conditions.

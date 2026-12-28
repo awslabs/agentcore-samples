@@ -13,8 +13,8 @@ process.env.AWS_ACCESS_KEY_ID = 'AKIDEXAMPLE';
 process.env.AWS_SECRET_ACCESS_KEY = 'fake';
 process.env.AWS_EC2_METADATA_DISABLED = 'true';
 
-// The chat function bundles its own copy of the SDK (src/functions/chat/node_modules);
-// stub that copy, the one the handler calls
+// Stub the copy of the SDK the handler resolves from its own folder (the
+// sample's root node_modules after npm ci)
 const chatDir = path.join(__dirname, '../../../src/functions/chat');
 const { DynamoDBClient } = jest.requireActual(
   require.resolve('@aws-sdk/client-dynamodb', { paths: [chatDir] })
@@ -161,6 +161,24 @@ describe('chat handler security', () => {
     // Positive control: the error was logged, just not its message
     expect(written.join('\n')).toContain('Error processing chat request');
     expect(written.join('\n')).not.toContain('PRIV9Y');
+  });
+
+  it('answers a runtime HTTP error with 502, and records no session', async () => {
+    const { puts } = stubs();
+    jest.spyOn(global, 'fetch').mockResolvedValue(new Response('busy', { status: 503 }));
+    const r = await handler(chatEvent({ message: 'hello' }));
+    expect(r.statusCode).toBe(502);
+    expect(puts()).toHaveLength(0);
+  });
+
+  it('answers a DynamoDB failure in the ownership check with 500, not 403', async () => {
+    stubs();
+    jest.spyOn(DynamoDBClient.prototype, 'send').mockImplementation(async (command: any) => {
+      if (command.constructor.name === 'QueryCommand') throw new Error('throttled');
+      return {};
+    });
+    const r = await handler(chatEvent({ message: 'hello', sessionId: `user-1-${'x'.repeat(40)}` }));
+    expect(r.statusCode).toBe(500);
   });
 
   it("answers a runtime reply that isn't JSON with 502, logging none of it", async () => {

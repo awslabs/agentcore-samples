@@ -30,17 +30,33 @@ what it leaves to you.
   memory or session
 - **One Agent per Invocation** - The agent is built for each request, so no
   conversation state is shared between users served by the same runtime process
-- **Chat Lambda Has No Bedrock or AgentCore Permissions** - Its only grants are
+- **Chat Lambda Has No Bedrock or AgentCore Permissions** - Its own grants are
   DynamoDB read and write on the `AgentCore-Sessions` table, which records who
-  owns each chat session, plus use of the KMS key through DynamoDB
-- **IAM Least Privilege** - Roles are scoped to the sample's own resources. The
+  owns each chat session, plus use of the KMS key through DynamoDB. Like every
+  Lambda function's role, it also has the `AWSLambdaBasicExecutionRole` managed
+  policy (see below)
+- **IAM Least Privilege** - Each role grants only what its function uses. The
   runtime can call `bedrock:Retrieve` on this knowledge base only, use this
-  memory only, use this key only, and invoke only the configured model. A unit
-  test synthesizes every stack and fails on wildcard grants outside a short
-  allowlist of actions that don't support resource-level permissions.
+  memory only, use this key only, and invoke only the configured model. The
+  exceptions are named:
+  - AWS managed policies: `AWSLambdaBasicExecutionRole` on every Lambda
+    function's role (CDK's default; it allows writing to any log group) and
+    `AmazonAPIGatewayPushToCloudWatchLogs` on API Gateway's logging role.
+  - The AgentCore Runtime construct grants the runtime's role workload access
+    tokens and log writes for any agent in the account. The stack adds Deny
+    statements that confine both to this runtime's own workload identity
+    (`knowledge_base_rag_agent-*`) and log groups
+    (`/aws/bedrock-agentcore/runtimes/knowledge_base_rag_agent-*`).
+  - X-Ray and CloudWatch metrics actions, which don't support resource scoping.
+    The metrics grant is conditioned on the `bedrock-agentcore` namespace.
+
+  A unit test synthesizes every stack and fails on any other type-wide or
+  account-wide grant and on any other managed policy.
+
 - **Service Role Trust** - The runtime, memory and knowledge base roles trust
   their service only for this account, with `aws:SourceAccount` and
-  `aws:SourceArn` conditions
+  `aws:SourceArn` conditions. The Lambda and API Gateway logging roles have no
+  such conditions
 
 ### 🔒 Data Protection
 
@@ -52,11 +68,16 @@ what it leaves to you.
   `aws/spans` log group (traces) and the log groups of CDK's S3 auto-delete
   Lambda functions
 - **Access Logs Bucket** - A separate bucket receives S3 server access logs from
-  every other bucket. It uses SSE-S3, which S3 log delivery requires, has ACLs
-  disabled, and expires objects after 90 days.
+  every other bucket. It uses SSE-S3, because S3 server access log delivery to a
+  bucket supports SSE-S3 only (S3 User Guide,
+  [Logging requests with server access logging](https://docs.aws.amazon.com/AmazonS3/latest/userguide/ServerLogs.html),
+  comparison table: "AWS KMS encryption ... No (SSE-S3 only)"). It has ACLs
+  disabled and expires objects after 90 days.
 - **Encryption in Transit** - Every bucket denies non-TLS requests; CloudFront
   serves HTTPS only
-- **Short-lived Tokens** - 1-hour access tokens with refresh capability
+- **Short-lived Tokens** - 1-hour access and ID tokens with refresh capability.
+  Signing out revokes the refresh token (see
+  [Known Limitations](#known-limitations))
 - **Message Text Kept Out of Logs** - The chat Lambda logs message and response
   lengths and truncated IDs, not message text or the user's email. The agent's
   own output has truncated IDs and errors, no chat text. The runtime delivers
@@ -87,8 +108,11 @@ what it leaves to you.
 - **Password Not Printed** - `deploy.sh` prints the command that reads the
   initial password from Secrets Manager, not the password
 - **Generic Errors** - The agent and the chat API return generic error messages;
-  details go to the logs only. When the agent refuses or fails, the chat API
-  returns 502 and records no session
+  details go to the logs only. When the agent refuses or fails, including when
+  the runtime call returns an HTTP error or a reply that isn't JSON, the chat
+  API returns 502. Any other internal error (for example DynamoDB unavailable
+  during the ownership check or the session write) returns 500. The session is
+  recorded only when the agent answers
 - **No Hardcoded Secrets** - The initial user's password is in Secrets Manager
   (`KnowledgeBaseRagAgent/InitialUserPassword`). It is temporary: Cognito makes
   the user choose a new one at first sign-in, so the stored copy stops working
@@ -131,8 +155,12 @@ what it leaves to you.
   off, and AgentCore application logs are not delivered, so chat messages and
   tokens are not written to logs.
 - **CloudFront Access Logs** - Standard logging (v2) to an encrypted CloudWatch
-  log group. CloudFront log deliveries can be created only in us-east-1; in
-  another Region the stack skips them and warns at synth.
+  log group, created only when deploying to us-east-1. CloudFront log deliveries
+  can be created only there; in another Region the stack skips them and warns at
+  synth.
+- **Alarms** - Alarm notifications go to an SNS topic that emails `ALERT_EMAIL`,
+  or `admin@example.com` if it isn't set. The recipient must confirm the SNS
+  subscription before any alarm email arrives.
 - **Log Retention** - The log groups the stacks create, including API Gateway's
   execution log group (`API-Gateway-Execution-Logs_<api-id>/v1`), are kept for
   one week and encrypted with the KMS key. The account-wide `aws/spans` group
@@ -221,6 +249,15 @@ These are accepted for a sample. Review each before real use.
   knowledge base. Only an administrator, with the upload script, adds documents
   to it. Use separate knowledge bases or metadata filters if users must not see
   each other's documents.
+- **Prompt injection through documents** - Knowledge base passages aren't
+  checked for prompt attacks, and every signed-in user's agent reads every
+  document. A document with instructions in it can steer the agent's answers.
+  The agent's only tool is a read-only knowledge base search, and the reply
+  still goes through the guardrail. Upload only documents you trust.
+- **Tokens valid until they expire** - Signing out revokes the refresh token
+  only. Access and ID tokens already issued stay valid until they expire (1
+  hour), so a copied token keeps working until then, even after the user signs
+  out.
 - **Initial password** - The initial user's temporary password stays in Secrets
   Manager after it is replaced; it no longer signs in. Cognito expires an unused
   temporary password after 7 days: reset it with

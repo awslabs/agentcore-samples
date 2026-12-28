@@ -5,17 +5,18 @@ Jest tests for the CDK app and the Lambda code. The agent's Python tests are in
 
 ## Layout
 
-| Path             | What the tests cover                                                       |
-| ---------------- | -------------------------------------------------------------------------- |
-| `test/*.test.ts` | Synthesize the whole app and check properties across stacks (see below)    |
-| `test/stacks/`   | One stack at a time: its resources and their settings                      |
-| `test/unit/`     | Lambda handler logic, the agent bundling helper and the deployment scripts |
-| `test/helpers/`  | Shared setup, such as synthesizing the app                                 |
+| Path             | What the tests cover                                                    |
+| ---------------- | ----------------------------------------------------------------------- |
+| `test/*.test.ts` | Synthesize the whole app and check properties across stacks (see below) |
+| `test/stacks/`   | One stack at a time: its resources and their settings                   |
+| `test/unit/`     | Lambda handler logic and the agent bundling helper                      |
+| `test/helpers/`  | Shared setup, such as synthesizing the app                              |
 
 The top-level suites cover IAM least privilege, encryption and logging, request
-security, stack dependencies and behaviour. They synthesize the app without
-bundling assets or calling AWS, but need the web console build, whose files the
-web console stack packages.
+security, stack dependencies and behaviour, and `deploy-preflight.test.ts` runs
+the deployment scripts' checks against a stand-in `aws` command. They synthesize
+the app without bundling assets or calling AWS, but need the web console build,
+whose files the web console stack packages.
 
 ## Running the tests
 

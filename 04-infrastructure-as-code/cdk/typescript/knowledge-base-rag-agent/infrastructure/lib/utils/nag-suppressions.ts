@@ -16,31 +16,6 @@ export function applyNagSuppressions(stack: Stack): void {
     },
   ]);
 
-  // Suppress Lambda4: Lambda DLQ
-  NagSuppressions.addStackSuppressions(stack, [
-    {
-      id: 'AwsSolutions-Lambda4',
-      reason:
-        'DLQ not required for educational template Lambda functions; add in production workloads',
-    },
-  ]);
-
-  // Suppress Lambda6: Lambda reserved concurrency
-  NagSuppressions.addStackSuppressions(stack, [
-    {
-      id: 'AwsSolutions-Lambda6',
-      reason: 'Reserved concurrency not set for educational templates; configure in production',
-    },
-  ]);
-
-  // Suppress Lambda10: Lambda code signing
-  NagSuppressions.addStackSuppressions(stack, [
-    {
-      id: 'AwsSolutions-Lambda10',
-      reason: 'Code signing not required for educational templates',
-    },
-  ]);
-
   // Suppress IAM5: Wildcard Permissions
   // Justification: Bedrock model and AgentCore resource ARNs are created at deploy time
   NagSuppressions.addStackSuppressions(stack, [

@@ -27,6 +27,24 @@ export const TRACE_REDACTION_OPT_IN = 'gen_ai_latest_experimental,gen_ai_unredac
  */
 export const DEFAULT_MODEL_ID = 'us.anthropic.claude-sonnet-5-5';
 
+/**
+ * Prefixes of cross-Region inference profile IDs. A model ID with one of these
+ * is a profile; scripts/preflight.sh uses the same list (a test checks).
+ */
+export const INFERENCE_PROFILE_PREFIXES = [
+  'us',
+  'eu',
+  'apac',
+  'global',
+  'us-gov',
+  'jp',
+  'au',
+  'ca',
+];
+
+/** The runtime's name; AgentCore starts its ID, log groups and workload identity with it. */
+export const RUNTIME_NAME = 'knowledge_base_rag_agent';
+
 export interface AgentCoreRuntimeStackProps extends cdk.StackProps {
   userPool: cognito.IUserPool;
   userPoolClient: cognito.IUserPoolClient;
@@ -149,9 +167,8 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       description: `Policies ${policiesHash}`,
     });
 
-    // Runtime logs: application logs (each invocation) and usage logs
-    // (session resource use). A /aws/vendedlogs/ log group in the same
-    // account needs no delivery resource policy.
+    // Runtime usage logs (session resource use). A /aws/vendedlogs/ log group
+    // in the same account needs no delivery resource policy.
     const runtimeLogGroup = new logs.LogGroup(this, 'RuntimeLogGroup', {
       logGroupName: '/aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent',
       retention: logs.RetentionDays.ONE_WEEK,
@@ -161,7 +178,7 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
 
     // Create the AgentCore Runtime
     this.runtime = new agentcore.Runtime(this, 'AgentRuntime', {
-      runtimeName: 'knowledge_base_rag_agent',
+      runtimeName: RUNTIME_NAME,
       description: 'Knowledge Base RAG Agent - Conversational AI with RAG',
       agentRuntimeArtifact: agentRuntimeArtifact,
       authorizerConfiguration: agentcore.RuntimeAuthorizerConfiguration.usingCognito(
@@ -207,10 +224,48 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       },
     });
 
+    // The Runtime construct lets its role get workload access tokens for every
+    // agent identity in the account, and write to every runtime's log groups.
+    // Deny both outside this runtime's own: its workload identity and log
+    // groups start with its name.
+    const identityDirectory = `arn:${this.partition}:bedrock-agentcore:${this.region}:${this.account}:workload-identity-directory/default`;
+    this.runtime.addToRolePolicy(
+      new iam.PolicyStatement({
+        sid: 'OnlyThisAgentsWorkloadIdentity',
+        effect: iam.Effect.DENY,
+        actions: [
+          'bedrock-agentcore:GetWorkloadAccessToken',
+          'bedrock-agentcore:GetWorkloadAccessTokenForJWT',
+          'bedrock-agentcore:GetWorkloadAccessTokenForUserId',
+        ],
+        notResources: [
+          identityDirectory,
+          `${identityDirectory}/workload-identity/${RUNTIME_NAME}-*`,
+        ],
+      })
+    );
+    this.runtime.addToRolePolicy(
+      new iam.PolicyStatement({
+        sid: 'OnlyThisRuntimesLogGroups',
+        effect: iam.Effect.DENY,
+        actions: [
+          'logs:CreateLogGroup',
+          'logs:CreateLogStream',
+          'logs:PutLogEvents',
+          'logs:DescribeLogStreams',
+        ],
+        notResources: [
+          `arn:${this.partition}:logs:${this.region}:${this.account}:log-group:/aws/bedrock-agentcore/runtimes/${RUNTIME_NAME}-*`,
+        ],
+      })
+    );
+
     // Grant permission to invoke only the configured model. A cross-Region
     // inference profile (us., eu., apac., global., ...) routes to the
     // foundation model in any of its Regions, so that ARN uses a "*" Region.
-    const profileMatch = /^(us|eu|apac|global|us-gov|jp|au|ca)\.(.+)$/.exec(modelId);
+    const profileMatch = new RegExp(`^(${INFERENCE_PROFILE_PREFIXES.join('|')})\\.(.+)$`).exec(
+      modelId
+    );
     const modelResources = profileMatch
       ? [
           `arn:${this.partition}:bedrock:${this.region}:${this.account}:inference-profile/${modelId}`,

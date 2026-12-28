@@ -114,3 +114,11 @@ def test_namespaces_match_the_memory_stack():
     text = stack.read_text()
     for ns in LONG_TERM_NAMESPACES:
         assert f"'{ns}'" in text, ns
+
+
+def test_many_facts_do_not_crowd_out_preferences():
+    facts, preferences = actor_namespaces(ALICE)
+    client = StubClient(records={facts: [f"fact {i}" for i in range(5)], preferences: ["likes short answers"]})
+    got = manager(client).retrieve_memories(ALICE, "q", max_results=5)
+    assert "likes short answers" in got
+    assert len(got) == 5

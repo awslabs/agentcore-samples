@@ -123,27 +123,37 @@ table_exists() {
     fi
 }
 
-# The table infrastructure/lib/stacks/database-stack.ts creates, and the model
-# bin/app.ts uses when AGENTCORE_MODEL_ID isn't set (a test checks both match)
+# The table infrastructure/lib/stacks/database-stack.ts creates, the model
+# bin/app.ts uses when AGENTCORE_MODEL_ID isn't set, and the inference profile
+# prefixes the runtime stack grants (a test checks all three match)
 SESSIONS_TABLE=AgentCore-Sessions
 DEFAULT_MODEL_ID=us.anthropic.claude-sonnet-5-5
+INFERENCE_PROFILE_PREFIXES="us eu apac global us-gov jp au ca"
 
-# Check that Bedrock offers the agent's model in AWS_DEPLOY_REGION: a
-# cross-Region inference profile (us., eu., global. ...) or a model ID. Profiles
-# exist only in their source Regions, and a missing one would otherwise fail
-# every chat after a successful deploy. Returns 1, saying why, when it doesn't.
+# Check that the agent can invoke its model in AWS_DEPLOY_REGION: a
+# cross-Region inference profile (a prefix above, then ".") must exist there,
+# and a model ID must exist there and support on-demand invocation (some
+# models can be invoked only through a profile). Otherwise every chat would
+# fail after a successful deploy. Returns 1, saying why, when it can't.
 check_model() {
-    local model out
+    local model out prefix is_profile=no
     model=$(setting AGENTCORE_MODEL_ID)
     model=${model:-$DEFAULT_MODEL_ID}
-    if [[ $model =~ ^[a-z-]+\.[a-z0-9-]+\.[^.] ]]; then
+    for prefix in $INFERENCE_PROFILE_PREFIXES; do
+        [[ $model == "$prefix."* ]] && is_profile=yes
+    done
+    if [ $is_profile = yes ]; then
         out=$(aws bedrock get-inference-profile --inference-profile-identifier "$model" \
             --region "$AWS_DEPLOY_REGION" --query status --output text 2>&1)
     else
         out=$(aws bedrock get-foundation-model --model-identifier "$model" \
-            --region "$AWS_DEPLOY_REGION" --query modelDetails.modelId --output text 2>&1)
+            --region "$AWS_DEPLOY_REGION" --query 'modelDetails.inferenceTypesSupported' --output text 2>&1)
     fi
     local rc=$?
+    if [ $rc -eq 0 ] && [ $is_profile = no ] && [[ $out != *ON_DEMAND* ]]; then
+        echo -e "${RED}❌ ${model} can't be invoked directly in ${AWS_DEPLOY_REGION}; use an inference profile for it (for example us.${model} or global.${model}).${NC}" >&2
+        return 1
+    fi
     if [ $rc -eq 0 ]; then
         return 0
     fi

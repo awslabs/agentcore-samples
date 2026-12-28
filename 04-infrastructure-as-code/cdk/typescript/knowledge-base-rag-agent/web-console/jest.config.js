@@ -20,7 +20,7 @@ const customJestConfig = {
     '!**/.next/**',
     '!**/coverage/**',
   ],
-  // A floor at the coverage the suite has today (27% of lines, mostly the
+  // A floor below the coverage the suite has today (about 30% of lines; the
   // pages still untested), so coverage can't drop unnoticed. Raise it as
   // tests are added; the old 80% target failed every run.
   coverageThreshold: {

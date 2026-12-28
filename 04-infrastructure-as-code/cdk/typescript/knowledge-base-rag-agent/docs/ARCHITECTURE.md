@@ -119,10 +119,12 @@ agents:
   - Validation of the user's Cognito access token
 - **AgentCore Memory**: Persistent memory with:
   - Short-term memory (STM): the agent lists the session's recent turns
-    (`ListEvents`) and adds them to the prompt
+    (`ListEvents`) and passes the last five exchanges (ten messages) as prior
+    messages
   - Long-term memory (LTM): facts, preferences and session summaries extracted
     in the background; the agent searches facts and preferences
-    (`RetrieveMemoryRecords`)
+    (`RetrieveMemoryRecords`) and adds up to five records, taken in turn from
+    facts and preferences
   - Every namespace includes the user's ID (`/actors/{actorId}/...`). The
     runtime role may search only the facts and preferences namespaces, for any
     actor; the agent limits each search to the caller's ID, taken from the
@@ -236,7 +238,10 @@ AgentCore Memory provides both short-term and long-term memory capabilities:
     guardrail blocked the message or the reply
 11. **Return Response**: Lambda records the session's owner in DynamoDB and
     returns the response and the `sessionId` to the user. If the agent refused
-    or failed, it returns 502 and records nothing
+    or failed, including when the runtime call returned an HTTP error or a reply
+    that isn't JSON, it returns 502. Any other internal error, such as DynamoDB
+    being unavailable, returns 500. The session is recorded only when the agent
+    answers
 
 ## AWS Service Mapping
 
@@ -271,21 +276,29 @@ AgentCore Memory provides both short-term and long-term memory capabilities:
 - **Encryption at Rest**: One customer managed KMS key, with rotation, for the
   knowledge base and website buckets, the managed vector store, AgentCore
   Memory, the DynamoDB table, the log groups the stacks create, the initial-user
-  secret and the alert SNS topic. The access logs bucket uses SSE-S3, which S3
-  log delivery requires. The account-wide `aws/spans` log group and the log
-  groups of CDK's S3 auto-delete Lambda functions are not encrypted with the
-  sample's key and have no retention.
+  secret and the alert SNS topic. The access logs bucket uses SSE-S3, because S3
+  server access log delivery to a bucket supports SSE-S3 only
+  ([S3 User Guide](https://docs.aws.amazon.com/AmazonS3/latest/userguide/ServerLogs.html)).
+  The account-wide `aws/spans` log group and the log groups of CDK's S3
+  auto-delete Lambda functions are not encrypted with the sample's key and have
+  no retention.
 - **Encryption in Transit**: Buckets deny non-TLS requests; CloudFront serves
   HTTPS only
 - **CloudFront OAC**: Origin Access Control for the website bucket
 
 ### Access Control
 
-- **IAM Least Privilege**: Roles are scoped to the sample's own resources: the
-  configured model, this knowledge base, this memory, this key and this table. A
-  unit test fails on wildcard grants.
-- **Service Role Trust**: Role trust policies have `aws:SourceAccount` and
-  `aws:SourceArn` conditions
+- **IAM Least Privilege**: Each role grants only what its function uses: the
+  configured model, this knowledge base, this memory, this key and this table.
+  The named exceptions are AWS managed policies (`AWSLambdaBasicExecutionRole`
+  on every Lambda function's role, `AmazonAPIGatewayPushToCloudWatchLogs` on API
+  Gateway's logging role), the AgentCore Runtime construct's workload token and
+  log grants, which Deny statements confine to this runtime, and X-Ray and
+  CloudWatch metrics actions, which don't support resource scoping. A unit test
+  fails on any other type-wide or account-wide grant and on any other managed
+  policy. See [Security](SECURITY.md).
+- **Service Role Trust**: The runtime, memory and knowledge base roles trust
+  their service with `aws:SourceAccount` and `aws:SourceArn` conditions
 - **No Hardcoded Credentials**: The initial user's password is in Secrets
   Manager
 

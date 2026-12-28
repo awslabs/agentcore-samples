@@ -107,12 +107,13 @@ async function validateSessionOwnership(sessionId: string, userId: string): Prom
 
     return !!(result.Items && result.Items.length > 0);
   } catch (error) {
+    // Not "this session isn't yours": DynamoDB failed, which is a 500
     logger.error('Error validating session ownership', {
       sessionId: sessionId.substring(0, 8) + '...',
       userId: userId.substring(0, 8) + '...',
-      error: error instanceof Error ? error.message : 'Unknown error',
+      errorType: error instanceof Error ? error.constructor.name : 'Unknown',
     });
-    return false;
+    throw error;
   }
 }
 
@@ -164,9 +165,7 @@ async function invokeAgentCoreRuntime(
       statusText: response.statusText,
       errorLength: errorText.length,
     });
-    throw new Error(
-      `AgentCore Runtime invocation failed: ${response.status} ${response.statusText}`
-    );
+    throw new AgentError(`The agent could not answer (runtime status ${response.status})`);
   }
 
   // Handle streaming response

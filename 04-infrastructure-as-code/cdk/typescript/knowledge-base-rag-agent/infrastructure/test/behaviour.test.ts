@@ -153,6 +153,10 @@ describe('default deployment', () => {
     expect(apiOrigins.map(o => o.OriginPath)).toEqual([`/${API_STAGE}`]);
   });
 
+  it('sets the account-level API Gateway logging role once', () => {
+    expect(ofType('AWS::ApiGateway::Account')).toHaveLength(1);
+  });
+
   it("creates API Gateway's execution log group itself, encrypted and kept a week", () => {
     const groups = ofType('AWS::Logs::LogGroup').filter(g =>
       JSON.stringify(g.props.LogGroupName ?? '').includes('API-Gateway-Execution-Logs_')

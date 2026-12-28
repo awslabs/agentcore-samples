@@ -12,7 +12,7 @@ import os
 
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
 
-from src.agent import create_agent
+from src.agent import MAX_HISTORY_MESSAGES, create_agent
 from src.identity import IdentityError, caller_from_context
 from src.memory import MemoryManager
 from src.region import aws_region
@@ -86,7 +86,7 @@ def invoke(payload: dict, context=None) -> dict:
 
         # Earlier turns of this session, and long-term memories about the user
         conversation_history = memory_manager.get_conversation_history(
-            actor_id=user_id, session_id=session_id, max_results=10
+            actor_id=user_id, session_id=session_id, max_results=MAX_HISTORY_MESSAGES // 2
         )
         relevant_memories = memory_manager.retrieve_memories(actor_id=user_id, query=prompt)
 

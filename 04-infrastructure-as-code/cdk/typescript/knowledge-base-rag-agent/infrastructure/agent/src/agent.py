@@ -38,7 +38,7 @@ def guardrail_settings() -> dict:
 
 
 # Recent turns and long-term memories the agent is given, at most
-MAX_HISTORY_TURNS = 10
+MAX_HISTORY_MESSAGES = 10  # five exchanges: each stored event is a question and its answer
 MAX_MEMORIES = 5
 
 
@@ -60,7 +60,7 @@ def history_messages(turns: Iterable[dict]) -> list[dict]:
     alternating roles, consecutive turns of one role joined.
     """
     messages: list[dict] = []
-    for turn in list(turns)[-MAX_HISTORY_TURNS:]:
+    for turn in list(turns)[-MAX_HISTORY_MESSAGES:]:
         role, text = turn.get("role"), turn.get("content")
         if role not in ("user", "assistant") or not isinstance(text, str) or not text.strip():
             continue
@@ -90,7 +90,11 @@ def create_agent(memories: Iterable[str] = (), history: Iterable[dict] = ()) -> 
         Configured Strands Agent instance
     """
     # Get model configuration from environment
-    model_id = os.environ.get("MODEL_ID", "us.anthropic.claude-sonnet-5-5")
+    # The runtime stack always sets MODEL_ID (its default is DEFAULT_MODEL_ID in
+    # agentcore-runtime-stack.ts); no second copy of the default here
+    model_id = os.environ.get("MODEL_ID")
+    if not model_id:
+        raise RuntimeError("MODEL_ID must be set")
     region = aws_region()
 
     logger.info(f"Creating agent with model: {model_id} in region: {region}")

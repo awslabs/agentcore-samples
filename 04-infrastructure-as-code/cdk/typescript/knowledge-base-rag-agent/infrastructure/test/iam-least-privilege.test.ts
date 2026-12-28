@@ -12,7 +12,13 @@
 
 import { synthApp, SynthesizedApp } from './helpers/synth-app';
 
-type Statement = { Action: string | string[]; Resource: unknown; Condition?: unknown };
+type Statement = {
+  Effect: string;
+  Action: string | string[];
+  Resource?: unknown;
+  NotResource?: unknown;
+  Condition?: unknown;
+};
 
 /** Actions that AWS does not support resource-level permissions for */
 const ALLOWED_WILDCARD_ACTIONS = new Set([
@@ -25,9 +31,18 @@ const ALLOWED_WILDCARD_ACTIONS = new Set([
   'cloudwatch:PutMetricData',
 ]);
 
+/** Listing log groups takes "log-group:*"; it reads names, nothing in them */
+const LIST_ALL_LOG_GROUPS = new Set(['logs:DescribeLogGroups']);
+
 /** Resource types this template creates; a grant must name the instance */
 const ANY_INSTANCE_OF_TYPE =
-  /:(knowledge-base|memory|runtime|collection|key|table|inference-profile|foundation-model|agent|agent-alias|secret|function|topic|bucket)[/:]\*(\/.*)?$/;
+  /:(knowledge-base|memory|runtime|collection|key|table|inference-profile|foundation-model|agent|agent-alias|secret|function|topic|bucket|workload-identity|log-group)[/:]\*(\/.*)?$/;
+
+/** Every workload identity in the directory, rather than this agent's own */
+const EVERY_WORKLOAD_IDENTITY = /\/workload-identity\/\*$/;
+
+/** A log group path every runtime shares, rather than this runtime's own */
+const EVERY_RUNTIME_LOG_GROUP = /log-group:\/aws\/bedrock-agentcore\/runtimes\/\*/;
 
 /**
  * A cross-Region inference profile can route to its model in any of its
@@ -47,12 +62,20 @@ const tooBroad = (actions: string[], r: unknown): boolean => {
   if (r === '*') return !actions.every(a => ALLOWED_WILDCARD_ACTIONS.has(a));
   const text = resourceText(r);
   if (ANY_REGION_ONE_MODEL.test(text)) return false;
-  return ANY_INSTANCE_OF_TYPE.test(text) || /:bedrock:\*:/.test(text);
+  if (/log-group:\*$/.test(text) && actions.every(a => LIST_ALL_LOG_GROUPS.has(a))) return false;
+  return (
+    ANY_INSTANCE_OF_TYPE.test(text) ||
+    EVERY_WORKLOAD_IDENTITY.test(text) ||
+    EVERY_RUNTIME_LOG_GROUP.test(text) ||
+    /:bedrock:\*:/.test(text)
+  );
 };
 
 describe('IAM least privilege', () => {
   let app: SynthesizedApp;
-  const found: { where: string; actions: string[]; resource: unknown }[] = [];
+  const found: { where: string; actions: string[]; resource: unknown; confined: boolean }[] = [];
+  const denies: { where: string; st: Statement }[] = [];
+  const managed: string[] = [];
 
   beforeAll(() => {
     app = synthApp();
@@ -66,13 +89,42 @@ describe('IAM least privilege', () => {
           for (const p of r.Properties.Policies ?? []) docs.push(p.PolicyDocument);
         }
         for (const d of docs) {
-          for (const s of d.Statement) {
-            const actions = Array.isArray(s.Action) ? s.Action : [s.Action];
-            const resources = Array.isArray(s.Resource) ? s.Resource : [s.Resource];
-            for (const res of resources) {
-              found.push({ where: `${stack}/${id}`, actions, resource: res });
+          const list = (v: unknown) => (Array.isArray(v) ? v : [v]);
+          // Actions this policy denies outside a set of specific resources
+          const confined = new Set(
+            d.Statement.filter(
+              s =>
+                s.Effect === 'Deny' &&
+                s.NotResource !== undefined &&
+                list(s.NotResource).every(r => !tooBroad(['x'], r))
+            ).flatMap(s => list(s.Action) as string[])
+          );
+          for (const s of d.Statement.filter(st => st.Effect === 'Allow')) {
+            const actions = list(s.Action) as string[];
+            for (const res of list(s.Resource)) {
+              found.push({
+                where: `${stack}/${id}`,
+                actions,
+                resource: res,
+                confined: actions.every(a => confined.has(a)),
+              });
             }
           }
+          denies.push(
+            ...d.Statement.filter(st => st.Effect === 'Deny').map(st => ({
+              where: `${stack}/${id}`,
+              st,
+            }))
+          );
+        }
+        for (const arn of r.Type === 'AWS::IAM::Role'
+          ? (r.Properties.ManagedPolicyArns ?? [])
+          : []) {
+          managed.push(
+            JSON.stringify(arn)
+              .replace(/.*:iam::aws:policy\//, '')
+              .replace(/["\]}]+$/, '')
+          );
         }
       }
     }
@@ -82,7 +134,7 @@ describe('IAM least privilege', () => {
 
   it('grants no wildcard resources outside the allowlist', () => {
     const violations = found
-      .filter(f => tooBroad(f.actions, f.resource))
+      .filter(f => !f.confined && tooBroad(f.actions, f.resource))
       .map(f => `${f.where}: ${f.actions.join(',')} on ${JSON.stringify(f.resource)}`);
     expect(violations).toEqual([]);
     // Positive control: the scan saw the template's grants
@@ -116,6 +168,49 @@ describe('IAM least privilege', () => {
       )
     ).toBe(false);
     expect(tooBroad(['xray:PutTraceSegments'], '*')).toBe(false);
+  });
+
+  it('flags grants on every workload identity or every runtime log group', () => {
+    const arn =
+      'arn:aws:bedrock-agentcore:us-east-1:111111111111:workload-identity-directory/default';
+    expect(
+      tooBroad(['bedrock-agentcore:GetWorkloadAccessToken'], `${arn}/workload-identity/*`)
+    ).toBe(true);
+    expect(
+      tooBroad(
+        ['logs:PutLogEvents'],
+        'arn:aws:logs:us-east-1:111111111111:log-group:/aws/bedrock-agentcore/runtimes/*'
+      )
+    ).toBe(true);
+    expect(tooBroad(['logs:PutLogEvents'], 'arn:aws:logs:us-east-1:111111111111:log-group:*')).toBe(
+      true
+    );
+    expect(
+      tooBroad(['logs:DescribeLogGroups'], 'arn:aws:logs:us-east-1:111111111111:log-group:*')
+    ).toBe(false);
+  });
+
+  it('confines the runtime role to its own workload identity and log groups', () => {
+    const runtimeDenies = denies.filter(d =>
+      d.where.startsWith('AgentCoreRuntimeStack/AgentRuntime')
+    );
+    const text = JSON.stringify(runtimeDenies.map(d => d.st));
+    expect(text).toContain('workload-identity/knowledge_base_rag_agent-*');
+    expect(text).toContain('log-group:/aws/bedrock-agentcore/runtimes/knowledge_base_rag_agent-*');
+    // The construct's broad allows are there, and only the denies make them pass
+    const confinedAllows = found.filter(
+      f => f.where.startsWith('AgentCoreRuntimeStack/AgentRuntime') && f.confined
+    );
+    expect(confinedAllows.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('attaches only the AWS managed policies the docs name', () => {
+    expect([...new Set(managed)].sort()).toEqual(
+      [
+        'service-role/AWSLambdaBasicExecutionRole',
+        'service-role/AmazonAPIGatewayPushToCloudWatchLogs',
+      ].sort()
+    );
   });
 
   it('lets the runtime invoke only the configured model', () => {

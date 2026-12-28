@@ -44,6 +44,10 @@ uv --version
 jq --version
 ```
 
+`check-prerequisites.sh` also reports the Region `deploy.sh` will use (including
+one set in `infrastructure/.env`), and its next steps include turning on
+Transaction Search.
+
 Docker is not needed. The agent is deployed as direct code: CDK builds a zip of
 the agent and its dependencies on your machine with
 `uv pip install --python-platform aarch64-manylinux2014 --python-version 3.13 --only-binary=:all:`.
@@ -69,18 +73,22 @@ cp infrastructure/.env.example infrastructure/.env
 nano infrastructure/.env
 ```
 
-| Variable             | Purpose                                                                                                   |
-| -------------------- | --------------------------------------------------------------------------------------------------------- |
-| `AWS_REGION`         | Deploy Region. Commented out in `.env.example`; see the Region order below                                |
-| `AGENTCORE_MODEL_ID` | Model or inference profile (default `us.anthropic.claude-sonnet-5-5`)                                     |
-| `ENABLE_TRACING`     | Set `false` to deploy without X-Ray tracing                                                               |
-| `ALERT_EMAIL`        | Email subscribed to the alert SNS topic                                                                   |
-| `CORS_ORIGINS`       | Exact origins allowed to call the API cross-origin, comma separated (default none; a wildcard is refused) |
-| `CDK_NAG_ENABLED`    | Run cdk-nag checks at synth                                                                               |
+| Variable             | Purpose                                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `AWS_REGION`         | Deploy Region. Commented out in `.env.example`; see the Region order below                                         |
+| `AGENTCORE_MODEL_ID` | Model or inference profile (default `us.anthropic.claude-sonnet-5-5`)                                              |
+| `ENABLE_TRACING`     | Set `false` to deploy without X-Ray tracing                                                                        |
+| `ALERT_EMAIL`        | Email subscribed to the alert SNS topic (default `admin@example.com`); the recipient must confirm the subscription |
+| `CORS_ORIGINS`       | Exact origins allowed to call the API cross-origin, comma separated (default none; a wildcard is refused)          |
+| `CDK_NAG_ENABLED`    | Run cdk-nag checks at synth                                                                                        |
 
 The scripts and CDK read `infrastructure/.env` the way dotenv reads it: an
-unquoted value ends at `#`. A value set in the shell wins over the file.
-`./scripts/deploy.sh` also reads `ENABLE_TRACING` from the file.
+unquoted value ends at `#`. The scripts read `AWS_REGION`, `AWS_DEFAULT_REGION`,
+`ENABLE_TRACING` and `AGENTCORE_MODEL_ID` from the shell or the file. A value
+set in the shell wins over the file, even an empty one. A plain shell assignment
+without `export` doesn't reach `deploy.sh`: set the value in
+`infrastructure/.env`, or write it before the command
+(`ENABLE_TRACING=false ./scripts/deploy.sh`).
 
 The Region is the first one set of: `AWS_REGION` in the shell, `AWS_REGION` in
 `infrastructure/.env`, `AWS_DEFAULT_REGION` (shell, then `.env`), and your AWS
@@ -101,9 +109,12 @@ Lambda answers with the matching origin, but API Gateway's own error responses
 (401 from the authorizer, 400 from the request validator, throttling) carry no
 CORS header, so such a browser client sees a CORS error instead of the status.
 
-The default `AGENTCORE_MODEL_ID` is a `us.` inference profile. `deploy.sh` asks
-Bedrock whether the model or profile exists in the deploy Region and stops if it
-doesn't; see
+The default `AGENTCORE_MODEL_ID` is a `us.` inference profile. `deploy.sh`
+treats an ID with one of the prefixes `us.`, `eu.`, `apac.`, `global.`,
+`us-gov.`, `jp.`, `au.` or `ca.` as an inference profile and checks that it
+exists in the deploy Region. Any other ID is a model, which must exist there and
+support on-demand invocation; for a model offered only through inference
+profiles, `deploy.sh` stops and names a profile to use. See
 [MODEL_CONFIGURATION.md](MODEL_CONFIGURATION.md#model-and-deploy-region).
 
 ### 1.4 AWS Account Preparation
@@ -119,8 +130,9 @@ aws bedrock list-foundation-models --region "$AWS_REGION" --by-provider anthropi
   --query 'modelSummaries[?contains(modelId, `claude-sonnet-5-5`)].modelId'
 ```
 
-To deploy without tracing instead, set `ENABLE_TRACING=false`. `deploy.sh`
-bootstraps CDK for you.
+To deploy without tracing instead, set `ENABLE_TRACING=false` in
+`infrastructure/.env`, or run `ENABLE_TRACING=false ./scripts/deploy.sh`.
+`deploy.sh` bootstraps CDK for you.
 
 ## Phase 2: Infrastructure Deployment
 
@@ -148,9 +160,10 @@ From the sample folder:
 ```
 
 The script runs `npm ci`, builds the web console and the agent package, checks
-Transaction Search (unless `ENABLE_TRACING=false`), bootstraps CDK and deploys
-the stacks in order. Use it rather than `npx cdk deploy --all`, which skips the
-web console build and the Transaction Search check.
+the model, checks for an earlier version of the sample, checks Transaction
+Search (unless `ENABLE_TRACING=false`), bootstraps CDK and deploys the stacks in
+order. Use it rather than `npx cdk deploy --all`, which skips the web console
+build and the model, earlier-version and Transaction Search checks.
 
 **Deployment Order:**
 
@@ -274,10 +287,12 @@ USER_POOL_ID=$(aws cloudformation describe-stacks --region "$AWS_REGION" \
 
 aws cognito-idp admin-create-user --region "$AWS_REGION" --user-pool-id "$USER_POOL_ID" \
   --username user@example.com \
-  --user-attributes Name=email,Value=user@example.com Name=email_verified,Value=true
+  --user-attributes Name=email,Value=user@example.com Name=email_verified,Value=true \
+  --desired-delivery-mediums EMAIL
 ```
 
-Cognito emails the new user a temporary password.
+Cognito emails the new user a temporary password
+(`--desired-delivery-mediums EMAIL`; without it Cognito tries SMS).
 
 ### 4.3 Test Agent Functionality
 
@@ -311,21 +326,31 @@ knowledge base stack reuses resource names the old stack still holds, so
 
 To move to this version:
 
-1. From the previous version's checkout, note the old version's KMS key, then
-   destroy the old deployment. CDK retains the key, but deletes its alias
-   (`alias/knowledge-base-rag-agent-s3`) with the stack, and this version
-   creates the same alias for its own key, so look the old key up now:
+1. Note the old version's KMS key before you delete `AgentCoreStorageStack`. CDK
+   retains the key, but deletes its alias (`alias/knowledge-base-rag-agent-s3`)
+   with the stack, and this version creates the same alias for its own key:
 
    ```bash
    OLD_KEY_ID=$(aws kms describe-key --region "$AWS_REGION" \
      --key-id alias/knowledge-base-rag-agent-s3 \
      --query 'KeyMetadata.KeyId' --output text)
-
-   cd infrastructure
-   npx cdk destroy --all
    ```
 
-2. Delete the tables the old version retained:
+2. Delete the old stacks by name, newest first, waiting for each. You don't need
+   the previous version's checkout:
+
+   ```bash
+   for STACK in AgentCoreWebConsoleStack AgentCoreMonitoringStack \
+     AgentCoreApiStack AgentCoreRuntimeStack AgentCoreMemoryStack \
+     AgentCoreOpenSearchStack AgentCoreDatabaseStack AgentCoreCognitoStack \
+     AgentCoreNetworkStack AgentCoreStorageStack AgentCoreSharedResourcesStack; do
+     aws cloudformation delete-stack --region "$AWS_REGION" --stack-name "$STACK"
+     aws cloudformation wait stack-delete-complete --region "$AWS_REGION" \
+       --stack-name "$STACK"
+   done
+   ```
+
+3. Delete the tables the old version retained:
 
    ```bash
    aws dynamodb delete-table --region "$AWS_REGION" --table-name AgentCore-Sessions
@@ -335,7 +360,7 @@ To move to this version:
    The old version also retained a data bucket (`DataBucketName` output of
    `AgentCoreStorageStack`). Delete it if you don't need its contents.
 
-3. Once the tables and the bucket are gone, schedule deletion of the old key,
+4. Once the tables and the bucket are gone, schedule deletion of the old key,
    before you deploy this version. Data it encrypted can't be read after it is
    deleted.
 
@@ -344,8 +369,11 @@ To move to this version:
      --pending-window-in-days 7
    ```
 
-4. Deploy this version with `./scripts/deploy.sh`, then upload your documents
+5. Deploy this version with `./scripts/deploy.sh`, then upload your documents
    again (`./scripts/upload-documents.sh`).
+
+These steps are written from the earlier version's stack names. They weren't run
+end to end, because that version didn't deploy as published.
 
 If an `AgentCoreNetworkStack` is still deployed, `deploy.sh` warns and
 continues. This version doesn't use it, and its NAT gateway bills by the hour.
@@ -380,8 +408,10 @@ table exists:** see
 **Synth fails with "Bundling the AgentCore agent needs uv on PATH":** Install
 [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
-**`deploy.sh` says Bedrock has no model or inference profile in the Region:**
-set `AGENTCORE_MODEL_ID` to one Bedrock offers in the deploy Region. See
+**`deploy.sh` says Bedrock has no model or inference profile in the Region, or
+that the model is offered only through inference profiles:** set
+`AGENTCORE_MODEL_ID` to a profile or on-demand model Bedrock offers in the
+deploy Region. See
 [MODEL_CONFIGURATION.md](MODEL_CONFIGURATION.md#model-and-deploy-region).
 
 **Bedrock Model Access Denied:**

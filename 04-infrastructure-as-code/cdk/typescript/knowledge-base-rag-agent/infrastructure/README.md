@@ -31,9 +31,10 @@ The [Architecture Guide](../docs/ARCHITECTURE.md#stacks) says what each holds.
 ## Deploy
 
 Deploy with `./scripts/deploy.sh` from the sample folder, not from here. It
-installs dependencies, builds the web console, checks Transaction Search and
-deploys the stacks in order. `npx cdk deploy --all` skips the web console build
-and the Transaction Search check.
+installs dependencies, builds the web console, checks the model, checks for an
+earlier version of the sample, checks Transaction Search and deploys the stacks
+in order. `npx cdk deploy --all` skips the web console build and the model,
+earlier-version and Transaction Search checks.
 
 ## Tests
 

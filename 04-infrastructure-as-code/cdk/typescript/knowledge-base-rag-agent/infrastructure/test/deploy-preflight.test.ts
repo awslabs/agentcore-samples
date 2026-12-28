@@ -7,7 +7,10 @@
 import { spawnSync } from 'child_process';
 import * as dotenv from 'dotenv';
 import { SESSIONS_TABLE_NAME } from '../lib/stacks/database-stack';
-import { DEFAULT_MODEL_ID } from '../lib/stacks/agentcore-runtime-stack';
+import {
+  DEFAULT_MODEL_ID,
+  INFERENCE_PROFILE_PREFIXES,
+} from '../lib/stacks/agentcore-runtime-stack';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import * as path from 'path';
@@ -28,7 +31,12 @@ writeFileSync(
 [ -n "$FAKE_ERROR" ] && { echo "$FAKE_ERROR" >&2; exit 254; }
 if [ "$1" = bedrock ]; then
   id=$4
-  for m in $FAKE_MODELS; do [ "$m" = "$id" ] && { echo ACTIVE; exit 0; }; done
+  for m in $FAKE_MODELS; do
+    if [ "$m" = "$id" ]; then
+      [ "$2" = get-foundation-model ] && echo "\${FAKE_INFERENCE_TYPES:-ON_DEMAND}" || echo ACTIVE
+      exit 0
+    fi
+  done
   echo "An error occurred (ResourceNotFoundException) when calling the $2 operation: not found" >&2
   exit 254
 fi
@@ -205,6 +213,12 @@ describe('check_earlier_version', () => {
     expect(run('printf %s "$DEFAULT_MODEL_ID"').out).toBe(DEFAULT_MODEL_ID);
   });
 
+  it('treats as profiles the prefixes the runtime stack grants as profiles', () => {
+    expect(run('printf %s "$INFERENCE_PROFILE_PREFIXES"').out.split(' ')).toEqual(
+      INFERENCE_PROFILE_PREFIXES
+    );
+  });
+
   it('passes a clean account', () => {
     expect(run('check_earlier_version').status).toBe(0);
   });
@@ -265,5 +279,24 @@ describe('check_model', () => {
     const r = check({ FAKE_ERROR: 'An error occurred (ExpiredToken)' });
     expect(r.status).toBe(1);
     expect(r.err).toContain('ExpiredToken');
+  });
+
+  it("stops on a model that can't be invoked on demand, naming a profile to use", () => {
+    const r = check(
+      { FAKE_MODELS: 'anthropic.m-v1:0', FAKE_INFERENCE_TYPES: 'INFERENCE_PROFILE' },
+      'AGENTCORE_MODEL_ID=anthropic.m-v1:0\n'
+    );
+    expect(r.status).toBe(1);
+    expect(r.err).toContain('us.anthropic.m-v1:0');
+    expect(
+      check({ FAKE_MODELS: 'anthropic.m-v1:0' }, 'AGENTCORE_MODEL_ID=anthropic.m-v1:0\n').status
+    ).toBe(0);
+  });
+
+  it('checks an ID with an unknown prefix as a model, not a profile', () => {
+    expect(check({ FAKE_MODELS: 'xx.model.v1' }, 'AGENTCORE_MODEL_ID=xx.model.v1\n').status).toBe(
+      0
+    );
+    expect(check({ FAKE_MODELS: 'other' }, 'AGENTCORE_MODEL_ID=xx.model.v1\n').status).toBe(1);
   });
 });

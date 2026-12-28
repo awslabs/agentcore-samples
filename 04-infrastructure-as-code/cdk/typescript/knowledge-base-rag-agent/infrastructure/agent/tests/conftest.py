@@ -21,6 +21,7 @@ def user_pool(monkeypatch):
     from src import identity
 
     monkeypatch.setenv("AWS_REGION", "us-east-1")
+    monkeypatch.setenv("MODEL_ID", "us.anthropic.claude-sonnet-5-5")
     monkeypatch.setenv("COGNITO_USER_POOL_ID", POOL_ID)
     monkeypatch.setenv("COGNITO_CLIENT_ID", CLIENT_ID)
     monkeypatch.setattr(identity, "_signing_key", lambda token, issuer: SIGNING_KEY.public_key())

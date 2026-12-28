@@ -151,8 +151,12 @@ class MemoryManager:
         """
         if not self.memory_id or not query:
             return []
-        memories: list[str] = []
+        # Search each namespace, then take records from them in turn, so a query
+        # that matches many facts doesn't crowd out every preference
+        per_namespace: list[list[str]] = []
         for namespace in actor_namespaces(actor_id):
+            found: list[str] = []
+            per_namespace.append(found)
             try:
                 response = self.client.retrieve_memory_records(
                     memoryId=self.memory_id,
@@ -165,8 +169,13 @@ class MemoryManager:
                 continue
             for record in response.get("memoryRecordSummaries", []):
                 text = (record.get("content") or {}).get("text")
-                if text and text not in memories:
-                    memories.append(text)
+                if text:
+                    found.append(text)
+        memories: list[str] = []
+        for rank in range(max(map(len, per_namespace), default=0)):
+            for found in per_namespace:
+                if rank < len(found) and found[rank] not in memories:
+                    memories.append(found[rank])
         return memories[:max_results]
 
 

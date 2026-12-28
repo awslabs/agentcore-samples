@@ -98,5 +98,12 @@ for attempt in 1 2 3 4 5 6; do
     sleep $((attempt * 5))
 done
 
-echo "Failed to set the trace segment destination. Last error:" >&2
-aws xray update-trace-segment-destination --region "$REGION" --destination CloudWatchLogs
+# The last attempt shows its error; if it succeeds, wait for ACTIVE as above
+if aws xray update-trace-segment-destination --region "$REGION" --destination CloudWatchLogs >/dev/null; then
+    echo "Trace segment destination set to CloudWatchLogs; waiting for ACTIVE..."
+    wait_active
+    echo "Transaction Search is enabled. Spans can take about 10 minutes to appear."
+    exit 0
+fi
+echo "Failed to set the trace segment destination (the error is above)." >&2
+exit 1

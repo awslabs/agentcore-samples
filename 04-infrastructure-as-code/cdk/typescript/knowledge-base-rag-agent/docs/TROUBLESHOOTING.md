@@ -17,10 +17,17 @@ aws sts get-caller-identity
 echo "$AWS_REGION"
 aws configure get region
 
-# Check prerequisites (Node.js, npm, AWS CLI, uv, jq)
+# Check prerequisites (Node.js, npm, AWS CLI, uv, jq) and the Region deploy.sh
+# will use (shell or infrastructure/.env)
 ./scripts/check-prerequisites.sh
 
-# List the stacks
+# List the stacks deployed in the Region (doesn't synthesize the app)
+aws cloudformation list-stacks --region "$AWS_REGION" \
+  --stack-status-filter CREATE_COMPLETE UPDATE_COMPLETE UPDATE_ROLLBACK_COMPLETE ROLLBACK_COMPLETE \
+  --query 'StackSummaries[?starts_with(StackName, `AgentCore`)].StackName'
+
+# Or list the stacks the app defines: needs `npm ci` and the web console build
+# first (see "Validate Configuration" below)
 cd infrastructure && npx cdk ls
 
 # Check stack status
@@ -144,12 +151,14 @@ cp infrastructure/.env.example infrastructure/.env
 nano infrastructure/.env
 ```
 
-The settings the sample reads are `AWS_REGION`, `AGENTCORE_MODEL_ID`,
-`ENABLE_TRACING`, `ALERT_EMAIL`, `CORS_ORIGINS` and `CDK_NAG_ENABLED`. Others
-are ignored. The file is read the way dotenv reads it: an unquoted value ends at
-`#`. A value set in the shell wins, so check
-`echo $AWS_REGION $AWS_DEFAULT_REGION $ENABLE_TRACING` if the file seems to be
-ignored.
+The settings the sample reads are `AWS_REGION`, `AWS_DEFAULT_REGION`,
+`AGENTCORE_MODEL_ID`, `ENABLE_TRACING`, `ALERT_EMAIL`, `CORS_ORIGINS` and
+`CDK_NAG_ENABLED`. Others are ignored. The file is read the way dotenv reads it:
+an unquoted value ends at `#`. A value set in the shell wins, even an empty one,
+so check `echo $AWS_REGION $AWS_DEFAULT_REGION $ENABLE_TRACING` if the file
+seems to be ignored. A plain shell assignment without `export` doesn't reach
+`deploy.sh`: set the value in `infrastructure/.env`, or write it before the
+command (`ENABLE_TRACING=false ./scripts/deploy.sh`).
 
 The Region is the first one set of: `AWS_REGION` in the shell, `AWS_REGION` in
 `infrastructure/.env`, `AWS_DEFAULT_REGION` (shell, then `.env`), and your AWS
@@ -161,11 +170,17 @@ Region you pass with `--region`.
 ### Issue: The Model Isn't Offered in the Deploy Region
 
 **Symptoms:** `deploy.sh` stops with "Bedrock has no model or inference profile
-... in <Region>"
+... in <Region>", or says the model is offered only through inference profiles
 
-**Solution:** Inference profiles exist only in their source Regions; the default
-model is a `us.` profile. Set `AGENTCORE_MODEL_ID` to a profile or model Bedrock
-offers in the deploy Region, such as a `global.` profile. Check one with
+**Solution:** `deploy.sh` treats an ID starting with `us.`, `eu.`, `apac.`,
+`global.`, `us-gov.`, `jp.`, `au.` or `ca.` as an inference profile and checks
+that it exists in the deploy Region. Any other ID is a model, which must exist
+there and support on-demand invocation. Inference profiles exist only in their
+source Regions; the default model is a `us.` profile. Set `AGENTCORE_MODEL_ID`
+to a profile or model Bedrock offers in the deploy Region, such as a `global.`
+profile. A model offered only through inference profiles (for example
+`anthropic.claude-sonnet-4-5-20250929-v1:0`) makes `deploy.sh` stop and name a
+profile to use instead. Check a profile with
 `aws bedrock get-inference-profile --region <Region> --inference-profile-identifier <id>`.
 See [MODEL_CONFIGURATION.md](MODEL_CONFIGURATION.md#model-and-deploy-region).
 
@@ -210,11 +225,19 @@ aws bedrock list-foundation-models --region "$AWS_REGION" --by-provider anthropi
 
 ### Issue: Model Has Reached End of Life
 
-**Error Message:** The agent says the model "has reached the end of its life"
-**Symptoms:** Every chat request fails
+**Error Message:** In the console, every reply is "Sorry, something went wrong"
+(the API returns 502). The agent's log says the model "has reached the end of
+its life" **Symptoms:** Every chat request fails
 
-**Solution:** The model in `AGENTCORE_MODEL_ID` is retired (for example Claude
-Sonnet 4, `claude-sonnet-4-20250514`). List active models with
+**Solution:** Check the agent's log:
+
+```bash
+aws logs tail /aws/bedrock-agentcore/runtimes/<runtime-id>-DEFAULT --since 1h --region "$AWS_REGION"
+```
+
+If it shows the end-of-life message, the model in `AGENTCORE_MODEL_ID` is
+retired (for example Claude Sonnet 4,
+`anthropic.claude-sonnet-4-20250514-v1:0`). List active models with
 `aws bedrock list-foundation-models --region "$AWS_REGION" --by-provider anthropic`,
 set `AGENTCORE_MODEL_ID` to one of them or unset it to use the default
 `us.anthropic.claude-sonnet-5-5`, and redeploy the runtime stack. See
@@ -309,8 +332,10 @@ aws dynamodb list-tables --region "$AWS_REGION" --query 'TableNames[?starts_with
 appearing in knowledge base
 
 **Solution:** `./scripts/upload-documents.sh --wait` exits 1 and prints the
-job's failure reasons when the sync fails or stops, and also when it is still
-running after 10 minutes. To look at the jobs yourself:
+job's failure reasons when the sync fails or stops. When the sync is still
+running after 10 minutes, it prints "Sync is still in progress after 10
+minutes", with commands to check the job (they pass `--region`), and exits 1. To
+look at the jobs yourself:
 
 ```bash
 # Get the knowledge base ID
@@ -438,7 +463,7 @@ Self sign-up is off, so users can't register themselves. An administrator
 creates them with `aws cognito-idp admin-create-user` (see
 [DEPLOYMENT.md](DEPLOYMENT.md#42-sign-in)).
 
-### Issue: API Returns 400, 401, 403 or 502
+### Issue: API Returns 400, 401, 403, 500 or 502
 
 **Symptoms:** Chat requests are rejected
 
@@ -454,9 +479,15 @@ creates them with `aws cognito-idp admin-create-user` (see
 - **403**: the access token is missing, or was issued to a different user or app
   client than the ID token; or the request sent a `sessionId` the API didn't
   create for this user (chat Lambda). Omit `sessionId` on a conversation's first
-  message and send back the one the response returns.
-- **502**: the agent refused the request or failed. The body has `error` and
-  `message`, and no session is recorded. Check the agent's log group
+  message and send back the one the response returns. API Gateway itself returns
+  403 for a path or method the API doesn't define ("Missing Authentication
+  Token", or an Authorization header error when a token is sent).
+- **500**: an internal error other than the agent, for example DynamoDB
+  unavailable during the ownership check or the session write. Check the chat
+  Lambda's log.
+- **502**: the agent refused the request or failed, including when the runtime
+  call returned an HTTP error or a reply that isn't JSON. The body has `error`
+  and `message`, and no session is recorded. Check the agent's log group
   (`/aws/bedrock-agentcore/runtimes/<runtime-id>-DEFAULT`) and the chat Lambda's
   log. A guardrail refusal is not an error: it comes back as a 200 with the
   refusal as the reply.
@@ -466,8 +497,8 @@ own 400, 401 and throttling responses as CORS errors, because they carry no CORS
 header. Check the status in the API Gateway access log
 (`/aws/apigateway/AgentCoreApi`).
 
-Get fresh tokens as shown in [API_USAGE.md](API_USAGE.md), which lists every
-status code.
+Get fresh tokens as shown in [API_USAGE.md](API_USAGE.md), which has a table of
+the status codes.
 
 ### Issue: API Gateway Timeout
 
@@ -647,8 +678,9 @@ aws bedrock-runtime converse --region "$AWS_REGION" \
 
 The sample always deploys the `Knowledge-Base-RAG-Agent` CloudWatch dashboard
 and alarms (API 5XX errors, chat function errors, and chat function duration
-above 80% of its timeout). Alarms go to the SNS topic subscribed to
-`ALERT_EMAIL`.
+above 80% of its timeout). Alarms go to the SNS topic, which emails
+`ALERT_EMAIL`, or `admin@example.com` if it isn't set. The recipient must
+confirm the SNS subscription before alarm email arrives.
 
 ```bash
 # Set up cost alerts. The sample ships no budget file: write my-budget.json

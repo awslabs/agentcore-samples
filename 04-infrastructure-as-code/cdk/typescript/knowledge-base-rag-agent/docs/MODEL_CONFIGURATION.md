@@ -33,7 +33,7 @@ Cross-Region inference profiles provide:
 | ----------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | Claude Sonnet 5.5 | `us.anthropic.claude-sonnet-5-5`                                                                     | Default                                          |
 | Claude Sonnet 4.5 | `us.anthropic.claude-sonnet-4-5-20250929-v1:0` or `global.anthropic.claude-sonnet-4-5-20250929-v1:0` | LEGACY; plan to move off it                      |
-| Claude Sonnet 4   | `claude-sonnet-4-20250514`                                                                           | Retired; requests fail with an end-of-life error |
+| Claude Sonnet 4   | `anthropic.claude-sonnet-4-20250514-v1:0`                                                            | Retired; requests fail with an end-of-life error |
 
 Model lifecycles change. Check what is active in your Region before choosing a
 model:
@@ -67,10 +67,11 @@ AGENTCORE_MODEL_ID=<inference profile ID or model ID> ./scripts/deploy.sh
 A plain assignment in the shell (without `export`) followed by a separate
 `./scripts/deploy.sh` doesn't reach the deploy.
 
-You can pass an inference profile ID (with a `us.`, `eu.`, `apac.` or `global.`
-prefix) or a direct model ID (no prefix). It must be offered in the deploy
-Region; see [Regional Availability](#regional-availability). The choice changes
-the IAM permissions the runtime gets; see [IAM Permissions](#iam-permissions).
+You can pass an inference profile ID (with a `us.`, `eu.`, `apac.`, `global.`,
+`us-gov.`, `jp.`, `au.` or `ca.` prefix) or a direct model ID (any other ID). It
+must be offered in the deploy Region; see
+[Regional Availability](#regional-availability). The choice changes the IAM
+permissions the runtime gets; see [IAM Permissions](#iam-permissions).
 
 ## Regional Availability
 
@@ -92,11 +93,20 @@ or run
 
 An inference profile exists only in its source Regions, which can include
 Regions outside its prefix's geography (some `us.` profiles also run from
-`ca-central-1`). Before deploying, `deploy.sh` asks Bedrock whether the profile
-(`get-inference-profile`) or model (`get-foundation-model`) in
-`AGENTCORE_MODEL_ID` exists in the deploy Region, and stops if it doesn't. The
-default, `us.anthropic.claude-sonnet-5-5`, isn't offered in `eu-west-1`, for
-example: there, set a profile Bedrock offers, such as a `global.` one.
+`ca-central-1`). Before deploying, `deploy.sh` checks `AGENTCORE_MODEL_ID`:
+
+- An ID with one of the prefixes `us.`, `eu.`, `apac.`, `global.`, `us-gov.`,
+  `jp.`, `au.` or `ca.` is an inference profile. It must exist in the deploy
+  Region (`get-inference-profile`).
+- Any other ID is a model. It must exist in the deploy Region
+  (`get-foundation-model`) and support on-demand invocation. A model offered
+  only through inference profiles (for example
+  `anthropic.claude-sonnet-4-5-20250929-v1:0`) makes `deploy.sh` stop and name a
+  profile to use.
+
+If the check fails, `deploy.sh` stops. The default,
+`us.anthropic.claude-sonnet-5-5`, isn't offered in `eu-west-1`, for example:
+there, set a profile Bedrock offers, such as a `global.` one.
 
 ### Model Access Requirements
 
@@ -114,12 +124,12 @@ Before using a model, request access in the Bedrock console:
 
 The runtime role may invoke only the configured model:
 
-- **Inference profile ID** (`us.`, `eu.`, `apac.` or `global.` prefix):
-  `inference-profile/<profile id>` in the deploy Region, plus
-  `foundation-model/<model id>` in any Region (`*`), because the profile can
-  route to any of its Regions.
-- **Direct model ID** (no prefix): `foundation-model/<model id>` in the deploy
-  Region only.
+- **Inference profile ID** (`us.`, `eu.`, `apac.`, `global.`, `us-gov.`, `jp.`,
+  `au.` or `ca.` prefix): `inference-profile/<profile id>` in the deploy Region,
+  plus `foundation-model/<model id>` in any Region (`*`), because the profile
+  can route to any of its Regions.
+- **Direct model ID** (any other ID): `foundation-model/<model id>` in the
+  deploy Region only.
 
 For the default profile, the policy looks like:
 
@@ -136,7 +146,7 @@ new iam.PolicyStatement({
 });
 ```
 
-A unit test fails if a role gets a wildcard grant, so don't widen these to
+A unit test fails if a role gets a type-wide grant, so don't widen these to
 `foundation-model/*`.
 
 ## Troubleshooting
@@ -151,9 +161,13 @@ A unit test fails if a role gets a wildcard grant, so don't widen these to
   model, change `AGENTCORE_MODEL_ID` and redeploy so the role's permissions
   follow it.
 
-**Model Has Reached End of Life**
+**Every Chat Fails With "Sorry, something went wrong"**
 
-- **Cause**: The configured model is retired (for example Claude Sonnet 4)
+- **Cause**: If the agent's log says the model "has reached the end of its
+  life", the configured model is retired (for example Claude Sonnet 4). The
+  console shows only "Sorry, something went wrong"; the end-of-life message is
+  in the agent's log. Read it with
+  `aws logs tail /aws/bedrock-agentcore/runtimes/<runtime-id>-DEFAULT --since 1h --region "$AWS_REGION"`
 - **Solution**: Set `AGENTCORE_MODEL_ID` to an active model, or unset it to use
   the default, and redeploy the runtime stack
 
@@ -166,8 +180,10 @@ A unit test fails if a role gets a wildcard grant, so don't widen these to
 **`deploy.sh` Says the Model Isn't in the Region**
 
 - **Cause**: Bedrock doesn't offer the profile or model in `AGENTCORE_MODEL_ID`
-  in the deploy Region (for example the default `us.` profile with `eu-west-1`)
-- **Solution**: Set one it offers there, such as a `global.` profile. See
+  in the deploy Region (for example the default `us.` profile with `eu-west-1`),
+  or the model is offered only through inference profiles
+- **Solution**: Set one it offers there, such as a `global.` profile, or the
+  profile `deploy.sh` names. See
   [Model and deploy Region](#model-and-deploy-region).
 
 **Slow Response Times**
