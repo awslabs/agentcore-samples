@@ -403,7 +403,7 @@ def chat_message():
         return invoke_agent(user_message, session_id, user_id)
     except Exception as e:
         print(f"[{DEPLOYMENT_MODE.upper()} Runtime] Chat API ERROR: {str(e)}")
-        return jsonify({"error": str(e)}), 500
+        return jsonify({"error": "Internal server error"}), 500
 
 
 @app.route("/invoke", methods=["POST"])
@@ -418,7 +418,7 @@ def invoke():
         return invoke_agent(user_message, session_id, user_id)
     except Exception as e:
         print(f"[{DEPLOYMENT_MODE.upper()} Runtime] Invoke ERROR: {str(e)}")
-        return jsonify({"error": str(e)}), 500
+        return jsonify({"error": "Internal server error"}), 500
 
 
 # amazonq-ignore-next-line
@@ -534,13 +534,13 @@ def invoke_agent(user_message, session_id, user_id):
             # If not valid JSON, return error format
             error_response = {
                 "type": "error",
-                "error": f"Failed to parse agent response: {str(e)}",
+                "error": "Failed to parse agent response",
             }
             return jsonify(error_response)
 
     except Exception as e:
         print(f"[{DEPLOYMENT_MODE.upper()} Runtime] Agent ERROR: {str(e)}")
-        return jsonify({"error": str(e)}), 500
+        return jsonify({"error": "Internal server error"}), 500
 
 
 # Agent will be created per request to ensure fresh schema discovery

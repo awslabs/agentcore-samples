@@ -111,7 +111,6 @@ MODEL_ID = "global.anthropic.claude-opus-4-6-v1"  # Replace with your Model ID
 
 print("Memory Configuration:")
 print(f"  Memory Name: {MEMORY_NAME}")
-print(f"  Patient ID: {PATIENT_ID}")  # codeql[py/clear-text-logging-sensitive-data]
 print(f"  Region: {region}")
 print(f"  Session ID: {SESSION_ID}")
 print(f"  Model ID: {MODEL_ID}")
@@ -167,9 +166,7 @@ if not DATASTORE_ID:
             print(f"   Status: {status}...")
             time.sleep(30)
 
-        print(
-            f"\n✅ Synthea data loaded. Using default patient ID: {PATIENT_ID}"
-        )  # codeql[py/clear-text-logging-sensitive-data]
+        print("\n✅ Synthea data loaded. Using the default patient (PATIENT_ID).")
 
 
 # Get HealthLake endpoint
@@ -206,7 +203,6 @@ print("HealthLake Configuration:")
 print(f"  Datastore ID: {DATASTORE_ID}")
 print(f"  Endpoint:     {HEALTHLAKE_ENDPOINT}")
 print(f"  Region:       {HEALTHLAKE_REGION}")
-print(f"  Patient ID:   {PATIENT_ID}")  # codeql[py/clear-text-logging-sensitive-data]
 print(f"{'=' * 70}")
 
 

@@ -4,6 +4,7 @@ Save this as: competitive-intelligence-agent/utils/s3_datasource.py
 """
 
 import json
+import os
 import time
 import tempfile
 import shutil
@@ -17,6 +18,15 @@ import boto3
 from rich.console import Console
 
 console = Console()
+
+
+def safe_path(base, *parts):
+    """Join parts onto base and reject any result that escapes base (e.g. via '..')."""
+    base = os.path.realpath(base)
+    full = os.path.realpath(os.path.join(base, *parts))
+    if full != base and not full.startswith(base + os.sep):
+        raise ValueError(f"Path escapes {base}")
+    return Path(full)
 
 
 class UnifiedS3DataSource:
@@ -157,7 +167,7 @@ class UnifiedS3DataSource:
         """Download and process recording from S3"""
         console.print(f"[cyan]Downloading recording: {recording_id}[/cyan]")
 
-        recording_dir = self.temp_dir / recording_id
+        recording_dir = safe_path(self.temp_dir, recording_id)
         recording_dir.mkdir(exist_ok=True)
 
         try:

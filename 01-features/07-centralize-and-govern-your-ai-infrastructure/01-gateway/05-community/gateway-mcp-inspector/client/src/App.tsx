@@ -216,13 +216,10 @@ const App = () => {
 		return localStorage.getItem("lastOauthClientId") || "";
 	});
 
-	const [oauthScope, setOauthScope] = useState<string>(() => {
-		return localStorage.getItem("lastOauthScope") || "";
-	});
+	// OAuth scope and client secret are kept in memory only, never in localStorage
+	const [oauthScope, setOauthScope] = useState<string>("");
 
-	const [oauthClientSecret, setOauthClientSecret] = useState<string>(() => {
-		return localStorage.getItem("lastOauthClientSecret") || "";
-	});
+	const [oauthClientSecret, setOauthClientSecret] = useState<string>("");
 
 	// Custom headers state with migration from legacy auth
 	const [customHeaders, setCustomHeaders] = useState<CustomHeaders>(() => {
@@ -643,20 +640,15 @@ const App = () => {
 		}
 	}, [bearerToken, headerName, customHeaders, setCustomHeaders]);
 
-	// lgtm[js/clear-text-storage-of-sensitive-data] — dev tool persists OAuth config for convenience
 	useEffect(() => {
 		localStorage.setItem("lastOauthClientId", oauthClientId);
 	}, [oauthClientId]);
 
-	// lgtm[js/clear-text-storage-of-sensitive-data]
+	// Remove values persisted by earlier versions
 	useEffect(() => {
-		localStorage.setItem("lastOauthScope", oauthScope);
-	}, [oauthScope]);
-
-	// lgtm[js/clear-text-storage-of-sensitive-data]
-	useEffect(() => {
-		localStorage.setItem("lastOauthClientSecret", oauthClientSecret);
-	}, [oauthClientSecret]);
+		localStorage.removeItem("lastOauthScope");
+		localStorage.removeItem("lastOauthClientSecret");
+	}, []);
 
 	useEffect(() => {
 		saveInspectorConfig(CONFIG_LOCAL_STORAGE_KEY, config);

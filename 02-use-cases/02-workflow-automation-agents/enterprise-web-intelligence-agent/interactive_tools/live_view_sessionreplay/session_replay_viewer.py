@@ -8,7 +8,6 @@ Supports both local sample recordings and S3 streaming.
 
 import gzip
 import json
-import mimetypes
 import os
 import shutil
 import signal
@@ -28,6 +27,25 @@ from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
 console = Console()
+
+CONTENT_TYPES = {
+    ".html": "text/html",
+    ".js": "text/javascript",
+    ".css": "text/css",
+    ".json": "application/json",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+    ".ico": "image/x-icon",
+}
+
+
+def safe_path(base, *parts):
+    """Join parts onto base and reject any result that escapes base (e.g. via '..')."""
+    base = os.path.realpath(base)
+    full = os.path.realpath(os.path.join(base, *parts))
+    if full != base and not full.startswith(base + os.sep):
+        raise ValueError(f"Path escapes {base}")
+    return Path(full)
 
 
 class SessionReplayHandler(BaseHTTPRequestHandler):
@@ -58,23 +76,25 @@ class SessionReplayHandler(BaseHTTPRequestHandler):
 
         except Exception as e:
             console.print(f"[red]Error handling request: {e}[/red]")
-            self.send_error(500, str(e))
+            self.send_error(500, "Internal server error")
 
     def serve_file(self, file_path):
         """Serve static files"""
-        full_path = self.viewer_path / file_path
+        try:
+            full_path = safe_path(self.viewer_path, file_path)
+        except ValueError:
+            self.send_error(404, "File not found")
+            return
 
         if not full_path.exists():
             # Create index.html on the fly
             if file_path == "index.html":
                 self._create_index_html(full_path)
             else:
-                self.send_error(404, f"File not found: {file_path}")
+                self.send_error(404, "File not found")
                 return
 
-        content_type, _ = mimetypes.guess_type(str(full_path))
-        if content_type is None:
-            content_type = "application/octet-stream"
+        content_type = CONTENT_TYPES.get(full_path.suffix.lower(), "application/octet-stream")
 
         with open(full_path, "rb") as f:
             content = f.read()
@@ -482,7 +502,7 @@ class SessionReplayHandler(BaseHTTPRequestHandler):
         except Exception as e:
             console.print(f"[red]Error in serve_recordings_list: {e}[/red]")
 
-            error_response = json.dumps({"error": str(e), "recordings": []})
+            error_response = json.dumps({"error": "Failed to list recordings", "recordings": []})
             self.send_response(200)  # Use 200 to ensure client gets the error
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(error_response)))
@@ -519,7 +539,7 @@ class SessionReplayHandler(BaseHTTPRequestHandler):
 
             traceback.print_exc()
 
-            error_response = json.dumps({"success": False, "error": str(e)})
+            error_response = json.dumps({"success": False, "error": "Failed to load recording"})
             self.send_response(500)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(error_response)))
@@ -594,7 +614,7 @@ class LocalDataSource(DataSource):
 
     def download_recording(self, recording_id):
         """Load recording from local files"""
-        recording_dir = self.recordings_dir / recording_id
+        recording_dir = safe_path(self.recordings_dir, recording_id)
 
         if not recording_dir.exists():
             return None
@@ -757,7 +777,7 @@ class S3DataSource(DataSource):
         """Download recording from S3"""
         console.print(f"[cyan]Downloading recording: {recording_id}[/cyan]")
 
-        recording_dir = self.temp_dir / recording_id
+        recording_dir = safe_path(self.temp_dir, recording_id)
         recording_dir.mkdir(exist_ok=True)
 
         try:
@@ -790,7 +810,7 @@ class S3DataSource(DataSource):
 
                 for key in files_to_download:
                     filename = key.split("/")[-1]
-                    local_path = recording_dir / filename
+                    local_path = safe_path(recording_dir, filename)
 
                     self.s3_client.download_file(self.bucket, key, str(local_path))
                     progress.advance(task)

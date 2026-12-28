@@ -51,7 +51,7 @@ from rich.console import Console
 from rich.panel import Panel
 
 from .browser_viewer_replay import BrowserViewerServer
-from .session_replay_viewer import SessionReplayHandler, SessionReplayViewer
+from .session_replay_viewer import SessionReplayHandler, SessionReplayViewer, safe_path
 
 # Initialize console
 console = Console()
@@ -386,7 +386,7 @@ def view_recordings(s3_location):
                 """Download recording from S3"""
                 print(f"Downloading recording: {recording_id}")
 
-                recording_dir = self.temp_dir / recording_id
+                recording_dir = safe_path(self.temp_dir, recording_id)
                 recording_dir.mkdir(exist_ok=True)
 
                 try:
@@ -547,7 +547,7 @@ def view_recordings(s3_location):
                     traceback.print_exc()
 
                     # Return a proper error response as JSON with empty recordings array
-                    error_response = json.dumps({"error": str(e), "recordings": []})
+                    error_response = json.dumps({"error": "Failed to list recordings", "recordings": []})
                     self.send_response(200)  # Use 200 so client can process the error
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(error_response)))
@@ -584,7 +584,7 @@ def view_recordings(s3_location):
 
                     traceback.print_exc()
 
-                    error_response = json.dumps({"success": False, "error": str(e)})
+                    error_response = json.dumps({"success": False, "error": "Failed to load recording"})
                     self.send_response(500)
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(error_response)))

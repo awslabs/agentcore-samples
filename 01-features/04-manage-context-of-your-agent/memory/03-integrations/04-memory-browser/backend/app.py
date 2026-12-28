@@ -25,16 +25,7 @@ def get_namespaces(mem_client: MemoryClient, memory_id: str) -> Dict:
 
 
 def clean_aws_error_message(error_message: str) -> str:
-    """Clean up AWS error messages by removing ARNs and sensitive information."""
-    import re
-
-    # Remove ARN patterns (arn:aws:...)
-    error_message = re.sub(r"arn:aws:[^:\s]+:[^:\s]*:[^:\s]*:[^\s]+", "[AWS Resource]", error_message)
-
-    # Remove account IDs (12-digit numbers)
-    error_message = re.sub(r"\b\d{12}\b", "[Account]", error_message)
-
-    # Clean up common AWS error patterns
+    """Map an AWS error to a fixed, user-safe message. Raw error text is never returned."""
     if "AccessDeniedException" in error_message:
         if "bedrock-agentcore:GetMemory" in error_message:
             return "Access denied: Missing required permission 'bedrock-agentcore:GetMemory'. Please check your IAM permissions."
@@ -49,8 +40,8 @@ def clean_aws_error_message(error_message: str) -> str:
     if "ValidationException" in error_message:
         return "Invalid request parameters. Please check your Memory ID format."
 
-    # Return cleaned message
-    return error_message
+    # Anything else may carry internal details; the full error is in the server log
+    return "AWS request failed. Check the backend logs for details."
 
 
 # Configure logging
@@ -1003,7 +994,7 @@ async def get_memory_entries(query: MemoryQuery):
             logger.warning(f"Could not list memory records from namespace '{query.namespace}': {e}")
             # Clean error message to avoid exposing internal details
             clean_error = clean_aws_error_message(str(e))
-            return {  # codeql[py/stack-trace-exposure]
+            return {
                 "memories": [],
                 "total_count": 0,
                 "source": "list_memory_records",
@@ -1181,7 +1172,7 @@ async def list_namespaces_v2(query: ListNamespacesQuery):
                         logger.debug(f"❌ Namespace {pattern} not accessible: {e2}")
                         continue
 
-                return {  # codeql[py/stack-trace-exposure]
+                return {
                     "memory_id": memory_id,
                     "namespaces": found_namespaces,
                     "total_found": len(found_namespaces),
@@ -1191,7 +1182,7 @@ async def list_namespaces_v2(query: ListNamespacesQuery):
 
             except Exception as e2:
                 logger.warning(f"Fallback method also failed: {e2}")
-                return {  # codeql[py/stack-trace-exposure]
+                return {
                     "namespaces": [],
                     "total_found": 0,
                     "error": f"Both get_memory_strategies and fallback failed: {clean_aws_error_message(str(e))} / {clean_aws_error_message(str(e2))}",
@@ -1228,7 +1219,7 @@ async def validate_memory_id(query: MemoryIdValidationQuery):
 
         except Exception as e:
             logger.warning(f"Memory ID validation failed: {e}")
-            return {  # codeql[py/stack-trace-exposure]
+            return {
                 "valid": False,
                 "memory_id": query.memory_id,
                 "accessible": False,
