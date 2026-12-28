@@ -20,17 +20,17 @@ This server is used in conjunction with agents running on AgentCore Runtime that
 4. Server completes the authentication flow with AgentCore Identity
 """
 
-import time
-import uvicorn
-import logging
 import argparse
-import requests
 import json
-
+import logging
+import time
 from datetime import timedelta
+
+import requests
+import uvicorn
+from bedrock_agentcore.services.identity import IdentityClient, UserTokenIdentifier
 from fastapi import FastAPI, HTTPException, status
 from fastapi.responses import HTMLResponse
-from bedrock_agentcore.services.identity import IdentityClient, UserTokenIdentifier
 
 # Configuration constants for the OAuth2 callback server
 CALLBACK_SERVER_PORT = 9090  # Port where the callback server listens

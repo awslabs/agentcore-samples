@@ -44,3 +44,12 @@ ignore = [
 # best-effort cleanup paths in the same samples that intentionally swallow errors.
 "02-use-cases/01-conversational-agents/lakehouse-agent/deployment/5-gateway-setup/**/*.py" = ["BLE001"]
 "02-use-cases/02-workflow-automation-agents/enterprise-web-intelligence-agent/interactive_tools/**/*.py" = ["BLE001", "S110"]
+# Same BLE001 rationale for these samples: the broad handlers are API request
+# handlers and S3/AWS helper paths that log the error and return a fixed message
+# or a fallback instead of crashing the server.
+"01-features/04-manage-context-of-your-agent/memory/03-integrations/04-memory-browser/**/*.py" = ["BLE001"]
+"02-use-cases/02-workflow-automation-agents/enterprise-web-intelligence-agent/shared/**/*.py" = ["BLE001"]
+"03-integrations/agents-hosted-outside-runtime/agents-on-ecs/agentic-sales-analyst/**/*.py" = ["BLE001"]
+# The OAuth2 callback servers fall back to localhost when any SageMaker metadata
+# lookup fails (missing file, import, permissions), so the broad catch is intended.
+"01-features/05-authenticate-and-authorize/**/oauth2_callback_server.py" = ["BLE001"]

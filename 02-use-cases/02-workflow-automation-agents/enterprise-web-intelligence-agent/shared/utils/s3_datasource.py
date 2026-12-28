@@ -3,16 +3,16 @@ Unified S3 DataSource combining all fixes from your working code.
 Save this as: competitive-intelligence-agent/utils/s3_datasource.py
 """
 
-import json
-import os
-import time
-import tempfile
-import shutil
 import gzip
 import io
-from pathlib import Path
+import json
+import os
+import shutil
+import tempfile
+import time
 from datetime import datetime
-from typing import Dict, List, Optional
+from pathlib import Path
+from typing import Optional
 
 import boto3
 from rich.console import Console
@@ -38,7 +38,7 @@ class UnifiedS3DataSource:
     - Support for both direct session access and discovery
     """
 
-    def __init__(self, bucket: str, prefix: str, session_id: Optional[str] = None):
+    def __init__(self, bucket: str, prefix: str, session_id: str | None = None):
         """
         Initialize S3 data source.
 
@@ -83,10 +83,10 @@ class UnifiedS3DataSource:
         if self.temp_dir.exists():
             try:
                 shutil.rmtree(self.temp_dir)
-            except Exception:
-                pass
+            except OSError as e:
+                console.print(f"[dim]Could not remove temp dir {self.temp_dir}: {e}[/dim]")
 
-    def _discover_session(self) -> Optional[str]:
+    def _discover_session(self) -> str | None:
         """Discover the latest session ID from S3 prefix"""
         try:
             response = self.s3_client.list_objects_v2(Bucket=self.bucket, Prefix=self.prefix, Delimiter="/")
@@ -101,7 +101,7 @@ class UnifiedS3DataSource:
 
                 if sessions:
                     # Return the latest (last) session
-                    latest = sorted(sessions)[-1]
+                    latest = max(sessions)
                     console.print(f"[green]Discovered session: {latest}[/green]")
                     return latest
 
@@ -123,8 +123,8 @@ class UnifiedS3DataSource:
 
         return None
 
-    def list_recordings(self) -> List[Dict]:
-        """List recordings with all timestamp parsing fixes"""
+    def list_recordings(self) -> list[dict]:
+        """list recordings with all timestamp parsing fixes"""
         recordings = []
 
         if not self.session_id:
@@ -163,7 +163,7 @@ class UnifiedS3DataSource:
 
         return recordings
 
-    def download_recording(self, recording_id: str) -> Optional[Dict]:
+    def download_recording(self, recording_id: str) -> dict | None:
         """Download and process recording from S3"""
         console.print(f"[cyan]Downloading recording: {recording_id}[/cyan]")
 
@@ -174,7 +174,7 @@ class UnifiedS3DataSource:
             # Get metadata
             metadata = self._get_metadata()
 
-            # List all objects in session directory
+            # list all objects in session directory
             response = self.s3_client.list_objects_v2(Bucket=self.bucket, Prefix=self.full_prefix)
 
             if "Contents" not in response:
@@ -226,7 +226,7 @@ class UnifiedS3DataSource:
             console.print(f"[red]Error downloading recording: {e}[/red]")
             return self._create_fallback_recording_data()
 
-    def _get_metadata(self) -> Dict:
+    def _get_metadata(self) -> dict:
         """Get metadata from S3 with error handling"""
         try:
             metadata_key = f"{self.full_prefix}/metadata.json"
@@ -238,7 +238,7 @@ class UnifiedS3DataSource:
             console.print(f"[yellow]No metadata found: {e}[/yellow]")
             return {}
 
-    def _parse_timestamp(self, metadata: Dict) -> int:
+    def _parse_timestamp(self, metadata: dict) -> int:
         """Parse timestamp from metadata with all edge cases handled"""
         # Default to current time
         timestamp = int(time.time() * 1000)
@@ -249,7 +249,7 @@ class UnifiedS3DataSource:
             try:
                 if isinstance(start_time, str):
                     # Handle ISO format
-                    dt = datetime.fromisoformat(start_time.replace("Z", "+00:00"))
+                    dt = datetime.fromisoformat(start_time.replace("Z", "+00:00"))  # noqa: FURB162 (Python < 3.11)
                     timestamp = int(dt.timestamp() * 1000)
                 elif isinstance(start_time, (int, float)):
                     timestamp = int(start_time)
@@ -261,7 +261,7 @@ class UnifiedS3DataSource:
 
         return timestamp
 
-    def _create_fallback_recording(self) -> Dict:
+    def _create_fallback_recording(self) -> dict:
         """Create fallback recording entry"""
         return {
             "id": self.session_id or "unknown",
@@ -272,7 +272,7 @@ class UnifiedS3DataSource:
             "duration": 0,
         }
 
-    def _create_fallback_recording_data(self) -> Dict:
+    def _create_fallback_recording_data(self) -> dict:
         """
         Create fallback recording data with minimal events when actual recording is unavailable.
 
@@ -293,7 +293,7 @@ class UnifiedS3DataSource:
         fallback message, they know to check S3 uploads and permissions.
 
         Returns:
-            Dict containing minimal valid rrweb events that create a page showing
+            dict containing minimal valid rrweb events that create a page showing
             an informative message about the recording being unavailable.
         """
         timestamp = int(time.time() * 1000)

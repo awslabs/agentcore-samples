@@ -136,9 +136,9 @@ except Exception as e:
 
 
 class MemoryQuery(BaseModel):
-    namespace: Optional[str] = None
-    max_results: Optional[int] = 50
-    memory_id: Optional[str] = None
+    namespace: str | None = None
+    max_results: int | None = 50
+    memory_id: str | None = None
 
 
 @app.get("/health")
@@ -158,24 +158,24 @@ async def health_check():
 class ShortTermMemoryQuery(BaseModel):
     actor_id: str
     session_id: str
-    max_results: Optional[int] = 20
-    memory_id: Optional[str] = None
+    max_results: int | None = 20
+    memory_id: str | None = None
     # Existing filters
-    event_type: Optional[str] = "all"
-    role_filter: Optional[str] = "all"
-    sort_by: Optional[str] = "timestamp"
-    sort_order: Optional[str] = "desc"
+    event_type: str | None = "all"
+    role_filter: str | None = "all"
+    sort_by: str | None = "timestamp"
+    sort_order: str | None = "desc"
     # Essential filters only
-    content_search: Optional[str] = None
+    content_search: str | None = None
 
 
 class LongTermMemoryQuery(BaseModel):
     namespace: str  # Required field
-    max_results: Optional[int] = 20
-    memory_id: Optional[str] = None
-    content_type: Optional[str] = "all"
-    sort_by: Optional[str] = "timestamp"
-    sort_order: Optional[str] = "desc"
+    max_results: int | None = 20
+    memory_id: str | None = None
+    content_type: str | None = "all"
+    sort_by: str | None = "timestamp"
+    sort_order: str | None = "desc"
 
     @field_validator("namespace")
     @classmethod
@@ -445,18 +445,18 @@ async def get_short_term_memory(query: ShortTermMemoryQuery):
 
 class EventQuery(BaseModel):
     event_id: str
-    memory_id: Optional[str] = None
+    memory_id: str | None = None
     # Optional: if you have these, retrieval is more efficient
-    actor_id: Optional[str] = None
-    session_id: Optional[str] = None
+    actor_id: str | None = None
+    session_id: str | None = None
 
 
 class EventSearchQuery(BaseModel):
     event_id: str
-    memory_id: Optional[str] = None
+    memory_id: str | None = None
     # Search parameters to find the event
     search_all_sessions: bool = False
-    known_actor_ids: Optional[List[str]] = None
+    known_actor_ids: List[str] | None = None
 
 
 @app.post("/api/agentcore/searchEventById")
@@ -806,17 +806,17 @@ async def get_long_term_memory(query: LongTermMemoryQuery):
                     memory_namespaces = memory.get("namespaces", [])
                     namespace_str = memory_namespaces[0] if memory_namespaces else query.namespace
 
-                    if query.content_type != "all":
-                        if query.content_type == "facts" and "facts" not in namespace_str:
-                            continue
-                        elif query.content_type == "preferences" and "preferences" not in namespace_str:
-                            continue
-                        elif query.content_type == "summaries" and not any(
-                            word in content_text.lower() for word in ["summary", "topic", "conversation"]
-                        ):
-                            continue
-                        elif query.content_type == "context" and "context" not in namespace_str:
-                            continue
+                    # "all" matches none of these, so it keeps every record
+                    if (
+                        (query.content_type == "facts" and "facts" not in namespace_str)
+                        or (query.content_type == "preferences" and "preferences" not in namespace_str)
+                        or (
+                            query.content_type == "summaries"
+                            and not any(word in content_text.lower() for word in ["summary", "topic", "conversation"])
+                        )
+                        or (query.content_type == "context" and "context" not in namespace_str)
+                    ):
+                        continue
 
                     memory_entry = {
                         "id": memory.get("memoryRecordId", f"memory-{memory_idx}"),
@@ -1022,7 +1022,7 @@ class MemoryIdValidationQuery(BaseModel):
 
 class ListNamespacesQuery(BaseModel):
     memory_id: str
-    max_results: Optional[int] = 100
+    max_results: int | None = 100
 
 
 @app.post("/api/agentcore/listNamespacesV2")
@@ -1240,14 +1240,14 @@ class AddMemoryEntryQuery(BaseModel):
 
 class DeleteMemoryEntriesQuery(BaseModel):
     session_id: str
-    memory_type: Optional[str] = None
+    memory_type: str | None = None
 
 
 class SearchMemoryEntriesQuery(BaseModel):
     query: str
-    session_id: Optional[str] = None
-    memory_type: Optional[str] = None
-    max_results: Optional[int] = 50
+    session_id: str | None = None
+    memory_type: str | None = None
+    max_results: int | None = 50
 
 
 @app.post("/api/agentcore/addMemoryEntry")
