@@ -77,28 +77,13 @@ jobs:
           fi
           echo "" >> "$SUMMARY_FILE"
           
-          # Extract and format scan results
-          if [ -f "ash-output.log" ]; then
-            # Find the table boundaries
-            TABLE_START=$(grep -n "ASH Scan Results Summary" ash-output.log | head -1 | cut -d: -f1 || echo "0")
-            TABLE_END=$(grep -n "source-dir:" ash-output.log | head -1 | cut -d: -f1 || echo "0")
-            
-            if [ "$TABLE_START" != "0" ] && [ "$TABLE_END" != "0" ] && [ "$TABLE_END" -gt "$TABLE_START" ]; then
-              echo "## Scanner Results Summary" >> "$SUMMARY_FILE"
-              echo "" >> "$SUMMARY_FILE"
-              
-              # Convert terminal table to markdown
-              echo "| Scanner | S | C | H | M | L | I | Time | Action | Result | Thresh |" >> "$SUMMARY_FILE"
-              echo "|---------|---|---|---|---|---|---|------|--------|--------|--------|" >> "$SUMMARY_FILE"
-              sed -n "${TABLE_START},${TABLE_END}p" ash-output.log | \
-              sed 's/\x1b\[[0-9;]*m//g' | \
-              grep "^│" | \
-              sed 's/│/|/g' | \
-              sed 's/^ *|/|/' | \
-              sed 's/| *$/|/' >> "$SUMMARY_FILE"
-              echo "" >> "$SUMMARY_FILE"
+          # Copy the per-scanner table (with severity counts) from the report ASH writes.
+          REPORT=".ash/ash_output/reports/ash.summary.md"
+          if [ -f "$REPORT" ]; then
+            TABLE=$(awk '/^### Scanner results/{f=1;next} f&&/^\|/{print;seen=1;next} seen{exit}' "$REPORT")
+            if [ -n "$TABLE" ]; then
+              printf '## Scanner Results Summary\n\n%s\n\n' "$TABLE" >> "$SUMMARY_FILE"
             fi
-            
           fi
 
           # Check for findings. A failed scan is never reported as clean.
@@ -134,6 +119,8 @@ jobs:
           path: |
             .ash/ash_output/reports/
             .ash/ash_output/ash_aggregated_results.json
+            .ash/ash_output/scanners/cdk-nag/
+            .ash/ash_output/scanners/cfn-lint/
             ash-output.log
             ash-summary.md
           retention-days: 90
