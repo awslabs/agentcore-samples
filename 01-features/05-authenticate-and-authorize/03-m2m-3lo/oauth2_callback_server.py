@@ -35,7 +35,7 @@ from bedrock_agentcore.services.identity import IdentityClient, UserTokenIdentif
 # Configuration constants for the OAuth2 callback server
 CALLBACK_SERVER_PORT = 9090  # Port where the callback server listens
 PING_ENDPOINT = "/ping"  # Health check endpoint
-OAUTH2_CALLBACK_ENDPOINT = "/oauth2/callback"  # OAuth2 callback endpoint for provider redirects
+CALLBACK_ENDPOINT = "/oauth2/callback"  # OAuth2 callback endpoint for provider redirects
 USER_IDENTIFIER_ENDPOINT = "/userIdentifier/token"  # Endpoint to store user token identifiers
 
 logger = logging.getLogger(__name__)
@@ -56,7 +56,7 @@ def _is_workshop_studio() -> bool:
         return False
 
 
-def get_oauth2_callback_base_url() -> str:
+def get_callback_base_url() -> str:
     """
     Get the base URL for EXTERNAL OAuth provider redirects (browser-accessible).
 
@@ -187,7 +187,7 @@ class OAuth2CallbackServer:
             """
             return {"status": "success"}
 
-        @self.app.get(OAUTH2_CALLBACK_ENDPOINT)
+        @self.app.get(CALLBACK_ENDPOINT)
         async def _handle_oauth2_callback(session_id: str):
             """
             Handle OAuth2 callback from external providers.
@@ -301,8 +301,8 @@ def get_oauth2_callback_url() -> str:
         2. Passing callback_url to @requires_access_token decorator
         3. Any scenario where AgentCore needs to redirect the browser to the callback
     """
-    base_url = get_oauth2_callback_base_url()
-    return f"{base_url}{OAUTH2_CALLBACK_ENDPOINT}"
+    base_url = get_callback_base_url()
+    return f"{base_url}{CALLBACK_ENDPOINT}"
 
 
 def store_token_in_oauth2_callback_server(user_token_value: str):
@@ -435,10 +435,10 @@ def main():
     # In SageMaker, bind to 0.0.0.0 so the proxy can reach the server
     # In local development, bind to 127.0.0.1 for security
     host = "0.0.0.0" if _is_workshop_studio() else "127.0.0.1"  # nosec B104
-    base_url = get_oauth2_callback_base_url()
+    base_url = get_callback_base_url()
 
     logger.info(f"Starting OAuth2 callback server on {host}:{CALLBACK_SERVER_PORT}")
-    logger.info(f"External callback URL: {base_url}{OAUTH2_CALLBACK_ENDPOINT}")
+    logger.info(f"External callback URL: {base_url}{CALLBACK_ENDPOINT}")
 
     # Start the FastAPI server using uvicorn
     uvicorn.run(
