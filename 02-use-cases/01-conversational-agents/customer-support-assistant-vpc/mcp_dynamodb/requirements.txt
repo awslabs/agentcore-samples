@@ -30,7 +30,7 @@ botocore==1.40.42
     #   s3transfer
 cachetools==8.0.5
     # via py-key-value-aio
-certifi==2025.8.3
+certifi==2026.11.20
     # via
     #   httpcore
     #   httpx

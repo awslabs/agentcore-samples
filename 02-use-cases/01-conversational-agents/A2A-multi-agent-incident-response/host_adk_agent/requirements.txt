@@ -82,7 +82,7 @@ fastapi==0.119.1
     #   google-adk
 fastuuid==0.14.0
     # via litellm
-filelock==3.32.7
+filelock==4.7.0
     # via
     #   huggingface-hub
     #   litellm

@@ -40,7 +40,7 @@ botocore==1.40.35
     #   s3transfer
     #   strands-agents
     #   strands-agents-tools
-certifi==2025.8.3
+certifi==2026.11.20
     # via
     #   httpcore
     #   httpx
@@ -206,7 +206,7 @@ slack-bolt==1.25.0
     # via strands-agents-tools
 slack-sdk==3.36.0
     # via slack-bolt
-soupsieve==2.10
+soupsieve==4.1.6
     # via beautifulsoup4
 sse-starlette==3.0.2
     # via mcp
