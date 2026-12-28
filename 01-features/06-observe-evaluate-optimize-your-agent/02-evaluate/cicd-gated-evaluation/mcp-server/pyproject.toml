@@ -8,10 +8,10 @@ requires-python = ">=3.12"
 # compromised release enter the runtime silently. These are the versions verified by
 # the deployed stack; bump them deliberately.
 dependencies = [
-    "fastmcp==3.4.7",
+    "fastmcp==3.4.10",
     "pydantic==2.13.4",
     "python-json-logger==4.2.0",
-    "PyJWT[crypto]==2.13.0",
+    "PyJWT[crypto]==2.15.0",
     "packaging==26.3",
 ]
 

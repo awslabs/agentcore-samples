@@ -1,10 +1,10 @@
 # Requirements for Accounts Agent - AgentCore Identity Sample
 
 # AgentCore Runtime SDK
-bedrock-agentcore==1.2.0
+bedrock-agentcore==1.18.1
 
 # Strands Agents framework
-strands-agents==1.23.0
+strands-agents==1.48.0
 
 # AWS SDK (includes Bedrock Runtime)
 boto3>=1.42.0,<2.0.0

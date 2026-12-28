@@ -4,23 +4,30 @@ a2a-sdk==0.3.9
     # via
     #   host-adk (pyproject.toml)
     #   google-adk
-absolufy-imports==0.3.1
-    # via google-adk
 aiohappyeyeballs==2.6.1
     # via aiohttp
-aiohttp==3.13.0
-    # via litellm
+aiohttp==3.14.5
+    # via
+    #   google-cloud-aiplatform
+    #   litellm
 aiosignal==1.4.0
     # via aiohttp
+aiosqlite==0.22.1
+    # via google-adk
 alembic==1.17.0
     # via sqlalchemy-spanner
+annotated-doc==0.0.7
+    # via fastapi
 annotated-types==0.7.0
     # via pydantic
-anyio==4.11.0
+anyio==4.16.0
     # via
+    #   fastapi
     #   google-adk
     #   google-genai
     #   httpx
+    #   httpx2
+    #   litellm
     #   mcp
     #   openai
     #   sse-starlette
@@ -30,25 +37,28 @@ attrs==25.4.0
     #   aiohttp
     #   jsonschema
     #   referencing
-authlib==1.6.5
+authlib==1.10.0
     # via google-adk
-bedrock-agentcore==1.0.0
+bedrock-agentcore==1.30.0
     # via host-adk (pyproject.toml)
-boto3==1.40.53
+boto3==1.45.8
     # via
     #   host-adk (pyproject.toml)
     #   bedrock-agentcore
-botocore==1.40.53
+    #   litellm
+botocore==1.45.8
     # via
     #   bedrock-agentcore
     #   boto3
     #   s3transfer
-cachetools==6.2.1
-    # via google-auth
-certifi==2025.10.5
+cachetools==7.3.6
+    # via litellm
+certifi==2026.11.20
     # via
+    #   google-cloud-aiplatform
     #   httpcore
     #   httpx
+    #   litellm
     #   requests
 cffi==2.0.0
     # via cryptography
@@ -61,40 +71,47 @@ click==8.3.0
     #   uvicorn
 cloudpickle==3.1.1
     # via google-cloud-aiplatform
-cryptography==46.0.3
+cryptography==46.0.7
     # via
     #   authlib
+    #   google-auth
+    #   joserfc
     #   pyjwt
 distro==1.9.0
-    # via openai
+    # via google-genai
 docstring-parser==0.17.0
     # via google-cloud-aiplatform
-fastapi==0.119.0
+fastapi==0.169.1
     # via google-adk
-fastuuid==0.13.5
+fastuuid==0.14.0
     # via litellm
-filelock==3.20.0
-    # via huggingface-hub
+filelock==3.32.7
+    # via
+    #   huggingface-hub
+    #   litellm
 frozenlist==1.8.0
     # via
     #   aiohttp
     #   aiosignal
 fsspec==2025.9.0
     # via huggingface-hub
-google-adk==1.16.0
+google-adk==1.40.0
     # via host-adk (pyproject.toml)
-google-api-core==2.26.0
+google-api-core==2.46.2
     # via
     #   a2a-sdk
     #   google-api-python-client
     #   google-cloud-aiplatform
     #   google-cloud-appengine-logging
     #   google-cloud-bigquery
+    #   google-cloud-bigquery-storage
     #   google-cloud-bigtable
     #   google-cloud-core
+    #   google-cloud-dataplex
     #   google-cloud-discoveryengine
     #   google-cloud-logging
     #   google-cloud-monitoring
+    #   google-cloud-pubsub
     #   google-cloud-resource-manager
     #   google-cloud-secret-manager
     #   google-cloud-spanner
@@ -103,19 +120,23 @@ google-api-core==2.26.0
     #   google-cloud-trace
 google-api-python-client==2.184.0
     # via google-adk
-google-auth==2.41.1
+google-auth==2.63.7
     # via
+    #   google-adk
     #   google-api-core
     #   google-api-python-client
     #   google-auth-httplib2
     #   google-cloud-aiplatform
     #   google-cloud-appengine-logging
     #   google-cloud-bigquery
+    #   google-cloud-bigquery-storage
     #   google-cloud-bigtable
     #   google-cloud-core
+    #   google-cloud-dataplex
     #   google-cloud-discoveryengine
     #   google-cloud-logging
     #   google-cloud-monitoring
+    #   google-cloud-pubsub
     #   google-cloud-resource-manager
     #   google-cloud-secret-manager
     #   google-cloud-speech
@@ -124,14 +145,18 @@ google-auth==2.41.1
     #   google-genai
 google-auth-httplib2==0.2.0
     # via google-api-python-client
-google-cloud-aiplatform==1.121.0
+google-cloud-aiplatform==1.165.1
     # via google-adk
 google-cloud-appengine-logging==1.6.2
     # via google-cloud-logging
 google-cloud-audit-log==0.3.3
     # via google-cloud-logging
 google-cloud-bigquery==3.38.0
-    # via google-cloud-aiplatform
+    # via
+    #   google-adk
+    #   google-cloud-aiplatform
+google-cloud-bigquery-storage==2.44.0
+    # via google-adk
 google-cloud-bigtable==2.33.0
     # via google-adk
 google-cloud-core==2.4.3
@@ -141,6 +166,8 @@ google-cloud-core==2.4.3
     #   google-cloud-logging
     #   google-cloud-spanner
     #   google-cloud-storage
+google-cloud-dataplex==2.22.0
+    # via google-adk
 google-cloud-discoveryengine==0.13.12
     # via google-adk
 google-cloud-logging==3.12.1
@@ -149,6 +176,8 @@ google-cloud-logging==3.12.1
     #   opentelemetry-exporter-gcp-logging
 google-cloud-monitoring==2.28.0
     # via opentelemetry-exporter-gcp-monitoring
+google-cloud-pubsub==2.44.1
+    # via google-adk
 google-cloud-resource-manager==1.14.2
     # via google-cloud-aiplatform
 google-cloud-secret-manager==2.25.0
@@ -164,15 +193,13 @@ google-cloud-storage==2.19.0
     #   google-adk
     #   google-cloud-aiplatform
 google-cloud-trace==1.16.2
-    # via
-    #   google-cloud-aiplatform
-    #   opentelemetry-exporter-gcp-trace
+    # via opentelemetry-exporter-gcp-trace
 google-crc32c==1.7.1
     # via
     #   google-cloud-bigtable
     #   google-cloud-storage
     #   google-resumable-media
-google-genai==1.45.0
+google-genai==2.34.0
     # via
     #   google-adk
     #   google-cloud-aiplatform
@@ -192,7 +219,9 @@ graphviz==0.21
 grpc-google-iam-v1==0.14.3
     # via
     #   google-cloud-bigtable
+    #   google-cloud-dataplex
     #   google-cloud-logging
+    #   google-cloud-pubsub
     #   google-cloud-resource-manager
     #   google-cloud-secret-manager
     #   google-cloud-spanner
@@ -201,22 +230,34 @@ grpc-interceptor==0.15.4
 grpcio==1.75.1
     # via
     #   google-api-core
+    #   google-cloud-bigquery-storage
+    #   google-cloud-dataplex
     #   google-cloud-monitoring
+    #   google-cloud-pubsub
     #   google-cloud-secret-manager
     #   googleapis-common-protos
     #   grpc-google-iam-v1
     #   grpc-interceptor
     #   grpcio-status
 grpcio-status==1.75.1
-    # via google-api-core
+    # via
+    #   google-api-core
+    #   google-cloud-pubsub
 h11==0.16.0
     # via
     #   httpcore
+    #   httpcore2
     #   uvicorn
+h2==4.4.1
+    # via httpx
 hf-xet==1.1.10
     # via huggingface-hub
+hpack==4.2.0
+    # via h2
 httpcore==1.0.9
     # via httpx
+httpcore2==2.18.3
+    # via httpx2
 httplib2==0.31.0
     # via
     #   google-api-python-client
@@ -225,82 +266,98 @@ httpx==0.28.1
     # via
     #   host-adk (pyproject.toml)
     #   a2a-sdk
+    #   google-adk
     #   google-genai
     #   litellm
     #   mcp
-    #   openai
 httpx-sse==0.4.3
     # via
     #   a2a-sdk
     #   mcp
+httpx2==2.18.3
+    # via openai
 huggingface-hub==0.35.3
-    # via tokenizers
-idna==3.11
+    # via
+    #   litellm
+    #   tokenizers
+hyperframe==6.2.1
+    # via h2
+idna==3.22
     # via
     #   anyio
     #   httpx
+    #   httpx2
     #   requests
     #   yarl
 importlib-metadata==8.7.0
-    # via
-    #   litellm
-    #   opentelemetry-api
+    # via litellm
 jinja2==3.1.6
     # via litellm
-jiter==0.11.0
+jiter==0.21.0
     # via openai
 jmespath==1.0.1
     # via
     #   boto3
     #   botocore
+joserfc==1.8.0
+    # via authlib
 jsonschema==4.25.1
     # via
+    #   google-adk
     #   litellm
     #   mcp
 jsonschema-specifications==2025.9.1
     # via jsonschema
-litellm==1.78.2
+litellm==1.115.1
     # via host-adk (pyproject.toml)
-mako==1.3.10
+mako==1.4.3
     # via alembic
 markupsafe==3.0.3
     # via
     #   jinja2
     #   mako
-mcp==1.23.0
+mcp==1.30.0
     # via google-adk
-multidict==6.7.0
+multidict==6.9.1
     # via
     #   aiohttp
     #   yarl
-numpy==2.3.4
-    # via shapely
-openai==2.4.0
+openai==3.76.1
     # via litellm
-opentelemetry-api==1.37.0
+opentelemetry-api==1.45.2
     # via
+    #   fastapi
     #   google-adk
+    #   google-api-core
     #   google-cloud-logging
+    #   google-cloud-pubsub
     #   opentelemetry-exporter-gcp-logging
     #   opentelemetry-exporter-gcp-monitoring
     #   opentelemetry-exporter-gcp-trace
+    #   opentelemetry-exporter-http-transport
     #   opentelemetry-exporter-otlp-proto-http
     #   opentelemetry-resourcedetector-gcp
     #   opentelemetry-sdk
     #   opentelemetry-semantic-conventions
-opentelemetry-exporter-gcp-logging==1.10.0a0
-    # via google-adk
-opentelemetry-exporter-gcp-monitoring==1.10.0a0
-    # via google-adk
-opentelemetry-exporter-gcp-trace==1.10.0
+opentelemetry-exporter-gcp-logging==1.12.0a0
     # via
     #   google-adk
     #   google-cloud-aiplatform
-opentelemetry-exporter-otlp-proto-common==1.37.0
-    # via opentelemetry-exporter-otlp-proto-http
-opentelemetry-exporter-otlp-proto-http==1.37.0
+opentelemetry-exporter-gcp-monitoring==1.10.0a0
     # via google-adk
-opentelemetry-proto==1.37.0
+opentelemetry-exporter-gcp-trace==1.10.0
+    # via google-adk
+opentelemetry-exporter-http-transport==0.66b2
+    # via opentelemetry-exporter-otlp-proto-http
+opentelemetry-exporter-otlp-common==0.66b2
+    # via opentelemetry-exporter-otlp-proto-http
+opentelemetry-exporter-otlp-proto-common==1.45.2
+    # via opentelemetry-exporter-otlp-proto-http
+opentelemetry-exporter-otlp-proto-http==1.45.2
+    # via
+    #   google-adk
+    #   google-cloud-aiplatform
+opentelemetry-proto==1.45.2
     # via
     #   opentelemetry-exporter-otlp-proto-common
     #   opentelemetry-exporter-otlp-proto-http
@@ -310,22 +367,25 @@ opentelemetry-resourcedetector-gcp==1.10.0a0
     #   opentelemetry-exporter-gcp-logging
     #   opentelemetry-exporter-gcp-monitoring
     #   opentelemetry-exporter-gcp-trace
-opentelemetry-sdk==1.37.0
+opentelemetry-sdk==1.45.2
     # via
     #   google-adk
     #   google-cloud-aiplatform
+    #   google-cloud-pubsub
     #   opentelemetry-exporter-gcp-logging
     #   opentelemetry-exporter-gcp-monitoring
     #   opentelemetry-exporter-gcp-trace
+    #   opentelemetry-exporter-otlp-common
     #   opentelemetry-exporter-otlp-proto-http
     #   opentelemetry-resourcedetector-gcp
-opentelemetry-semantic-conventions==0.58b0
+opentelemetry-semantic-conventions==0.66b2
     # via opentelemetry-sdk
 packaging==25.0
     # via
     #   google-cloud-aiplatform
     #   google-cloud-bigquery
     #   huggingface-hub
+    #   litellm
 propcache==0.4.1
     # via
     #   aiohttp
@@ -335,26 +395,32 @@ proto-plus==1.26.1
     #   google-api-core
     #   google-cloud-aiplatform
     #   google-cloud-appengine-logging
+    #   google-cloud-bigquery-storage
     #   google-cloud-bigtable
+    #   google-cloud-dataplex
     #   google-cloud-discoveryengine
     #   google-cloud-logging
     #   google-cloud-monitoring
+    #   google-cloud-pubsub
     #   google-cloud-resource-manager
     #   google-cloud-secret-manager
     #   google-cloud-spanner
     #   google-cloud-speech
     #   google-cloud-trace
-protobuf==6.33.0
+protobuf==6.33.6
     # via
     #   a2a-sdk
     #   google-api-core
     #   google-cloud-aiplatform
     #   google-cloud-appengine-logging
     #   google-cloud-audit-log
+    #   google-cloud-bigquery-storage
     #   google-cloud-bigtable
+    #   google-cloud-dataplex
     #   google-cloud-discoveryengine
     #   google-cloud-logging
     #   google-cloud-monitoring
+    #   google-cloud-pubsub
     #   google-cloud-resource-manager
     #   google-cloud-secret-manager
     #   google-cloud-spanner
@@ -365,15 +431,15 @@ protobuf==6.33.0
     #   grpcio-status
     #   opentelemetry-proto
     #   proto-plus
-pyasn1==0.6.1
-    # via
-    #   pyasn1-modules
-    #   rsa
+pyarrow==27.0.0
+    # via google-adk
+pyasn1==0.6.5
+    # via pyasn1-modules
 pyasn1-modules==0.4.2
     # via google-auth
 pycparser==2.23
     # via cffi
-pydantic==2.12.2
+pydantic==2.14.4
     # via
     #   a2a-sdk
     #   bedrock-agentcore
@@ -385,11 +451,13 @@ pydantic==2.12.2
     #   mcp
     #   openai
     #   pydantic-settings
-pydantic-core==2.41.4
+pydantic-core==2.50.5
     # via pydantic
-pydantic-settings==2.11.0
-    # via mcp
-pyjwt==2.11.0
+pydantic-settings==2.16.4
+    # via
+    #   litellm
+    #   mcp
+pyjwt==2.15.1
     # via mcp
 pyparsing==3.2.5
     # via httplib2
@@ -398,32 +466,35 @@ python-dateutil==2.9.0.post0
     #   botocore
     #   google-adk
     #   google-cloud-bigquery
-python-dotenv==1.1.1
+python-dotenv==1.2.5
     # via
     #   host-adk (pyproject.toml)
     #   google-adk
     #   litellm
     #   pydantic-settings
-python-multipart==0.0.20
+python-multipart==0.0.37
     # via mcp
 pyyaml==6.0.3
     # via
     #   google-adk
     #   huggingface-hub
+    #   litellm
 referencing==0.37.0
     # via
     #   jsonschema
     #   jsonschema-specifications
 regex==2025.9.18
     # via tiktoken
-requests==2.32.5
+requests==2.34.2
     # via
     #   google-adk
     #   google-api-core
+    #   google-auth
     #   google-cloud-bigquery
     #   google-cloud-storage
     #   google-genai
     #   huggingface-hub
+    #   opentelemetry-exporter-http-transport
     #   opentelemetry-exporter-otlp-proto-http
     #   opentelemetry-resourcedetector-gcp
     #   tiktoken
@@ -431,17 +502,13 @@ rpds-py==0.27.1
     # via
     #   jsonschema
     #   referencing
-rsa==4.9.1
-    # via google-auth
-s3transfer==0.14.0
+s3transfer==0.19.5
     # via boto3
-shapely==2.1.2
-    # via google-cloud-aiplatform
 six==1.17.0
     # via python-dateutil
 sniffio==1.3.1
     # via
-    #   anyio
+    #   google-genai
     #   openai
 sqlalchemy==2.0.44
     # via
@@ -450,17 +517,17 @@ sqlalchemy==2.0.44
     #   sqlalchemy-spanner
 sqlalchemy-spanner==1.17.0
     # via google-adk
-sqlparse==0.5.3
+sqlparse==0.5.5
     # via google-cloud-spanner
 sse-starlette==3.0.2
     # via mcp
-starlette==0.48.0
+starlette==1.11.2
     # via
     #   bedrock-agentcore
     #   fastapi
     #   google-adk
     #   mcp
-tenacity==8.5.0
+tenacity==9.1.4
     # via
     #   google-adk
     #   google-genai
@@ -469,21 +536,27 @@ tiktoken==0.12.0
 tokenizers==0.22.1
     # via litellm
 tqdm==4.67.1
+    # via huggingface-hub
+truststore==0.10.5
     # via
-    #   huggingface-hub
-    #   openai
-typing-extensions==4.15.0
+    #   httpcore2
+    #   httpx2
+typing-extensions==4.16.0
     # via
+    #   aiohttp
     #   aiosignal
     #   alembic
     #   anyio
+    #   authlib
     #   bedrock-agentcore
     #   fastapi
     #   google-adk
     #   google-cloud-aiplatform
     #   google-genai
     #   grpcio
+    #   httpx2
     #   huggingface-hub
+    #   litellm
     #   mcp
     #   openai
     #   opentelemetry-api
@@ -493,12 +566,14 @@ typing-extensions==4.15.0
     #   opentelemetry-semantic-conventions
     #   pydantic
     #   pydantic-core
+    #   pydantic-settings
     #   referencing
     #   sqlalchemy
     #   starlette
     #   typing-inspection
-typing-inspection==0.4.2
+typing-inspection==0.4.5
     # via
+    #   fastapi
     #   mcp
     #   pydantic
     #   pydantic-settings
@@ -506,7 +581,7 @@ tzlocal==5.3.1
     # via google-adk
 uritemplate==4.2.0
     # via google-api-python-client
-urllib3==2.6.0
+urllib3==2.8.1
     # via
     #   bedrock-agentcore
     #   botocore
@@ -520,9 +595,10 @@ watchdog==6.0.0
     # via google-adk
 websockets==15.0.1
     # via
+    #   bedrock-agentcore
     #   google-adk
     #   google-genai
-yarl==1.22.0
+yarl==1.25.1
     # via aiohttp
 zipp==3.23.0
     # via importlib-metadata
