@@ -19,6 +19,11 @@ jobs:
         id: changed-files
         uses: tj-actions/changed-files@v46
         with:
+          # Keep file names verbatim (spaces, accents). They are only ever read
+          # through an environment variable, never pasted into a script.
+          separator: "|"
+          quotepath: "false"
+          safe_output: "false"
           files: |
             **/*.py
             **/*.js
@@ -53,27 +58,36 @@ jobs:
 
       - name: Install ASH
         if: steps.changed-files.outputs.any_changed == 'true'
-        run: pip install git+https://github.com/awslabs/automated-security-helper.git@v3.1.2
+        run: pip install git+https://github.com/awslabs/automated-security-helper.git@v3.8.1
 
       - name: Create temp directory for changed files
         if: steps.changed-files.outputs.any_changed == 'true'
+        env:
+          CHANGED_FILES: ${{ steps.changed-files.outputs.all_changed_files }}
         run: |
           mkdir -p /tmp/ash-scan
           echo "Changed files for security scan:"
-          echo "${{ steps.changed-files.outputs.all_changed_files }}" | tr ' ' '\n'
+          printf '%s\n' "$CHANGED_FILES" | tr '|' '\n'
 
       - name: Copy changed files to temp directory
         if: steps.changed-files.outputs.any_changed == 'true'
+        env:
+          CHANGED_FILES: ${{ steps.changed-files.outputs.all_changed_files }}
         run: |
-          for file in ${{ steps.changed-files.outputs.all_changed_files }}; do
+          IFS='|' read -r -d '' -a files < <(printf '%s\0' "$CHANGED_FILES")
+          for file in "${files[@]}"; do
             if [ -f "$file" ]; then
-              mkdir -p "/tmp/ash-scan/$(dirname "$file")"
-              cp "$file" "/tmp/ash-scan/$file"
+              mkdir -p -- "/tmp/ash-scan/$(dirname -- "$file")"
+              cp -- "$file" "/tmp/ash-scan/$file"
               echo "Copied for scan: $file"
+            else
+              echo "::error::Changed file not found, so it cannot be scanned: $file"
+              exit 1
             fi
           done
 
       - name: Run ASH scan on changed files
+        id: ash-scan
         if: steps.changed-files.outputs.any_changed == 'true'
         run: |
           cd /tmp/ash-scan
@@ -87,102 +101,35 @@ jobs:
                 max_detailed_findings: 1000
           EOF
           ash --mode container --config .ash_config.yaml 2>&1 | tee /tmp/ash-output.log
-        continue-on-error: true
+          # "| tee" hides the exit code of ash, so read it from PIPESTATUS.
+          # 0 = no actionable findings, 2 = actionable findings (reported below).
+          # Anything else means the scan failed or is incomplete.
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
+            echo "::error::ASH scan did not complete (exit code $status)"
+            exit "$status"
+          fi
+          test -s .ash/ash_output/ash_aggregated_results.json
+          python -m json.tool .ash/ash_output/ash_aggregated_results.json > /dev/null
 
       - name: Process scan results and create summary
-        if: steps.changed-files.outputs.any_changed == 'true'
+        # Also runs when the scan fails, so the PR comment says so.
+        if: always() && steps.changed-files.outputs.any_changed == 'true'
         id: process-results
+        env:
+          SCAN_OUTCOME: ${{ steps.ash-scan.outcome }}
         run: |
           SUMMARY_FILE="/tmp/pr_comment.md"
           
           if [ -f "/tmp/ash-output.log" ]; then
-            # Find the table boundaries  
-            TABLE_START=$(grep -n "ASH Scan Results Summary" /tmp/ash-output.log | head -1 | cut -d: -f1 || echo "0")
-            TABLE_END=$(grep -n "source-dir:" /tmp/ash-output.log | head -1 | cut -d: -f1 || echo "0")
-            
-            echo "## Security Scan Results" > "$SUMMARY_FILE"
-            echo "" >> "$SUMMARY_FILE"
-            
-            if [ "$TABLE_START" != "0" ] && [ "$TABLE_END" != "0" ] && [ "$TABLE_END" -gt "$TABLE_START" ]; then
-              # Add scan metadata and explanation
-              echo "### Scan Metadata" >> "$SUMMARY_FILE"
-              echo "" >> "$SUMMARY_FILE"
-              echo "- **Project**: ASH" >> "$SUMMARY_FILE"
-              echo "- **Scan executed**: $(date -u +%Y-%m-%dT%H:%M:%S+00:00)" >> "$SUMMARY_FILE"
-              echo "- **ASH version**: 3.0.0" >> "$SUMMARY_FILE"
-              echo "" >> "$SUMMARY_FILE"
-              
-              echo "### Summary" >> "$SUMMARY_FILE"
-              echo "" >> "$SUMMARY_FILE"
-              echo "#### Scanner Results" >> "$SUMMARY_FILE"
-              echo "" >> "$SUMMARY_FILE"
-              echo "The table below shows findings by scanner, with status based on severity thresholds and dependencies:" >> "$SUMMARY_FILE"
-              echo "" >> "$SUMMARY_FILE"
-              echo "**Column Explanations:**" >> "$SUMMARY_FILE"
-              echo "" >> "$SUMMARY_FILE"
-              echo "**Severity Levels (S/C/H/M/L/I):**" >> "$SUMMARY_FILE"
-              echo "- **Suppressed (S)**: Security findings that have been explicitly suppressed/ignored and don't affect the scanner's pass/fail status" >> "$SUMMARY_FILE"
-              echo "- **Critical (C)**: The most severe security vulnerabilities requiring immediate remediation (e.g., SQL injection, remote code execution)" >> "$SUMMARY_FILE"
-              echo "- **High (H)**: Serious security vulnerabilities that should be addressed promptly (e.g., authentication bypasses, privilege escalation)" >> "$SUMMARY_FILE"
-              echo "- **Medium (M)**: Moderate security risks that should be addressed in normal development cycles (e.g., weak encryption, input validation issues)" >> "$SUMMARY_FILE"
-              echo "- **Low (L)**: Minor security concerns with limited impact (e.g., information disclosure, weak recommendations)" >> "$SUMMARY_FILE"
-              echo "- **Info (I)**: Informational findings for awareness with minimal security risk (e.g., code quality suggestions, best practice recommendations)" >> "$SUMMARY_FILE"
-              echo "" >> "$SUMMARY_FILE"
-              echo "**Other Columns:**" >> "$SUMMARY_FILE"
-              echo "- **Time**: Duration taken by each scanner to complete its analysis" >> "$SUMMARY_FILE"
-              echo "- **Action**: Total number of actionable findings at or above the configured severity threshold that require attention" >> "$SUMMARY_FILE"
-              echo "" >> "$SUMMARY_FILE"
-              echo "**Scanner Results:**" >> "$SUMMARY_FILE"
-              echo "- **PASSED**: Scanner found no security issues at or above the configured severity threshold - code is clean for this scanner" >> "$SUMMARY_FILE"
-              echo "- **FAILED**: Scanner found security vulnerabilities at or above the threshold that require attention and remediation" >> "$SUMMARY_FILE"
-              echo "- **MISSING**: Scanner could not run because required dependencies/tools are not installed or available" >> "$SUMMARY_FILE"
-              echo "- **SKIPPED**: Scanner was intentionally disabled or excluded from this scan" >> "$SUMMARY_FILE"
-              echo "- **ERROR**: Scanner encountered an execution error and could not complete successfully" >> "$SUMMARY_FILE"
-              echo "" >> "$SUMMARY_FILE"
-              echo "**Severity Thresholds (Thresh Column):**" >> "$SUMMARY_FILE"
-              echo "- **CRITICAL**: Only Critical severity findings cause scanner to fail" >> "$SUMMARY_FILE"
-              echo "- **HIGH**: High and Critical severity findings cause scanner to fail" >> "$SUMMARY_FILE"
-              echo "- **MEDIUM (MED)**: Medium, High, and Critical severity findings cause scanner to fail" >> "$SUMMARY_FILE"
-              echo "- **LOW**: Low, Medium, High, and Critical severity findings cause scanner to fail" >> "$SUMMARY_FILE"
-              echo "- **ALL**: Any finding of any severity level causes scanner to fail" >> "$SUMMARY_FILE"
-              echo "" >> "$SUMMARY_FILE"
-              echo "**Threshold Source:** Values in parentheses indicate where the threshold is configured:" >> "$SUMMARY_FILE"
-              echo "- **(g) = global**: Set in the global_settings section of ASH configuration" >> "$SUMMARY_FILE"
-              echo "- **(c) = config**: Set in the individual scanner configuration section" >> "$SUMMARY_FILE"
-              echo "- **(s) = scanner**: Default threshold built into the scanner itself" >> "$SUMMARY_FILE"
-              echo "" >> "$SUMMARY_FILE"
-              echo "**Statistics calculation:**" >> "$SUMMARY_FILE"
-              echo "- All statistics are calculated from the final aggregated SARIF report" >> "$SUMMARY_FILE"
-              echo "- Suppressed findings are counted separately and do not contribute to actionable findings" >> "$SUMMARY_FILE"
-              echo "- Scanner status is determined by comparing actionable findings to the threshold" >> "$SUMMARY_FILE"
-              echo "" >> "$SUMMARY_FILE"
-              
-              # Convert terminal table to markdown table format
-              echo "| Scanner | S | C | H | M | L | I | Time | Action | Result | Thresh |" >> "$SUMMARY_FILE"
-              echo "|---------|---|---|---|---|---|---|------|--------|--------|--------|" >> "$SUMMARY_FILE"
-              # Extract table data, strip ANSI codes, and convert to markdown
-              sed -n "${TABLE_START},${TABLE_END}p" /tmp/ash-output.log | \
-              sed 's/\x1b\[[0-9;]*m//g' | \
-              grep "^│" | \
-              sed 's/│/|/g' | \
-              sed 's/^ *|/|/' | \
-              sed 's/| *$/|/' >> "$SUMMARY_FILE"
-              echo "" >> "$SUMMARY_FILE"
-              
-              # Add detailed findings
-              if [ -f "/tmp/ash-scan/.ash/ash_output/reports/ash.summary.md" ]; then
-                grep -A 1000 "Detailed Findings" "/tmp/ash-scan/.ash/ash_output/reports/ash.summary.md" | \
-                grep -v -E '^(Time since scan:|Report generated:)' | \
-                grep -v 'Report generated by Automated Security Helper' >> "$SUMMARY_FILE" || true
-              fi
+            # Use the markdown report ASH writes (table, hotspots and findings).
+            if [ -f "/tmp/ash-scan/.ash/ash_output/reports/ash.summary.md" ]; then
+              grep -v -E '^(Time since scan:|Report generated:)' "/tmp/ash-scan/.ash/ash_output/reports/ash.summary.md" | \
+              grep -v 'Report generated by Automated Security Helper' > "$SUMMARY_FILE"
             else
-              # Fallback to markdown report if terminal extraction fails
-              if [ -f "/tmp/ash-scan/.ash/ash_output/reports/ash.summary.md" ]; then
-                grep -v -E '^(Time since scan:|Report generated:)' "/tmp/ash-scan/.ash/ash_output/reports/ash.summary.md" | \
-                grep -v 'Report generated by Automated Security Helper' > "$SUMMARY_FILE"
-              fi
+              printf '## Security Scan Results\n\nThe scan report was not found. Check the workflow log.\n' > "$SUMMARY_FILE"
             fi
-            
+
             # Check if findings were detected
             if grep -q "Actionable findings detected!" /tmp/ash-output.log; then
               echo "has_findings=true" >> $GITHUB_OUTPUT
@@ -195,10 +142,28 @@ jobs:
             echo "No security scan results found." >> "$SUMMARY_FILE"
             echo "has_findings=false" >> $GITHUB_OUTPUT
           fi
-          
+
+          # Put a clear warning on top of the comment when the scan failed.
+          if [ "$SCAN_OUTCOME" != "success" ]; then
+            {
+              echo "## Security Scan Results"
+              echo ""
+              echo "❌ **Scan did not complete. Results are partial or missing: do not read this as a clean scan.**"
+              echo ""
+              sed '/^## Security Scan Results$/d' "$SUMMARY_FILE" 2>/dev/null || true
+            } > /tmp/pr_comment.tmp
+            mv /tmp/pr_comment.tmp "$SUMMARY_FILE"
+          fi
+
+          # GitHub rejects comments over 65536 characters.
+          if [ -f "$SUMMARY_FILE" ] && [ "$(wc -c < "$SUMMARY_FILE")" -gt 60000 ]; then
+            head -c 60000 "$SUMMARY_FILE" | iconv -c -f utf-8 -t utf-8 > /tmp/pr_comment.tmp || true
+            printf '\n\n_Report truncated. The full report is in the workflow artifacts._\n' >> /tmp/pr_comment.tmp
+            mv /tmp/pr_comment.tmp "$SUMMARY_FILE"
+          fi
 
       - name: Save PR metadata
-        if: steps.changed-files.outputs.any_changed == 'true'
+        if: always() && steps.changed-files.outputs.any_changed == 'true'
         run: |
           echo "${{ github.event.pull_request.number }}" > /tmp/pr_number.txt
           echo "${{ github.event.pull_request.head.sha }}" > /tmp/pr_sha.txt
@@ -208,8 +173,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ash-security-results
+          include-hidden-files: true
           path: |
-            /tmp/ash-scan/.ash/
+            /tmp/ash-scan/.ash/ash_output/reports/
+            /tmp/ash-scan/.ash/ash_output/ash_aggregated_results.json
             /tmp/pr_comment.md
             /tmp/pr_number.txt
             /tmp/pr_sha.txt
