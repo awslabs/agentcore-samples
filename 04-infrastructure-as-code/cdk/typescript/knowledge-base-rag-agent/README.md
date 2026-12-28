@@ -404,9 +404,9 @@ What the sample does:
   attacks, and checks that message and the model's reply for harmful content,
   profanity and credentials. It masks email addresses and phone numbers. When
   the guardrail blocks or masks anything in a turn, the agent stores nothing
-  from that turn in AgentCore Memory. Bedrock's prompt attack filter does not evaluate tool results, so
-  knowledge base passages are not checked for prompt attacks: upload only
-  documents you trust.
+  from that turn in AgentCore Memory. Bedrock's prompt attack filter does not
+  evaluate tool results, so knowledge base passages are not checked for prompt
+  attacks: upload only documents you trust.
 - **Edge**: API Gateway validates the chat request body and throttles every
   caller; CloudFront sends HSTS, a content security policy and anti-framing
   headers, and logs access when deployed to us-east-1 (CloudFront log deliveries
