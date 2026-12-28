@@ -8,13 +8,20 @@ NC=${NC:-'\033[0m'}
 PREFLIGHT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 # Print KEY's value from infrastructure/.env (ENV_FILE overrides the path), read
-# the way dotenv reads it: the last assignment wins, "export " and "KEY: value"
-# are allowed, a quoted value keeps what is inside its quotes, and an unquoted
-# value ends at the first "#". Prints nothing when the file or the key is missing.
+# the way dotenv reads it: a leading byte-order mark is ignored, the last
+# assignment wins, "export " and "KEY: value" are allowed, a quoted value keeps
+# what is inside its quotes, and an unquoted value ends at the first "#".
+# (Multi-line quoted values aren't supported; no setting the scripts read needs
+# one.) Prints nothing when the file or the key is missing.
 env_file_setting() {
     local file=${ENV_FILE:-$PREFLIGHT_DIR/../infrastructure/.env} line value= q
     [ -f "$file" ] || return 0
+    local first=1
     while IFS= read -r line || [ -n "$line" ]; do
+        if [ $first = 1 ]; then
+            line=${line#$'\xef\xbb\xbf'}
+            first=0
+        fi
         line=${line%$'\r'}
         [[ $line =~ ^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*(=|:[[:space:]])[[:space:]]*(.*)$ ]] || continue
         value=${BASH_REMATCH[3]}
@@ -30,15 +37,25 @@ env_file_setting() {
     printf '%s' "$value"
 }
 
-# Print the Region to deploy to, in the order CDK sees it (bin/app.ts loads
-# infrastructure/.env without overriding the shell): AWS_REGION from the shell,
-# then from .env, then AWS_DEFAULT_REGION the same way, then the CLI profile.
-# Prints nothing when none is set: there is no default Region.
+# Print a setting the way bin/app.ts sees it after dotenv: the shell's value
+# when the variable is set there, even to an empty string (dotenv never
+# overrides it), otherwise the value in infrastructure/.env.
+setting() {
+    if [ -n "${!1+set}" ]; then
+        printf '%s' "${!1}"
+    else
+        env_file_setting "$1"
+    fi
+}
+
+# Print the Region to deploy to, in the order CDK sees it: AWS_REGION, then
+# AWS_DEFAULT_REGION (each from the shell, or .env when the shell doesn't set
+# it), then the CLI profile. Prints nothing when none is set: there is no
+# default Region.
 resolve_region() {
-    local r=${AWS_REGION:-}
-    [ -n "$r" ] || r=$(env_file_setting AWS_REGION)
-    [ -n "$r" ] || r=${AWS_DEFAULT_REGION:-}
-    [ -n "$r" ] || r=$(env_file_setting AWS_DEFAULT_REGION)
+    local r
+    r=$(setting AWS_REGION)
+    [ -n "$r" ] || r=$(setting AWS_DEFAULT_REGION)
     [ -n "$r" ] || r=$(aws configure get region 2>/dev/null || true)
     printf '%s' "$r"
 }
@@ -106,8 +123,38 @@ table_exists() {
     fi
 }
 
-# The table infrastructure/lib/stacks/database-stack.ts creates (a test checks they match)
+# The table infrastructure/lib/stacks/database-stack.ts creates, and the model
+# bin/app.ts uses when AGENTCORE_MODEL_ID isn't set (a test checks both match)
 SESSIONS_TABLE=AgentCore-Sessions
+DEFAULT_MODEL_ID=us.anthropic.claude-sonnet-5-5
+
+# Check that Bedrock offers the agent's model in AWS_DEPLOY_REGION: a
+# cross-Region inference profile (us., eu., global. ...) or a model ID. Profiles
+# exist only in their source Regions, and a missing one would otherwise fail
+# every chat after a successful deploy. Returns 1, saying why, when it doesn't.
+check_model() {
+    local model out
+    model=$(setting AGENTCORE_MODEL_ID)
+    model=${model:-$DEFAULT_MODEL_ID}
+    if [[ $model =~ ^[a-z-]+\.[a-z0-9-]+\.[^.] ]]; then
+        out=$(aws bedrock get-inference-profile --inference-profile-identifier "$model" \
+            --region "$AWS_DEPLOY_REGION" --query status --output text 2>&1)
+    else
+        out=$(aws bedrock get-foundation-model --model-identifier "$model" \
+            --region "$AWS_DEPLOY_REGION" --query modelDetails.modelId --output text 2>&1)
+    fi
+    local rc=$?
+    if [ $rc -eq 0 ]; then
+        return 0
+    fi
+    if [[ $out == *ResourceNotFoundException* || $out == *ValidationException* ]]; then
+        echo -e "${RED}❌ Bedrock has no model or inference profile ${model} in ${AWS_DEPLOY_REGION}.${NC}" >&2
+        echo -e "${YELLOW}   Set AGENTCORE_MODEL_ID in infrastructure/.env to one offered there (docs/MODEL_CONFIGURATION.md).${NC}" >&2
+    else
+        echo -e "${RED}❌ Could not check model ${model} in ${AWS_DEPLOY_REGION}: ${out}${NC}" >&2
+    fi
+    return 1
+}
 
 # Stop when an earlier version of the sample is deployed here, since this
 # version can't update it in place; warn about the network stack it no longer

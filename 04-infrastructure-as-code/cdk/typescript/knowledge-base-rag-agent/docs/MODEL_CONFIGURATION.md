@@ -68,10 +68,9 @@ A plain assignment in the shell (without `export`) followed by a separate
 `./scripts/deploy.sh` doesn't reach the deploy.
 
 You can pass an inference profile ID (with a `us.`, `eu.`, `apac.` or `global.`
-prefix) or a direct model ID (no prefix). A geographic profile must match the
-deploy Region; see [Regional Availability](#regional-availability). The choice
-changes the IAM permissions the runtime gets; see
-[IAM Permissions](#iam-permissions).
+prefix) or a direct model ID (no prefix). It must be offered in the deploy
+Region; see [Regional Availability](#regional-availability). The choice changes
+the IAM permissions the runtime gets; see [IAM Permissions](#iam-permissions).
 
 ## Regional Availability
 
@@ -91,18 +90,13 @@ or run
 
 ### Model and deploy Region
 
-Synth fails when `AGENTCORE_MODEL_ID` is a geographic inference profile that
-doesn't match the deploy Region:
-
-| Prefix  | Deploy Region must be                  |
-| ------- | -------------------------------------- |
-| `us.`   | a `us-` Region other than AWS GovCloud |
-| `eu.`   | an `eu-` Region                        |
-| `apac.` | an `ap-` Region                        |
-
-`global.` profiles and plain model IDs aren't checked. The default,
-`us.anthropic.claude-sonnet-5-5`, works only in US Regions: to deploy elsewhere,
-set a profile for that geography or a `global.` profile.
+An inference profile exists only in its source Regions, which can include
+Regions outside its prefix's geography (some `us.` profiles also run from
+`ca-central-1`). Before deploying, `deploy.sh` asks Bedrock whether the profile
+(`get-inference-profile`) or model (`get-foundation-model`) in
+`AGENTCORE_MODEL_ID` exists in the deploy Region, and stops if it doesn't. The
+default, `us.anthropic.claude-sonnet-5-5`, isn't offered in `eu-west-1`, for
+example: there, set a profile Bedrock offers, such as a `global.` one.
 
 ### Model Access Requirements
 
@@ -169,13 +163,11 @@ A unit test fails if a role gets a wildcard grant, so don't widen these to
 - **Solution**: Verify model ID spelling and check availability in AWS Console →
   Bedrock → Model catalog
 
-**Synth Fails Because the Model Doesn't Match the Region**
+**`deploy.sh` Says the Model Isn't in the Region**
 
-- **Cause**: `AGENTCORE_MODEL_ID` is a `us.`, `eu.` or `apac.` profile and the
-  deploy Region is outside that geography (for example the default `us.` profile
-  with `eu-west-1`)
-- **Solution**: Use a profile for the deploy Region's geography, a `global.`
-  profile, or a plain model ID. See
+- **Cause**: Bedrock doesn't offer the profile or model in `AGENTCORE_MODEL_ID`
+  in the deploy Region (for example the default `us.` profile with `eu-west-1`)
+- **Solution**: Set one it offers there, such as a `global.` profile. See
   [Model and deploy Region](#model-and-deploy-region).
 
 **Slow Response Times**

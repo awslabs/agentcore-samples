@@ -101,8 +101,9 @@ Lambda answers with the matching origin, but API Gateway's own error responses
 (401 from the authorizer, 400 from the request validator, throttling) carry no
 CORS header, so such a browser client sees a CORS error instead of the status.
 
-The default `AGENTCORE_MODEL_ID` is a `us.` inference profile. Synth stops when
-a `us.`, `eu.` or `apac.` profile doesn't match the deploy Region; see
+The default `AGENTCORE_MODEL_ID` is a `us.` inference profile. `deploy.sh` asks
+Bedrock whether the model or profile exists in the deploy Region and stops if it
+doesn't; see
 [MODEL_CONFIGURATION.md](MODEL_CONFIGURATION.md#model-and-deploy-region).
 
 ### 1.4 AWS Account Preparation
@@ -379,8 +380,8 @@ table exists:** see
 **Synth fails with "Bundling the AgentCore agent needs uv on PATH":** Install
 [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
-**Synth fails because the model doesn't match the Region:** a `us.`, `eu.` or
-`apac.` profile in `AGENTCORE_MODEL_ID` must match the deploy Region. See
+**`deploy.sh` says Bedrock has no model or inference profile in the Region:**
+set `AGENTCORE_MODEL_ID` to one Bedrock offers in the deploy Region. See
 [MODEL_CONFIGURATION.md](MODEL_CONFIGURATION.md#model-and-deploy-region).
 
 **Bedrock Model Access Denied:**

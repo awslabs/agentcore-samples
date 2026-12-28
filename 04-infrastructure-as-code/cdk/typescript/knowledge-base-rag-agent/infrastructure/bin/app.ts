@@ -11,11 +11,10 @@ import { CognitoStack } from '../lib/stacks/cognito-stack';
 import { DatabaseStack } from '../lib/stacks/database-stack';
 import { KnowledgeBaseStack } from '../lib/stacks/knowledge-base-stack';
 import { AgentCoreMemoryStack } from '../lib/stacks/agentcore-memory-stack';
-import { AgentCoreRuntimeStack } from '../lib/stacks/agentcore-runtime-stack';
+import { AgentCoreRuntimeStack, DEFAULT_MODEL_ID } from '../lib/stacks/agentcore-runtime-stack';
 import { ApiStack } from '../lib/stacks/api-stack';
 import { MonitoringStack } from '../lib/stacks/monitoring-stack';
 import { WebConsoleStack } from '../lib/stacks/web-console-stack';
-import { modelRegionMismatch } from '../lib/utils/model-region';
 
 // Import nag suppressions
 import {
@@ -58,7 +57,7 @@ const env = { account, region };
 // Application configuration from environment variables
 const config = {
   // AgentCore settings
-  agentCoreModelId: process.env.AGENTCORE_MODEL_ID || 'us.anthropic.claude-sonnet-5-5',
+  agentCoreModelId: process.env.AGENTCORE_MODEL_ID || DEFAULT_MODEL_ID,
 
   // Observability: set ENABLE_TRACING=false if Transaction Search is off
   tracingEnabled: process.env.ENABLE_TRACING !== 'false',
@@ -73,11 +72,6 @@ const config = {
     .map(o => o.trim())
     .filter(o => o.length > 0),
 };
-
-const mismatch = modelRegionMismatch(config.agentCoreModelId, region);
-if (mismatch) {
-  throw new Error(mismatch);
-}
 
 // ============================================================================
 // Stack Deployment Order:

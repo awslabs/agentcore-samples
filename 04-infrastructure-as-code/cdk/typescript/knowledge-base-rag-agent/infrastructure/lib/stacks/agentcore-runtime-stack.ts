@@ -20,6 +20,13 @@ import { encryptedLogGroup } from '../utils/shared-resources';
  */
 export const TRACE_REDACTION_OPT_IN = 'gen_ai_latest_experimental,gen_ai_unredacted_attributes=';
 
+/**
+ * The agent's model when AGENTCORE_MODEL_ID isn't set: the US cross-Region
+ * inference profile for Claude Sonnet 5.5. scripts/preflight.sh has the same
+ * value, to check the model before deploying (a test checks they match).
+ */
+export const DEFAULT_MODEL_ID = 'us.anthropic.claude-sonnet-5-5';
+
 export interface AgentCoreRuntimeStackProps extends cdk.StackProps {
   userPool: cognito.IUserPool;
   userPoolClient: cognito.IUserPoolClient;
@@ -40,7 +47,7 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
     const paramPrefix = '/AgentCoreTemplate';
 
     // US cross-Region inference profile for Claude Sonnet 5.5
-    const modelId = props.modelId || 'us.anthropic.claude-sonnet-5-5';
+    const modelId = props.modelId || DEFAULT_MODEL_ID;
 
     // Get Memory ID for agent memory integration
     const memoryId = ssm.StringParameter.valueForStringParameter(

@@ -137,6 +137,61 @@ describe('chat handler security', () => {
     expect(puts()).toHaveLength(0);
   });
 
+  it("logs no message from another component's error, which could quote the chat", async () => {
+    stubs();
+    jest.spyOn(DynamoDBClient.prototype, 'send').mockImplementation(async (command: any) => {
+      if (command.constructor.name === 'PutItemCommand') throw new Error('rejected item PRIV9Y');
+      return {};
+    });
+    const written: string[] = [];
+    // The logger writes errors to stderr and the rest to stdout
+    for (const stream of [process.stdout, process.stderr]) {
+      jest.spyOn(stream, 'write').mockImplementation((chunk: any) => {
+        written.push(String(chunk));
+        return true;
+      });
+    }
+    for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+      jest.spyOn(console, level).mockImplementation((...a: unknown[]) => {
+        written.push(a.map(String).join(' '));
+      });
+    }
+    const r = await handler(chatEvent({ message: 'hello' }));
+    expect(r.statusCode).toBe(500);
+    // Positive control: the error was logged, just not its message
+    expect(written.join('\n')).toContain('Error processing chat request');
+    expect(written.join('\n')).not.toContain('PRIV9Y');
+  });
+
+  it("answers a runtime reply that isn't JSON with 502, logging none of it", async () => {
+    stubs();
+    jest.restoreAllMocks();
+    jest.spyOn(DynamoDBClient.prototype, 'send').mockImplementation(async () => ({}) as any);
+    jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(
+        new Response('PRIV8X', { status: 200, headers: { 'content-type': 'application/json' } })
+      );
+    const written: string[] = [];
+    // The logger writes errors to stderr and the rest to stdout
+    for (const stream of [process.stdout, process.stderr]) {
+      jest.spyOn(stream, 'write').mockImplementation((chunk: any) => {
+        written.push(String(chunk));
+        return true;
+      });
+    }
+    for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+      jest.spyOn(console, level).mockImplementation((...a: unknown[]) => {
+        written.push(a.map(String).join(' '));
+      });
+    }
+    const r = await handler(chatEvent({ message: 'hello' }));
+    expect(r.statusCode).toBe(502);
+    expect(written.join('\n')).toContain('Error processing chat request');
+    expect(written.join('\n')).not.toContain('PRIV8X');
+    expect(r.body).not.toContain('PRIV8X');
+  });
+
   it.each([['   '], ['\n\t']])('refuses a message of only whitespace (%j)', async message => {
     const { fetchSpy } = stubs();
     expect((await handler(chatEvent({ message }))).statusCode).toBe(400);
@@ -146,10 +201,13 @@ describe('chat handler security', () => {
   it("refuses a body that isn't JSON without logging any of it", async () => {
     stubs();
     const written: string[] = [];
-    jest.spyOn(process.stdout, 'write').mockImplementation((chunk: any) => {
-      written.push(String(chunk));
-      return true;
-    });
+    // The logger writes errors to stderr and the rest to stdout
+    for (const stream of [process.stdout, process.stderr]) {
+      jest.spyOn(stream, 'write').mockImplementation((chunk: any) => {
+        written.push(String(chunk));
+        return true;
+      });
+    }
     for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
       jest.spyOn(console, level).mockImplementation((...a: unknown[]) => {
         written.push(a.map(String).join(' '));
@@ -158,6 +216,7 @@ describe('chat handler security', () => {
     // Short enough that a JSON.parse error message would quote all of it
     const r = await handler(chatEvent('PRIV8X'));
     expect(r.statusCode).toBe(400);
+    expect(written.join('\n')).toContain('Error processing chat request');
     expect(written.join('\n')).not.toContain('PRIV8X');
     expect(r.body).not.toContain('PRIV8X');
   });

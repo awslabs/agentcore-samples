@@ -213,7 +213,13 @@ async function invokeAgentCoreRuntime(
   } else {
     // Handle standard JSON response. The agent answers every call with HTTP 200
     // and puts refusals and failures in its status field (agent/src/main.py).
-    const responseData = await response.json();
+    // A parse error's message would quote the reply, so it isn't passed on.
+    let responseData: any;
+    try {
+      responseData = await response.json();
+    } catch {
+      throw new AgentError('The agent returned a response that is not JSON');
+    }
     if (responseData?.status === 'error') {
       throw new AgentError(String(responseData.response || 'The agent could not answer'));
     }
@@ -351,8 +357,13 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       body: JSON.stringify(response),
     };
   } catch (error) {
+    // Log the message only of this function's own errors, whose text it wrote.
+    // Anyone else's (a parser, the SDK) can quote the request or the reply.
+    const own = [AuthorizationError, NotFoundError, ValidationError, AgentError].some(
+      type => error instanceof type
+    );
     logger.error('Error processing chat request', {
-      error: error instanceof Error ? error.message : 'Unknown error',
+      error: own ? (error as Error).message : 'not logged',
       errorType: error instanceof Error ? error.constructor.name : 'Unknown',
       requestId,
     });

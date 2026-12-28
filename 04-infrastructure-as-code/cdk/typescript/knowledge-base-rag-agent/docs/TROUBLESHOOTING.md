@@ -158,16 +158,16 @@ CLI profile's region. CDK, `deploy.sh`, `enable-transaction-search.sh` and
 guess. The account comes from your credentials. Commands you run by hand use the
 Region you pass with `--region`.
 
-### Issue: Synth Fails Because the Model Doesn't Match the Region
+### Issue: The Model Isn't Offered in the Deploy Region
 
-**Symptoms:** Synth or `deploy.sh` stops with an error about
-`AGENTCORE_MODEL_ID` and the deploy Region
+**Symptoms:** `deploy.sh` stops with "Bedrock has no model or inference profile
+... in <Region>"
 
-**Solution:** A `us.` profile needs a `us-` Region other than AWS GovCloud, an
-`eu.` profile an `eu-` Region, and an `apac.` profile an `ap-` Region. The
-default model is a `us.` profile. Set `AGENTCORE_MODEL_ID` to a profile for the
-deploy Region's geography, a `global.` profile or a plain model ID. See
-[MODEL_CONFIGURATION.md](MODEL_CONFIGURATION.md#model-and-deploy-region).
+**Solution:** Inference profiles exist only in their source Regions; the default
+model is a `us.` profile. Set `AGENTCORE_MODEL_ID` to a profile or model Bedrock
+offers in the deploy Region, such as a `global.` profile. Check one with
+`aws bedrock get-inference-profile --region <Region> --inference-profile-identifier <id>`.
+See [MODEL_CONFIGURATION.md](MODEL_CONFIGURATION.md#model-and-deploy-region).
 
 ## Phase 2: Infrastructure Deployment Issues
 

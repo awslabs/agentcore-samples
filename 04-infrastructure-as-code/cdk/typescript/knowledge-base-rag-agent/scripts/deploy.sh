@@ -43,11 +43,14 @@ echo -e "${GREEN}✅ Prerequisites check passed${NC}"
 # require_region exports the Region so the Transaction Search check, every CDK
 # stack and the output lookups all use the same one.
 require_region || exit 1
-[ -n "${ENABLE_TRACING:-}" ] || ENABLE_TRACING=$(env_file_setting ENABLE_TRACING)
+ENABLE_TRACING=$(setting ENABLE_TRACING)
 echo "Using AWS region: $AWS_DEPLOY_REGION"
 
 # An earlier version of the sample can't be updated in place
 check_earlier_version || exit 1
+
+# The agent's model must be offered in this Region
+check_model || exit 1
 
 # Tracing needs CloudWatch Transaction Search (once per account and Region).
 # Check now: without it the runtime stack fails after the other stacks deploy.

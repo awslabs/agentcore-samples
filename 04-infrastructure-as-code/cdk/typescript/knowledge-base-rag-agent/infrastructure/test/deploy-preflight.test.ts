@@ -7,6 +7,7 @@
 import { spawnSync } from 'child_process';
 import * as dotenv from 'dotenv';
 import { SESSIONS_TABLE_NAME } from '../lib/stacks/database-stack';
+import { DEFAULT_MODEL_ID } from '../lib/stacks/agentcore-runtime-stack';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import * as path from 'path';
@@ -25,6 +26,12 @@ writeFileSync(
   path.join(root, 'aws'),
   `#!/bin/bash
 [ -n "$FAKE_ERROR" ] && { echo "$FAKE_ERROR" >&2; exit 254; }
+if [ "$1" = bedrock ]; then
+  id=$4
+  for m in $FAKE_MODELS; do [ "$m" = "$id" ] && { echo ACTIVE; exit 0; }; done
+  echo "An error occurred (ResourceNotFoundException) when calling the $2 operation: not found" >&2
+  exit 254
+fi
 if [ "$1 $2 $3" = "configure get region" ]; then
   [ -n "$FAKE_PROFILE_REGION" ] && { echo "$FAKE_PROFILE_REGION"; exit 0; }
   exit 1
@@ -88,6 +95,7 @@ describe('env_file_setting', () => {
     'export AWS_REGION=eu-west-1\n',
     'AWS_REGION: eu-west-1\n',
     'AWS_REGION=eu-west-1\r\n',
+    '\ufeffAWS_REGION=eu-west-1\n',
     'AWS_REGION=us-east-1\nAWS_REGION=eu-west-1',
     '# AWS_REGION=eu-west-1\n',
     'AWS_REGION=\n',
@@ -135,6 +143,12 @@ describe('resolve_region', () => {
 
   it("takes the file's AWS_REGION over the shell's AWS_DEFAULT_REGION, as CDK does", () => {
     expect(region({ AWS_DEFAULT_REGION: 'us-west-2' }, 'AWS_REGION=eu-west-1\n')).toBe('eu-west-1');
+  });
+
+  it("keeps the shell's empty AWS_REGION, as dotenv does, and moves on", () => {
+    expect(
+      region({ AWS_REGION: '', AWS_DEFAULT_REGION: 'us-west-2' }, 'AWS_REGION=eu-west-1\n')
+    ).toBe('us-west-2');
   });
 
   it('falls back to AWS_DEFAULT_REGION, then the CLI profile', () => {
@@ -187,6 +201,10 @@ describe('check_earlier_version', () => {
     expect(run('printf %s "$SESSIONS_TABLE"').out).toBe(SESSIONS_TABLE_NAME);
   });
 
+  it('checks the model bin/app.ts uses by default', () => {
+    expect(run('printf %s "$DEFAULT_MODEL_ID"').out).toBe(DEFAULT_MODEL_ID);
+  });
+
   it('passes a clean account', () => {
     expect(run('check_earlier_version').status).toBe(0);
   });
@@ -221,6 +239,30 @@ describe('check_earlier_version', () => {
     const r = run('check_earlier_version', {
       FAKE_ERROR: 'An error occurred (ExpiredToken) when calling the DescribeStacks operation',
     });
+    expect(r.status).toBe(1);
+    expect(r.err).toContain('ExpiredToken');
+  });
+});
+
+describe('check_model', () => {
+  const check = (env: Record<string, string>, text = '') =>
+    run('check_model', { ENV_FILE: envFile(text), ...env });
+
+  it('passes a model Bedrock offers in the Region', () => {
+    expect(check({ FAKE_MODELS: DEFAULT_MODEL_ID }).status).toBe(0);
+    expect(
+      check({ FAKE_MODELS: 'eu.anthropic.m' }, 'AGENTCORE_MODEL_ID=eu.anthropic.m\n').status
+    ).toBe(0);
+  });
+
+  it("stops on a model the Region doesn't offer, naming it", () => {
+    const r = check({ FAKE_MODELS: 'other' });
+    expect(r.status).toBe(1);
+    expect(r.err).toContain(DEFAULT_MODEL_ID);
+  });
+
+  it("stops when it can't ask", () => {
+    const r = check({ FAKE_ERROR: 'An error occurred (ExpiredToken)' });
     expect(r.status).toBe(1);
     expect(r.err).toContain('ExpiredToken');
   });

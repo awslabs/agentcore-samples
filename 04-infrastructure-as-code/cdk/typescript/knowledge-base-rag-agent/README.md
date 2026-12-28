@@ -112,9 +112,11 @@ Run every command from the sample folder
    `--region "$AWS_REGION"`, so set it in the shell too
    (`export AWS_REGION=<your Region>`).
 
-   The default model is a `us.` inference profile. To deploy outside a US
-   Region, set `AGENTCORE_MODEL_ID` to a profile for that Region's geography or
-   a `global.` profile; synth stops on a mismatch (see
+   The default model is a `us.` inference profile, which Bedrock offers in US
+   Regions (and a few others). Before deploying, `deploy.sh` asks Bedrock
+   whether the model or profile in `AGENTCORE_MODEL_ID` exists in the deploy
+   Region, and stops if it doesn't; elsewhere, set a profile Bedrock offers
+   there, such as a `global.` one (see
    [Model Configuration](docs/MODEL_CONFIGURATION.md)).
 
 3. **Turn on CloudWatch Transaction Search** (once per account and Region).
@@ -344,10 +346,11 @@ is built with `uv pip install --python-platform aarch64-manylinux2014`.
 distribution**: a package in `infrastructure/agent/requirements.txt` has no
 prebuilt Linux arm64 wheel. Pick another version or another package.
 
-**Synth fails because the model doesn't match the Region**: `AGENTCORE_MODEL_ID`
-is a `us.`, `eu.` or `apac.` inference profile and the deploy Region is outside
-that geography. Use a matching profile, a `global.` profile, or a plain model
-ID. See [Model Configuration](docs/MODEL_CONFIGURATION.md).
+**`deploy.sh` says Bedrock has no model or inference profile in the Region**:
+the profile or model in `AGENTCORE_MODEL_ID` isn't offered in the deploy Region
+(for example the default `us.` profile in `eu-west-1`). Set one Bedrock offers
+there, such as a `global.` profile. See
+[Model Configuration](docs/MODEL_CONFIGURATION.md).
 
 **The agent says the model "has reached the end of its life"**: the model in
 `AGENTCORE_MODEL_ID` is retired. List active models with

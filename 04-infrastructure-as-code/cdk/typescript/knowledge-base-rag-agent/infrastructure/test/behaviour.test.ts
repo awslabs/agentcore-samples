@@ -262,10 +262,6 @@ describe('configuration that would deploy something wrong', () => {
     expect(() => synthApp({ CORS_ORIGINS: '*' })).toThrow();
   }, 180000);
 
-  it("refuses a model profile that can't be used from the Region", () => {
-    expect(() => synthApp({ AWS_REGION: 'eu-west-1' })).toThrow();
-  }, 180000);
-
   it('refuses to guess a Region', () => {
     expect(() =>
       synthApp({
