@@ -8,11 +8,13 @@ solutions.
 ## Quick Diagnostic Commands
 
 Before diving into specific issues, run these commands to gather diagnostic
-information:
+information. The `aws` commands in this guide pass `--region "$AWS_REGION"`; set
+it in the shell to your deploy Region first (`export AWS_REGION=<your Region>`).
 
 ```bash
 # Check AWS credentials and region
 aws sts get-caller-identity
+echo "$AWS_REGION"
 aws configure get region
 
 # Check prerequisites (Node.js, npm, AWS CLI, uv, jq)
@@ -22,10 +24,10 @@ aws configure get region
 cd infrastructure && npx cdk ls
 
 # Check stack status
-aws cloudformation describe-stacks --query 'Stacks[?starts_with(StackName, `AgentCore`)].{Name:StackName,Status:StackStatus}' --output table
+aws cloudformation describe-stacks --region "$AWS_REGION" --query 'Stacks[?starts_with(StackName, `AgentCore`)].{Name:StackName,Status:StackStatus}' --output table
 
 # View recent CloudFormation events
-aws cloudformation describe-stack-events --stack-name AgentCoreApiStack --max-items 10
+aws cloudformation describe-stack-events --region "$AWS_REGION" --stack-name AgentCoreApiStack --max-items 10
 ```
 
 ## Phase 1: Environment Preparation Issues
@@ -65,7 +67,7 @@ npx cdk bootstrap
 npx cdk bootstrap --profile your-profile-name
 
 # Verify bootstrap stack exists
-aws cloudformation describe-stacks --stack-name CDKToolkit
+aws cloudformation describe-stacks --region "$AWS_REGION" --stack-name CDKToolkit
 ```
 
 ### Issue: Node.js Version Incompatibility
@@ -103,18 +105,32 @@ Docker is not used.
 ### Issue: Agent Dependency Has No Linux arm64 Wheel
 
 **Error Message:** `No solution found when resolving dependencies` or
-`no matching distribution` **Symptoms:** Synth fails while bundling the agent
+`no matching distribution` **Symptoms:** `./scripts/lock-agent-requirements.sh`
+fails
 
 **Solution:** A package in `infrastructure/agent/requirements.txt` has no
-prebuilt Linux arm64 (`aarch64-manylinux2014`) wheel for Python 3.13. The
-bundler accepts only binary wheels. Pick another version or another package.
+prebuilt Linux arm64 (`aarch64-manylinux2014`) wheel for Python 3.13. The lock
+script and the bundler accept only binary wheels. Pick another version or
+another package, then run the lock script again.
+
+### Issue: A New Agent Dependency Is Missing at Runtime
+
+**Error Message:** `ModuleNotFoundError` or `ImportError` in the agent's log
+**Symptoms:** The agent fails after you added a package to `requirements.txt`
+
+**Solution:** The CDK bundler installs only from
+`infrastructure/agent/requirements.lock`. Run
+`./scripts/lock-agent-requirements.sh`, run `./scripts/test-agent.sh` (its
+`tests/test_lock.py` fails when a requirement is missing from the lock or its
+locked version doesn't satisfy it), and redeploy.
 
 ### Issue: Agent Package Too Large
 
 **Symptoms:** Runtime deployment fails on the code package size
 
 **Solution:** The zipped agent package must be 250 MB or smaller. Remove
-dependencies the agent doesn't use from `infrastructure/agent/requirements.txt`.
+dependencies the agent doesn't use from `infrastructure/agent/requirements.txt`,
+then run `./scripts/lock-agent-requirements.sh`.
 
 ### Issue: Environment Configuration
 
@@ -130,12 +146,28 @@ nano infrastructure/.env
 
 The settings the sample reads are `AWS_REGION`, `AGENTCORE_MODEL_ID`,
 `ENABLE_TRACING`, `ALERT_EMAIL`, `CORS_ORIGINS` and `CDK_NAG_ENABLED`. Others
-are ignored. `./scripts/deploy.sh` reads `AWS_REGION` and `ENABLE_TRACING` from
-`infrastructure/.env` when they are not set in the shell; a value set in the
-shell wins, so check `echo $AWS_REGION $ENABLE_TRACING` if the file seems to be
-ignored. The Region comes from `AWS_REGION`, then `AWS_DEFAULT_REGION`, then
-your AWS CLI profile; with none set, deploy and synth stop rather than guess.
-The account comes from your credentials.
+are ignored. The file is read the way dotenv reads it: an unquoted value ends at
+`#`. A value set in the shell wins, so check
+`echo $AWS_REGION $AWS_DEFAULT_REGION $ENABLE_TRACING` if the file seems to be
+ignored.
+
+The Region is the first one set of: `AWS_REGION` in the shell, `AWS_REGION` in
+`infrastructure/.env`, `AWS_DEFAULT_REGION` (shell, then `.env`), and your AWS
+CLI profile's region. CDK, `deploy.sh`, `enable-transaction-search.sh` and
+`upload-documents.sh` all use this order; with none set, each stops rather than
+guess. The account comes from your credentials. Commands you run by hand use the
+Region you pass with `--region`.
+
+### Issue: Synth Fails Because the Model Doesn't Match the Region
+
+**Symptoms:** Synth or `deploy.sh` stops with an error about
+`AGENTCORE_MODEL_ID` and the deploy Region
+
+**Solution:** A `us.` profile needs a `us-` Region other than AWS GovCloud, an
+`eu.` profile an `eu-` Region, and an `apac.` profile an `ap-` Region. The
+default model is a `us.` profile. Set `AGENTCORE_MODEL_ID` to a profile for the
+deploy Region's geography, a `global.` profile or a plain model ID. See
+[MODEL_CONFIGURATION.md](MODEL_CONFIGURATION.md#model-and-deploy-region).
 
 ## Phase 2: Infrastructure Deployment Issues
 
@@ -172,7 +204,7 @@ ENABLE_TRACING=false ./scripts/deploy.sh
 
 ```bash
 # Check available models
-aws bedrock list-foundation-models --by-provider anthropic \
+aws bedrock list-foundation-models --region "$AWS_REGION" --by-provider anthropic \
   --query 'modelSummaries[?contains(modelId, `claude-sonnet-5-5`)].modelId'
 ```
 
@@ -183,8 +215,8 @@ aws bedrock list-foundation-models --by-provider anthropic \
 
 **Solution:** The model in `AGENTCORE_MODEL_ID` is retired (for example Claude
 Sonnet 4, `claude-sonnet-4-20250514`). List active models with
-`aws bedrock list-foundation-models --by-provider anthropic`, set
-`AGENTCORE_MODEL_ID` to one of them or unset it to use the default
+`aws bedrock list-foundation-models --region "$AWS_REGION" --by-provider anthropic`,
+set `AGENTCORE_MODEL_ID` to one of them or unset it to use the default
 `us.anthropic.claude-sonnet-5-5`, and redeploy the runtime stack. See
 [MODEL_CONFIGURATION.md](MODEL_CONFIGURATION.md).
 
@@ -197,13 +229,13 @@ Deployment fails and stack rolls back
 
 ```bash
 # Check stack events for root cause
-aws cloudformation describe-stack-events --stack-name failed-stack-name --max-items 20
+aws cloudformation describe-stack-events --region "$AWS_REGION" --stack-name failed-stack-name --max-items 20
 
 # Delete failed stack and retry
-aws cloudformation delete-stack --stack-name failed-stack-name
+aws cloudformation delete-stack --region "$AWS_REGION" --stack-name failed-stack-name
 
 # Wait for deletion to complete
-aws cloudformation wait stack-delete-complete --stack-name failed-stack-name
+aws cloudformation wait stack-delete-complete --region "$AWS_REGION" --stack-name failed-stack-name
 
 # Retry deployment
 ./scripts/deploy.sh
@@ -220,7 +252,7 @@ OpenSearch Serverless. Follow
 [Upgrading from an Earlier Version](DEPLOYMENT.md#upgrading-from-an-earlier-version).
 `AgentCoreNetworkStack` is no longer used, and its NAT gateway bills by the
 hour; delete it with
-`aws cloudformation delete-stack --stack-name AgentCoreNetworkStack`.
+`aws cloudformation delete-stack --region "$AWS_REGION" --stack-name AgentCoreNetworkStack`.
 
 ### Issue: Managed Knowledge Base Deployment Is Slow
 
@@ -262,11 +294,11 @@ aws iam list-attached-user-policies --user-name your-username
 the DynamoDB table `AgentCore-Sessions` uses `RemovalPolicy.RETAIN`. An
 `AgentCore-ChatHistory` table left by an older version of this sample is no
 longer used. Delete them if you don't need their data
-(`aws dynamodb delete-table --table-name AgentCore-Sessions`), or deploy to
-another account or Region.
+(`aws dynamodb delete-table --region "$AWS_REGION" --table-name AgentCore-Sessions`),
+or deploy to another account or Region.
 
 ```bash
-aws dynamodb list-tables --query 'TableNames[?starts_with(@, `AgentCore-`)]'
+aws dynamodb list-tables --region "$AWS_REGION" --query 'TableNames[?starts_with(@, `AgentCore-`)]'
 ```
 
 ## Phase 3: Knowledge Base Configuration Issues
@@ -276,21 +308,24 @@ aws dynamodb list-tables --query 'TableNames[?starts_with(@, `AgentCore-`)]'
 **Error Message:** `IngestionJob status: FAILED` **Symptoms:** Documents not
 appearing in knowledge base
 
-**Solution:**
+**Solution:** `./scripts/upload-documents.sh --wait` exits 1 and prints the
+job's failure reasons when the sync fails or stops, and also when it is still
+running after 10 minutes. To look at the jobs yourself:
 
 ```bash
 # Get the knowledge base ID
-KB_ID=$(aws cloudformation describe-stacks \
+KB_ID=$(aws cloudformation describe-stacks --region "$AWS_REGION" \
   --stack-name AgentCoreKnowledgeBaseStack \
   --query 'Stacks[0].Outputs[?OutputKey==`KnowledgeBaseId`].OutputValue' \
   --output text)
 
 # Check ingestion job status
-DATA_SOURCE_ID=$(aws bedrock-agent list-data-sources \
-  --knowledge-base-id $KB_ID \
+DATA_SOURCE_ID=$(aws bedrock-agent list-data-sources --region "$AWS_REGION" \
+  --knowledge-base-id "$KB_ID" \
   --query 'dataSourceSummaries[0].dataSourceId' \
   --output text)
-aws bedrock-agent list-ingestion-jobs --knowledge-base-id $KB_ID --data-source-id $DATA_SOURCE_ID
+aws bedrock-agent list-ingestion-jobs --region "$AWS_REGION" \
+  --knowledge-base-id "$KB_ID" --data-source-id "$DATA_SOURCE_ID"
 
 # Common fixes:
 # 1. Check document formats (PDF, TXT, MD, DOCX, HTML)
@@ -310,11 +345,12 @@ no content to ingest
 ./scripts/upload-documents.sh --examples --wait
 
 # Or by hand
-BUCKET_NAME=$(aws ssm get-parameter \
+BUCKET_NAME=$(aws ssm get-parameter --region "$AWS_REGION" \
   --name /AgentCoreTemplate/KnowledgeBaseBucket \
   --query 'Parameter.Value' --output text)
-aws s3 cp docs/knowledge-base-examples/ "s3://$BUCKET_NAME/" --recursive --exclude "README.md"
-aws s3 ls "s3://$BUCKET_NAME/"
+aws s3 cp docs/knowledge-base-examples/ "s3://$BUCKET_NAME/" --recursive \
+  --exclude "README.md" --region "$AWS_REGION"
+aws s3 ls "s3://$BUCKET_NAME/" --region "$AWS_REGION"
 
 # Start a new sync
 ./scripts/upload-documents.sh --sync-only --wait
@@ -330,8 +366,9 @@ information from uploaded documents
 1. **Verify Ingestion Completed:**
 
 ```bash
-# Check ingestion job status
-aws bedrock-agent list-ingestion-jobs --knowledge-base-id $KB_ID --data-source-id $DATA_SOURCE_ID
+# Check ingestion job status (KB_ID and DATA_SOURCE_ID as above)
+aws bedrock-agent list-ingestion-jobs --region "$AWS_REGION" \
+  --knowledge-base-id "$KB_ID" --data-source-id "$DATA_SOURCE_ID"
 
 # Status should be "COMPLETE"
 ```
@@ -341,8 +378,8 @@ aws bedrock-agent list-ingestion-jobs --knowledge-base-id $KB_ID --data-source-i
 ```bash
 # Test retrieval with the knowledge base's default search settings.
 # The agent itself calls Retrieve with managedSearchConfiguration.
-aws bedrock-agent-runtime retrieve \
-  --knowledge-base-id $KB_ID \
+aws bedrock-agent-runtime retrieve --region "$AWS_REGION" \
+  --knowledge-base-id "$KB_ID" \
   --retrieval-query text="test query"
 ```
 
@@ -362,7 +399,7 @@ URL returns errors
 
 ```bash
 # Get the CloudFront URL and check the distribution status
-aws cloudformation describe-stacks \
+aws cloudformation describe-stacks --region "$AWS_REGION" \
   --stack-name AgentCoreWebConsoleStack \
   --query 'Stacks[0].Outputs'
 
@@ -384,12 +421,12 @@ Origin Access Control, so opening the bucket URL directly returns 403.
 
 ```bash
 # Check Cognito User Pool configuration
-USER_POOL_ID=$(aws cloudformation describe-stacks \
+USER_POOL_ID=$(aws cloudformation describe-stacks --region "$AWS_REGION" \
   --stack-name AgentCoreCognitoStack \
   --query 'Stacks[0].Outputs[?OutputKey==`UserPoolId`].OutputValue' \
   --output text)
 
-aws cognito-idp describe-user-pool --user-pool-id $USER_POOL_ID
+aws cognito-idp describe-user-pool --region "$AWS_REGION" --user-pool-id "$USER_POOL_ID"
 
 # Common fixes:
 # 1. Use valid email format (user@domain.com)
@@ -401,7 +438,7 @@ Self sign-up is off, so users can't register themselves. An administrator
 creates them with `aws cognito-idp admin-create-user` (see
 [DEPLOYMENT.md](DEPLOYMENT.md#42-sign-in)).
 
-### Issue: API Returns 401 or 403
+### Issue: API Returns 400, 401, 403 or 502
 
 **Symptoms:** Chat requests are rejected
 
@@ -409,13 +446,28 @@ creates them with `aws cognito-idp admin-create-user` (see
 `Authorization: Bearer <ID token>` for the API Gateway authorizer and
 `X-AgentCore-Token: <access token>` for AgentCore Runtime.
 
+- **400**: the body failed API Gateway's request model (a field other than
+  `message` and `sessionId`, a `message` over 4000 characters, a `sessionId`
+  under 33 characters), isn't JSON, or has a `message` that is empty or only
+  whitespace.
 - **401**: the ID token is missing, expired or invalid (API Gateway).
 - **403**: the access token is missing, or was issued to a different user or app
   client than the ID token; or the request sent a `sessionId` the API didn't
   create for this user (chat Lambda). Omit `sessionId` on a conversation's first
   message and send back the one the response returns.
+- **502**: the agent refused the request or failed. The body has `error` and
+  `message`, and no session is recorded. Check the agent's log group
+  (`/aws/bedrock-agentcore/runtimes/<runtime-id>-DEFAULT`) and the chat Lambda's
+  log. A guardrail refusal is not an error: it comes back as a 200 with the
+  refusal as the reply.
 
-Get fresh tokens as shown in [API_USAGE.md](API_USAGE.md).
+With `CORS_ORIGINS` set, a browser client on another origin sees API Gateway's
+own 400, 401 and throttling responses as CORS errors, because they carry no CORS
+header. Check the status in the API Gateway access log
+(`/aws/apigateway/AgentCoreApi`).
+
+Get fresh tokens as shown in [API_USAGE.md](API_USAGE.md), which lists every
+status code.
 
 ### Issue: API Gateway Timeout
 
@@ -426,10 +478,10 @@ long or fail
 
 ```bash
 # View recent errors in the chat Lambda log
-aws logs tail /aws/lambda/AgentCoreApi-Chat --since 1h
+aws logs tail /aws/lambda/AgentCoreApi-Chat --since 1h --region "$AWS_REGION"
 
 # And in the agent's own output
-aws logs tail /aws/bedrock-agentcore/runtimes/<runtime-id>-DEFAULT --since 1h
+aws logs tail /aws/bedrock-agentcore/runtimes/<runtime-id>-DEFAULT --since 1h --region "$AWS_REGION"
 
 # Common fixes:
 # 1. API Gateway ends every request at 29 seconds; ask a shorter question or
@@ -448,13 +500,13 @@ wait times for agent responses
 
 ```bash
 # View service quotas
-aws service-quotas list-service-quotas --service-code bedrock
+aws service-quotas list-service-quotas --region "$AWS_REGION" --service-code bedrock
 ```
 
 2. **Find where the time goes:**
    - Open the request's trace in CloudWatch → Application Signals → Transaction
      Search, or the CloudWatch GenAI Observability page
-   - Check the runtime usage logs in
+   - Check the AgentCore usage logs in
      `/aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent`
 
 3. **Monitor Lambda Duration:**
@@ -463,7 +515,7 @@ aws service-quotas list-service-quotas --service-code bedrock
 # GNU date (Linux). On macOS use: START=$(date -u -v-1H +%Y-%m-%dT%H:%M:%SZ)
 START=$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)
 
-aws cloudwatch get-metric-statistics \
+aws cloudwatch get-metric-statistics --region "$AWS_REGION" \
   --namespace AWS/Lambda \
   --metric-name Duration \
   --dimensions Name=FunctionName,Value=AgentCoreApi-Chat \
@@ -481,10 +533,10 @@ aws cloudwatch get-metric-statistics \
 
 **Solution:**
 
-1. **Know what bills while deployed:** the KMS key, and the CloudWatch dashboard
-   and alarms, bill even when the sample is idle. An `AgentCoreNetworkStack`
-   left from an earlier version bills by the hour for its NAT gateway; delete
-   it.
+1. **Know what bills while deployed:** the KMS key, the Secrets Manager secret
+   for the initial user's password, and the CloudWatch dashboard and alarms bill
+   even when the sample is idle. An `AgentCoreNetworkStack` left from an earlier
+   version bills by the hour for its NAT gateway; delete it.
 2. **Know what bills by use:** Bedrock model tokens, the managed knowledge base,
    AgentCore Runtime and Memory, Lambda, API Gateway, DynamoDB, S3, CloudFront,
    X-Ray spans and CloudWatch Logs.
@@ -505,7 +557,7 @@ aws cloudwatch get-metric-statistics \
 
 ```bash
 # Check S3 bucket encryption (expect aws:kms)
-aws s3api get-bucket-encryption --bucket $BUCKET_NAME
+aws s3api get-bucket-encryption --region "$AWS_REGION" --bucket "$BUCKET_NAME"
 
 # Review IAM roles
 aws iam list-roles --query 'Roles[?contains(RoleName, `AgentCore`)].RoleName'
@@ -522,23 +574,32 @@ aws iam list-roles --query 'Roles[?contains(RoleName, `AgentCore`)].RoleName'
 
 ```bash
 # Chat Lambda
-aws logs tail /aws/lambda/AgentCoreApi-Chat --follow
+aws logs tail /aws/lambda/AgentCoreApi-Chat --follow --region "$AWS_REGION"
 
 # API Gateway access logs
-aws logs tail /aws/apigateway/AgentCoreApi --follow
+aws logs tail /aws/apigateway/AgentCoreApi --follow --region "$AWS_REGION"
 
-# Runtime application and usage logs
-aws logs tail /aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent --follow
+# API Gateway execution logs
+aws logs describe-log-groups --region "$AWS_REGION" --log-group-name-prefix API-Gateway-Execution-Logs_
 
-# The agent's own output
-aws logs describe-log-groups --log-group-name-prefix /aws/bedrock-agentcore/runtimes/
+# AgentCore usage logs
+aws logs tail /aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent --follow --region "$AWS_REGION"
+
+# The agent's own output: truncated IDs and errors, no chat text
+aws logs describe-log-groups --region "$AWS_REGION" --log-group-name-prefix /aws/bedrock-agentcore/runtimes/
 ```
+
+The runtime doesn't deliver AgentCore application logs, which record each
+request's prompt. To debug with them, add an `APPLICATION_LOGS` entry to the
+runtime's `loggingConfigs`
+(`infrastructure/lib/stacks/agentcore-runtime-stack.ts`) in a non-production
+account.
 
 ### 2. Monitor CloudFormation Events
 
 ```bash
 # Check stack events for errors
-aws cloudformation describe-stack-events \
+aws cloudformation describe-stack-events --region "$AWS_REGION" \
   --stack-name AgentCoreApiStack \
   --query 'StackEvents[?ResourceStatus==`CREATE_FAILED` || ResourceStatus==`UPDATE_FAILED`]'
 ```
@@ -560,14 +621,16 @@ cd infrastructure && npx cdk synth
 
 ```bash
 # Test the health endpoint
-API_URL=$(aws ssm get-parameter --name /AgentCoreTemplate/ApiEndpoint \
+API_URL=$(aws ssm get-parameter --region "$AWS_REGION" \
+  --name /AgentCoreTemplate/ApiEndpoint \
   --query 'Parameter.Value' --output text)
 API_URL=${API_URL%/}
 
 curl -X GET "$API_URL/api/health"
 
-# Test the model directly through its inference profile
-aws bedrock-runtime converse \
+# Test the model directly through its inference profile (use the profile in
+# AGENTCORE_MODEL_ID; the default us. profile works only in US Regions)
+aws bedrock-runtime converse --region "$AWS_REGION" \
   --model-id us.anthropic.claude-sonnet-5-5 \
   --messages '[{"role":"user","content":[{"text":"Hello"}]}]'
 ```

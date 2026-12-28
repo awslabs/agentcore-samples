@@ -18,7 +18,9 @@ Both health routes answer from API Gateway itself, without calling a Lambda.
 `api/auth-health` checks only that the ID token is accepted.
 
 ```bash
-API_ENDPOINT=$(aws ssm get-parameter --name /AgentCoreTemplate/ApiEndpoint \
+# Set AWS_REGION to your deploy Region first
+API_ENDPOINT=$(aws ssm get-parameter --region "$AWS_REGION" \
+  --name /AgentCoreTemplate/ApiEndpoint \
   --query 'Parameter.Value' --output text)
 ```
 
@@ -30,7 +32,7 @@ Request body for chat:
 { "message": "...", "sessionId": "<sessionId from an earlier response>" }
 ```
 
-- `message`: required, 1 to 4000 characters.
+- `message`: required, 1 to 4000 characters, and not only whitespace.
 - `sessionId`: omit it on the first message of a conversation. The response
   returns a `sessionId`; send that value on each follow-up message to continue
   the conversation.
@@ -46,7 +48,25 @@ Response body:
 { "response": "...", "sessionId": "...", "conversationId": "..." }
 ```
 
-`conversationId` has the same value as `sessionId`.
+`conversationId` has the same value as `sessionId`. When the guardrail blocks
+the message or the reply, the response is still a 200, with the refusal text in
+`response`.
+
+### Status codes
+
+| Status | From                       | When                                                                                                                  |
+| ------ | -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| 200    | Chat Lambda                | The agent answered, or the guardrail refused (the refusal text is the reply)                                          |
+| 400    | API Gateway or chat Lambda | The body fails the request model, isn't JSON, or has a `message` that is empty or only whitespace                     |
+| 401    | API Gateway                | The ID token is missing or invalid                                                                                    |
+| 403    | Chat Lambda                | The access token is missing or belongs to another user or app client, or the `sessionId` wasn't created for this user |
+| 403    | API Gateway                | Any other path or method: `{"message":"Missing Authentication Token"}`                                                |
+| 429    | API Gateway                | Throttled                                                                                                             |
+| 502    | Chat Lambda                | The agent refused the request or failed; the body has `error` and `message`                                           |
+| 504    | API Gateway                | The request took longer than 29 seconds                                                                               |
+
+The chat Lambda records a new session only when the agent answers, so a
+`sessionId` is returned only with a 200.
 
 ## Authentication
 
@@ -272,6 +292,10 @@ async function chatWithErrorHandling(
         );
       } else if (response.status === 429) {
         throw new Error('Rate limit exceeded - please wait before retrying');
+      } else if (response.status === 502) {
+        // The agent refused the request or failed: { error, message }
+        const { message } = await response.json();
+        throw new Error(`Agent error - ${message}`);
       } else if (response.status >= 500) {
         throw new Error('Server error - please try again later');
       } else {

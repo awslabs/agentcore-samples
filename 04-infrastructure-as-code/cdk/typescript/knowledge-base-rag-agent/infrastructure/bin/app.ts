@@ -15,6 +15,7 @@ import { AgentCoreRuntimeStack } from '../lib/stacks/agentcore-runtime-stack';
 import { ApiStack } from '../lib/stacks/api-stack';
 import { MonitoringStack } from '../lib/stacks/monitoring-stack';
 import { WebConsoleStack } from '../lib/stacks/web-console-stack';
+import { modelRegionMismatch } from '../lib/utils/model-region';
 
 // Import nag suppressions
 import {
@@ -24,8 +25,9 @@ import {
   suppressCloudFrontWarnings,
 } from '../lib/utils/nag-suppressions';
 
-// Load environment variables
-dotenv.config();
+// Load infrastructure/.env (DOTENV_CONFIG_PATH names another file; the tests
+// use it so a developer's own .env doesn't change what they synthesize)
+dotenv.config({ path: process.env.DOTENV_CONFIG_PATH || undefined });
 
 const app = new cdk.App({
   postCliContext: {
@@ -71,6 +73,11 @@ const config = {
     .map(o => o.trim())
     .filter(o => o.length > 0),
 };
+
+const mismatch = modelRegionMismatch(config.agentCoreModelId, region);
+if (mismatch) {
+  throw new Error(mismatch);
+}
 
 // ============================================================================
 // Stack Deployment Order:

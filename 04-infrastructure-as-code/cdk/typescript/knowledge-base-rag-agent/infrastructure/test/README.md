@@ -29,9 +29,8 @@ npm test               # builds the web console, then runs these suites and the 
 npm run build --workspace=web-console
 npm run test --workspace=infrastructure
 
-# Agent unit tests (Python 3.13, uv)
-cd infrastructure/agent
-uv run --no-project --python 3.13 --with-requirements requirements.txt --with pytest python -m pytest -q tests
+# Agent unit tests: pytest with uv and Python 3.13, against the locked versions
+./scripts/test-agent.sh
 ```
 
 ## CI

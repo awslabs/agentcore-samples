@@ -46,6 +46,5 @@ jobs:
       - name: Format check
         run: npm run format:check
 
-      - name: Agent tests
-        working-directory: 04-infrastructure-as-code/cdk/typescript/knowledge-base-rag-agent/infrastructure/agent
-        run: uv run --no-project --python 3.13 --with-requirements requirements.txt --with pytest python -m pytest -q tests
+      - name: Agent tests (the versions in requirements.lock)
+        run: ./scripts/test-agent.sh

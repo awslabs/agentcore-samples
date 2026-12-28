@@ -53,6 +53,14 @@ class ValidationError extends Error {
   }
 }
 
+/** The agent answered with an error (a refusal or a failure), not a reply. */
+class AgentError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AgentError';
+  }
+}
+
 // Initialize AWS SDK clients
 const dynamoClient = new DynamoDBClient({ region: process.env.AWS_REGION });
 
@@ -73,7 +81,6 @@ function extractUserContext(event: APIGatewayProxyEvent): AuthContext {
 
   logger.info('User authenticated', {
     userId: userId.substring(0, 8) + '...',
-    email: email ? email.replace(/(.{2}).*(@.*)/, '$1***$2') : undefined,
     requestId: event.requestContext.requestId,
   });
 
@@ -204,8 +211,12 @@ async function invokeAgentCoreRuntime(
 
     return fullResponse;
   } else {
-    // Handle standard JSON response
+    // Handle standard JSON response. The agent answers every call with HTTP 200
+    // and puts refusals and failures in its status field (agent/src/main.py).
     const responseData = await response.json();
+    if (responseData?.status === 'error') {
+      throw new AgentError(String(responseData.response || 'The agent could not answer'));
+    }
     return responseData.response || responseData.result || JSON.stringify(responseData);
   }
 }
@@ -223,11 +234,17 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
       throw new NotFoundError('Not found');
     }
 
-    const body: ChatRequest = JSON.parse(event.body || '{}');
-    const { message, sessionId } = body;
+    // A parse error's message quotes the body, so it is not passed on or logged
+    let body: ChatRequest;
+    try {
+      body = JSON.parse(event.body || '{}');
+    } catch {
+      throw new ValidationError('Request body must be JSON');
+    }
+    const { message, sessionId } = body ?? ({} as ChatRequest);
 
-    if (!message || typeof message !== 'string') {
-      throw new ValidationError('Message is required and must be a string');
+    if (!message || typeof message !== 'string' || !message.trim()) {
+      throw new ValidationError('Message is required and must be a non-empty string');
     }
 
     if (message.length > 4000) {
@@ -359,6 +376,14 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
         statusCode: 404,
         headers: { 'Content-Type': 'application/json', ...cors },
         body: JSON.stringify({ error: 'Not found' }),
+      };
+    }
+
+    if (error instanceof AgentError) {
+      return {
+        statusCode: 502,
+        headers: { 'Content-Type': 'application/json', ...cors },
+        body: JSON.stringify({ error: 'Agent error', message: error.message }),
       };
     }
 

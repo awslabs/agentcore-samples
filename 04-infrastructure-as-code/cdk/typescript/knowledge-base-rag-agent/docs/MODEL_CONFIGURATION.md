@@ -29,42 +29,49 @@ Cross-Region inference profiles provide:
 
 ### Anthropic Claude Models
 
-| Model             | ID                               | Status in this sample                            |
-| ----------------- | -------------------------------- | ------------------------------------------------ |
-| Claude Sonnet 5.5 | `us.anthropic.claude-sonnet-5-5` | Default                                          |
-| Claude Sonnet 4.5 |                                  | LEGACY; plan to move off it                      |
-| Claude Sonnet 4   | `claude-sonnet-4-20250514`       | Retired; requests fail with an end-of-life error |
+| Model             | ID                                                                                                   | Status in this sample                            |
+| ----------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Claude Sonnet 5.5 | `us.anthropic.claude-sonnet-5-5`                                                                     | Default                                          |
+| Claude Sonnet 4.5 | `us.anthropic.claude-sonnet-4-5-20250929-v1:0` or `global.anthropic.claude-sonnet-4-5-20250929-v1:0` | LEGACY; plan to move off it                      |
+| Claude Sonnet 4   | `claude-sonnet-4-20250514`                                                                           | Retired; requests fail with an end-of-life error |
 
 Model lifecycles change. Check what is active in your Region before choosing a
 model:
 
 ```bash
-aws bedrock list-foundation-models --by-provider anthropic \
+aws bedrock list-foundation-models --region "$AWS_REGION" --by-provider anthropic \
   --query 'modelSummaries[].{ModelId:modelId,Status:modelLifecycle.status}' \
   --output table
 ```
+
+Set `AWS_REGION` in the shell to your deploy Region first; the `aws` commands in
+this guide pass it.
 
 For the complete list, visit the
 [AWS Bedrock Model Catalog](https://docs.aws.amazon.com/bedrock/latest/userguide/models-supported.html).
 
 ## Changing the Model
 
-Set `AGENTCORE_MODEL_ID` before deploying, either in your shell or in
-`infrastructure/.env`:
+Set `AGENTCORE_MODEL_ID` before deploying, either in `infrastructure/.env`:
 
 ```bash
 AGENTCORE_MODEL_ID=<inference profile ID or model ID>
 ```
 
-Then redeploy:
+and then redeploy with `./scripts/deploy.sh`, or on the deploy's command line:
 
 ```bash
-./scripts/deploy.sh
+AGENTCORE_MODEL_ID=<inference profile ID or model ID> ./scripts/deploy.sh
 ```
 
-You can pass an inference profile ID (with a `us.`, `eu.` or `global.` prefix)
-or a direct model ID (no prefix). The choice changes the IAM permissions the
-runtime gets; see [IAM Permissions](#iam-permissions).
+A plain assignment in the shell (without `export`) followed by a separate
+`./scripts/deploy.sh` doesn't reach the deploy.
+
+You can pass an inference profile ID (with a `us.`, `eu.`, `apac.` or `global.`
+prefix) or a direct model ID (no prefix). A geographic profile must match the
+deploy Region; see [Regional Availability](#regional-availability). The choice
+changes the IAM permissions the runtime gets; see
+[IAM Permissions](#iam-permissions).
 
 ## Regional Availability
 
@@ -74,12 +81,28 @@ runtime gets; see [IAM Permissions](#iam-permissions).
 | -------------- | -------------------------------------- |
 | `us.*`         | Regions in the United States           |
 | `eu.*`         | Regions in Europe                      |
+| `apac.*`       | Regions in Asia Pacific                |
 | `global.*`     | Supported commercial Regions worldwide |
 
 The exact Regions differ per profile. See
 [Cross-Region Inference](https://docs.aws.amazon.com/bedrock/latest/userguide/cross-region-inference.html)
 or run
-`aws bedrock get-inference-profile --inference-profile-identifier <profile id>`.
+`aws bedrock get-inference-profile --region "$AWS_REGION" --inference-profile-identifier <profile id>`.
+
+### Model and deploy Region
+
+Synth fails when `AGENTCORE_MODEL_ID` is a geographic inference profile that
+doesn't match the deploy Region:
+
+| Prefix  | Deploy Region must be                  |
+| ------- | -------------------------------------- |
+| `us.`   | a `us-` Region other than AWS GovCloud |
+| `eu.`   | an `eu-` Region                        |
+| `apac.` | an `ap-` Region                        |
+
+`global.` profiles and plain model IDs aren't checked. The default,
+`us.anthropic.claude-sonnet-5-5`, works only in US Regions: to deploy elsewhere,
+set a profile for that geography or a `global.` profile.
 
 ### Model Access Requirements
 
@@ -97,7 +120,7 @@ Before using a model, request access in the Bedrock console:
 
 The runtime role may invoke only the configured model:
 
-- **Inference profile ID** (`us.`, `eu.` or `global.` prefix):
+- **Inference profile ID** (`us.`, `eu.`, `apac.` or `global.` prefix):
   `inference-profile/<profile id>` in the deploy Region, plus
   `foundation-model/<model id>` in any Region (`*`), because the profile can
   route to any of its Regions.
@@ -146,6 +169,15 @@ A unit test fails if a role gets a wildcard grant, so don't widen these to
 - **Solution**: Verify model ID spelling and check availability in AWS Console →
   Bedrock → Model catalog
 
+**Synth Fails Because the Model Doesn't Match the Region**
+
+- **Cause**: `AGENTCORE_MODEL_ID` is a `us.`, `eu.` or `apac.` profile and the
+  deploy Region is outside that geography (for example the default `us.` profile
+  with `eu-west-1`)
+- **Solution**: Use a profile for the deploy Region's geography, a `global.`
+  profile, or a plain model ID. See
+  [Model and deploy Region](#model-and-deploy-region).
+
 **Slow Response Times**
 
 - **Solution**: Check the request's trace in CloudWatch Transaction Search, or
@@ -155,7 +187,7 @@ A unit test fails if a role gets a wildcard grant, so don't widen these to
 
 ```bash
 # List available models in your Region
-aws bedrock list-foundation-models \
+aws bedrock list-foundation-models --region "$AWS_REGION" \
   --by-provider anthropic \
   --query 'modelSummaries[].{ModelId:modelId,Status:modelLifecycle.status}' \
   --output table

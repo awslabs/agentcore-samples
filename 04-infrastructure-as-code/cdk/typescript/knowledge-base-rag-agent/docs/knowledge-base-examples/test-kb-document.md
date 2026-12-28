@@ -17,9 +17,10 @@ AgentCore Template.
 
 Phoenix Rising is a revolutionary AI-powered system designed to demonstrate the
 capabilities of Amazon Bedrock AgentCore's knowledge base integration. This
-project showcases how documents uploaded to S3 are automatically indexed and
-made searchable through vector embeddings in an Amazon Bedrock managed knowledge
-base.
+project showcases how documents uploaded to S3 become searchable through vector
+embeddings in an Amazon Bedrock managed knowledge base once a sync runs. Syncs
+are started by hand, with `./scripts/upload-documents.sh` or from the Amazon
+Bedrock console, and take a few minutes.
 
 ### Technical Specifications
 

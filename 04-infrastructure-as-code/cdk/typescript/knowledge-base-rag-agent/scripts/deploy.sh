@@ -16,8 +16,7 @@ echo ""
 
 # Run prerequisite checks
 if [ -f "./scripts/check-prerequisites.sh" ]; then
-    ./scripts/check-prerequisites.sh
-    if [ $? -ne 0 ]; then
+    if ! ./scripts/check-prerequisites.sh; then
         echo ""
         echo -e "${RED}❌ Prerequisite checks failed. Please address the issues above.${NC}"
         exit 1
@@ -34,11 +33,6 @@ if ! command -v node &> /dev/null; then
     exit 1
 fi
 
-if ! command -v jq &> /dev/null; then
-    echo -e "${YELLOW}⚠ jq is not installed - password parsing may fail${NC}"
-    echo -e "${YELLOW}  Install jq for better password retrieval: brew install jq (macOS) or apt-get install jq (Ubuntu)${NC}"
-fi
-
 echo -e "${GREEN}✅ Prerequisites check passed${NC}"
 
 # shellcheck source=preflight.sh
@@ -46,18 +40,10 @@ echo -e "${GREEN}✅ Prerequisites check passed${NC}"
 
 # The Region and the tracing switch can also be set in infrastructure/.env,
 # which CDK reads later. A value set in the shell wins, as it does for CDK.
-[ -n "${AWS_REGION:-}" ] || AWS_REGION=$(env_file_setting AWS_REGION)
+# require_region exports the Region so the Transaction Search check, every CDK
+# stack and the output lookups all use the same one.
+require_region || exit 1
 [ -n "${ENABLE_TRACING:-}" ] || ENABLE_TRACING=$(env_file_setting ENABLE_TRACING)
-
-# Resolve the Region once, in the AWS CLI's order (AWS_REGION, then
-# AWS_DEFAULT_REGION, then the CLI profile), and export it so the Transaction
-# Search check, every CDK stack and the output lookups all use the same one.
-AWS_DEPLOY_REGION=${AWS_REGION:-${AWS_DEFAULT_REGION:-$(aws configure get region 2>/dev/null || true)}}
-if [ -z "$AWS_DEPLOY_REGION" ]; then
-    echo -e "${RED}❌ No AWS Region set. Set AWS_REGION, or a region in your AWS CLI profile.${NC}"
-    exit 1
-fi
-export AWS_REGION="$AWS_DEPLOY_REGION" AWS_DEFAULT_REGION="$AWS_DEPLOY_REGION"
 echo "Using AWS region: $AWS_DEPLOY_REGION"
 
 # An earlier version of the sample can't be updated in place
@@ -66,7 +52,13 @@ check_earlier_version || exit 1
 # Tracing needs CloudWatch Transaction Search (once per account and Region).
 # Check now: without it the runtime stack fails after the other stacks deploy.
 if [ "${ENABLE_TRACING:-true}" != "false" ]; then
-    TRACE_DEST=$(aws xray get-trace-segment-destination --region "$AWS_DEPLOY_REGION" --query '[Destination,Status]' --output text 2>/dev/null | tr '\t' ' ' || echo unknown)
+    # A failed call is reported as itself: expired credentials are not "disabled"
+    if ! TRACE_DEST=$(aws xray get-trace-segment-destination --region "$AWS_DEPLOY_REGION" \
+        --query '[Destination,Status]' --output text 2>&1); then
+        echo -e "${RED}❌ Could not check CloudWatch Transaction Search: ${TRACE_DEST}${NC}"
+        exit 1
+    fi
+    TRACE_DEST=$(printf '%s' "$TRACE_DEST" | tr '\t' ' ')
     if [ "$TRACE_DEST" != "CloudWatchLogs ACTIVE" ]; then
         echo -e "${RED}❌ CloudWatch Transaction Search is not enabled (trace destination: ${TRACE_DEST})${NC}"
         echo -e "${YELLOW}   Agent tracing needs it. Enable it once for this account and Region:${NC}"

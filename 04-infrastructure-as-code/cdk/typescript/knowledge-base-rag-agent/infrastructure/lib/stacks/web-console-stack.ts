@@ -12,6 +12,7 @@ import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import * as apigateway from 'aws-cdk-lib/aws-apigateway';
 import * as path from 'path';
 import { CorsCloudFrontConfig } from '../constructs/cors-cloudfront-config';
+import { API_STAGE } from './api-stack';
 
 export interface WebConsoleStackProps extends cdk.StackProps {
   userPoolId: string;
@@ -67,9 +68,8 @@ export class WebConsoleStack extends cdk.Stack {
     // Use the CORS CloudFront construct
     const corsCloudFront = new CorsCloudFrontConfig(this, 'CorsCloudFront', {
       apiGateway: apiGateway,
-      bedrockApiGateway: apiGateway,
       webBucketOrigin: webBucketOrigin,
-      apiStageName: 'v1',
+      apiStageName: API_STAGE,
       // The site loads only its own scripts and talks only to its own /api
       // path and Cognito. MUI injects style elements, hence 'unsafe-inline'
       // for styles only.
@@ -79,7 +79,7 @@ export class WebConsoleStack extends cdk.Stack {
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data:",
         "font-src 'self' data:",
-        `connect-src 'self' https://cognito-idp.${this.region}.amazonaws.com https://cognito-identity.${this.region}.amazonaws.com`,
+        `connect-src 'self' https://cognito-idp.${this.region}.amazonaws.com`,
         "frame-ancestors 'none'",
         "base-uri 'self'",
         "form-action 'self'",

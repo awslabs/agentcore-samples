@@ -10,21 +10,17 @@
     "test:coverage": "jest --coverage",
     "test:watch": "jest --watch",
     "test:unit": "jest test/unit",
-    "test:integration": "jest test/integration",
     "test:stacks": "jest test/stacks",
     "lint": "eslint . --fix",
     "lint:check": "eslint .",
     "format": "prettier --write \"**/*.{ts,js,json,md}\"",
     "format:check": "prettier --check \"**/*.{ts,js,json,md}\"",
     "type-check": "tsc --noEmit",
-    "cdk": "cdk --app \"npx ts-node bin/infrastructure.ts\"",
-    "deploy": "./deploy.sh",
+    "cdk": "cdk",
     "destroy": "cdk destroy --all",
     "synth": "cdk synth",
     "diff": "cdk diff",
-    "security:cfn-nag": "cfn_nag_scan --input-path cdk.out --template-pattern=\".*\\.template\\.json$\"",
-    "security:scan": "npm run synth && npm run security:cfn-nag",
-    "validate": "npm run lint:check && npm run format:check && npm run type-check && npm run test && npm run security:scan"
+    "validate": "npm run lint:check && npm run format:check && npm run type-check && npm run test"
   },
   "devDependencies": {
     "@types/aws-lambda": "8.10.152",

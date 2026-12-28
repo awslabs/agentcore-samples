@@ -46,7 +46,10 @@ npm run type-check
 npm run lint:check
 npm run format:check
 
-# Agent unit tests (Python 3.13, uv)
-cd infrastructure/agent
-uv run --no-project --python 3.13 --with-requirements requirements.txt --with pytest python -m pytest -q tests
+# Agent unit tests: pytest with uv and Python 3.13, against the locked versions
+./scripts/test-agent.sh
 ```
+
+After editing `agent/requirements.txt`, regenerate `agent/requirements.lock`
+with `./scripts/lock-agent-requirements.sh` from the sample folder. The CDK
+bundler installs only from the lock.

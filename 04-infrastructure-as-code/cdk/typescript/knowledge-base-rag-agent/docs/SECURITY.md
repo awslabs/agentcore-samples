@@ -46,8 +46,11 @@ what it leaves to you.
 
 - **Encryption at Rest** - One customer managed KMS key, with rotation on,
   encrypts the knowledge base and website buckets, the managed knowledge base's
-  vector store, AgentCore Memory, the DynamoDB table, every log group, the
-  initial-user secret and the alert SNS topic
+  vector store, AgentCore Memory, the DynamoDB table, the log groups the stacks
+  create (including API Gateway's execution log group), the initial-user secret
+  and the alert SNS topic. Not encrypted with the sample's key: the account-wide
+  `aws/spans` log group (traces) and the log groups of CDK's S3 auto-delete
+  Lambda functions
 - **Access Logs Bucket** - A separate bucket receives S3 server access logs from
   every other bucket. It uses SSE-S3, which S3 log delivery requires, has ACLs
   disabled, and expires objects after 90 days.
@@ -55,7 +58,10 @@ what it leaves to you.
   serves HTTPS only
 - **Short-lived Tokens** - 1-hour access tokens with refresh capability
 - **Message Text Kept Out of Logs** - The chat Lambda logs message and response
-  lengths and truncated IDs, not message text
+  lengths and truncated IDs, not message text or the user's email. The agent's
+  own output has truncated IDs and errors, no chat text. The runtime delivers
+  AgentCore usage logs only, not application logs, which record each request's
+  prompt
 - **Minimal Session Records** - The `AgentCore-Sessions` table stores only
   `sessionId`, `userId` and `timestamp`. Conversation turns live in AgentCore
   Memory
@@ -69,7 +75,10 @@ what it leaves to you.
   (sexual, violence, hate, insults, misconduct) on the user's message and the
   model's reply; the managed profanity word list; and sensitive information
   filters that mask email addresses and phone numbers and block credentials,
-  card and Social Security numbers
+  card and Social Security numbers. When the guardrail intervenes on the input
+  or the output, the agent returns the refusal and stores nothing from that turn
+  in AgentCore Memory, so a blocked prompt is neither replayed as history in
+  later turns nor extracted into long-term memory
 - **Browser Token Storage** - The web console keeps Cognito tokens in
   `sessionStorage`, so they last only as long as the tab
 - **No Fixed API Host** - Without a configured API URL the web console uses its
@@ -78,13 +87,16 @@ what it leaves to you.
 - **Password Not Printed** - `deploy.sh` prints the command that reads the
   initial password from Secrets Manager, not the password
 - **Generic Errors** - The agent and the chat API return generic error messages;
-  details go to the logs only
+  details go to the logs only. When the agent refuses or fails, the chat API
+  returns 502 and records no session
 - **No Hardcoded Secrets** - The initial user's password is in Secrets Manager
   (`KnowledgeBaseRagAgent/InitialUserPassword`). It is temporary: Cognito makes
   the user choose a new one at first sign-in, so the stored copy stops working
-- **Pinned Agent Dependencies** - The agent's Python packages install from
+- **Pinned Agent Dependencies** - The agent's Python packages install only from
   `requirements.lock` with `--require-hashes`, so a package that doesn't match
-  its recorded hash fails the build
+  its recorded hash fails the build. A test fails when `requirements.txt` and
+  the lock disagree, and the agent tests run against the locked versions
+  (`./scripts/test-agent.sh`)
 
 ### 🛡️ Network Security
 
@@ -93,13 +105,17 @@ what it leaves to you.
 - **CORS Off by Default** - The web console and the API share one CloudFront
   origin, so the API sends no CORS headers. `CORS_ORIGINS` accepts exact origins
   only (a wildcard fails the deploy), never allows credentials, and allows the
-  headers the console sends
+  headers the console sends. The chat Lambda answers with the matching origin;
+  API Gateway's own error responses (401, 400 from the validator, throttling)
+  carry no CORS header, so a cross-origin browser client sees a CORS error
+  instead of the status
 - **Rate Limiting** - API Gateway stage throttling (100 req/sec, 200 burst). The
   limit is shared by all callers, not per user; add AWS WAF rate-based rules for
   per-client limits
 - **Request Validation** - API Gateway checks the chat request body against a
   JSON schema (`message` 1-4000 characters, an optional `sessionId`, no other
-  fields) before Lambda runs
+  fields) before Lambda runs; the Lambda also refuses a body that isn't JSON and
+  a message that is only whitespace (400)
 - **Security Headers** - CloudFront adds `Strict-Transport-Security`, a
   `Content-Security-Policy` that allows scripts from the site only and
   connections to the site and Cognito, `X-Frame-Options: DENY`,
@@ -109,43 +125,49 @@ what it leaves to you.
 
 ### 📊 Monitoring & Compliance
 
-- **CloudWatch Logging** - S3 server access logs, API Gateway access logs,
-  runtime and Lambda logs, and X-Ray traces. API Gateway data trace (full
-  request and response bodies) is off, so chat messages and tokens are not
-  written to logs.
+- **CloudWatch Logging** - S3 server access logs, API Gateway access and
+  execution logs, AgentCore usage logs, the agent's and the Lambda's own logs,
+  and X-Ray traces. API Gateway data trace (full request and response bodies) is
+  off, and AgentCore application logs are not delivered, so chat messages and
+  tokens are not written to logs.
 - **CloudFront Access Logs** - Standard logging (v2) to an encrypted CloudWatch
   log group. CloudFront log deliveries can be created only in us-east-1; in
   another Region the stack skips them and warns at synth.
-- **Log Retention** - Log groups are kept for one week and encrypted with the
-  KMS key
+- **Log Retention** - The log groups the stacks create, including API Gateway's
+  execution log group (`API-Gateway-Execution-Logs_<api-id>/v1`), are kept for
+  one week and encrypted with the KMS key. The account-wide `aws/spans` group
+  and the log groups of CDK's S3 auto-delete Lambda functions are neither; they
+  have no retention and stay after `cdk destroy`
 - **Session Ownership** - The chat Lambda creates each session ID, records its
   owner in DynamoDB, and refuses a session ID it didn't create for the caller
   (403)
 
 ## Quick Security Validation
 
-After deployment, validate that security controls are working properly:
+After deployment, validate that security controls are working properly. The
+`aws` commands pass `--region "$AWS_REGION"`; set it in the shell to your deploy
+Region first.
 
 ### 1. Verify S3 Bucket Security
 
 ```bash
 # Get bucket name from CloudFormation outputs
-BUCKET_NAME=$(aws ssm get-parameter \
+BUCKET_NAME=$(aws ssm get-parameter --region "$AWS_REGION" \
   --name /AgentCoreTemplate/KnowledgeBaseBucket \
   --query 'Parameter.Value' --output text)
 
 # Verify public access is blocked
-aws s3api get-public-access-block --bucket $BUCKET_NAME
+aws s3api get-public-access-block --region "$AWS_REGION" --bucket "$BUCKET_NAME"
 
 # Verify encryption is enabled (expect aws:kms with the sample's key)
-aws s3api get-bucket-encryption --bucket $BUCKET_NAME
+aws s3api get-bucket-encryption --region "$AWS_REGION" --bucket "$BUCKET_NAME"
 ```
 
 ### 2. Test API Authentication
 
 ```bash
 # Get API endpoint (ends in /v1/)
-API_ENDPOINT=$(aws ssm get-parameter \
+API_ENDPOINT=$(aws ssm get-parameter --region "$AWS_REGION" \
   --name /AgentCoreTemplate/ApiEndpoint \
   --query 'Parameter.Value' --output text)
 
@@ -162,7 +184,7 @@ curl "${API_ENDPOINT}api/health"
 
 ```bash
 # Get CloudFront domain
-CLOUDFRONT_DOMAIN=$(aws cloudformation describe-stacks \
+CLOUDFRONT_DOMAIN=$(aws cloudformation describe-stacks --region "$AWS_REGION" \
   --stack-name AgentCoreWebConsoleStack \
   --query 'Stacks[0].Outputs[?OutputKey==`WebsiteUrl`].OutputValue' \
   --output text)
@@ -175,13 +197,13 @@ curl -I ${CLOUDFRONT_DOMAIN/https:/http:}
 
 ```bash
 # Get User Pool ID
-USER_POOL_ID=$(aws cloudformation describe-stacks \
+USER_POOL_ID=$(aws cloudformation describe-stacks --region "$AWS_REGION" \
   --stack-name AgentCoreCognitoStack \
   --query 'Stacks[0].Outputs[?OutputKey==`UserPoolId`].OutputValue' \
   --output text)
 
 # Verify password policy (should show 12-character minimum)
-aws cognito-idp describe-user-pool --user-pool-id $USER_POOL_ID \
+aws cognito-idp describe-user-pool --region "$AWS_REGION" --user-pool-id "$USER_POOL_ID" \
   --query 'UserPool.Policies.PasswordPolicy'
 ```
 
@@ -207,13 +229,13 @@ These are accepted for a sample. Review each before real use.
   (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false`, and Strands span
   redaction through `OTEL_SEMCONV_STABILITY_OPT_IN`); spans keep timing, token
   counts and tool names. They go to the account-wide `aws/spans` log group,
-  which this sample does not create or encrypt with its key. To debug with full
-  prompts, remove those two variables in a non-production account. AgentCore's
-  own application logs
-  (`/aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent`) still record
-  each request's prompt; that log group is encrypted with the sample's key and
-  kept one week. Drop the `APPLICATION_LOGS` entry in the runtime stack if
-  prompts must not be logged at all.
+  which this sample does not create or encrypt with its key, and which has no
+  retention. To debug with full prompts, remove those two variables in a
+  non-production account. The runtime doesn't deliver AgentCore's application
+  logs, which record each request's prompt. To debug with them, add an
+  `APPLICATION_LOGS` entry to the runtime's `loggingConfigs`
+  (`infrastructure/lib/stacks/agentcore-runtime-stack.ts`) in a non-production
+  account.
 - **Direct runtime calls** - A signed-in user can call AgentCore Runtime
   directly with their own access token, skipping API Gateway's throttling. The
   agent applies the same checks as the chat API (verified token, own session, a
@@ -240,8 +262,9 @@ these:
 
 - **Keep Cognito self sign-up off**, and add MFA or your own identity provider
 - **Set `RemovalPolicy.RETAIN`** on the data stores you need to keep (only the
-  DynamoDB table and the KMS key remain after `cdk destroy`; the knowledge base
-  bucket is deleted with its documents)
+  DynamoDB table and the KMS key are retained after `cdk destroy`; the knowledge
+  base bucket is deleted with its documents. See [Cleanup](../README.md#cleanup)
+  for everything that stays)
 - **Meet your organization's** logging retention, alerting and incident response
   requirements
 

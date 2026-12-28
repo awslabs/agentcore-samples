@@ -1,31 +1,62 @@
-# Checks scripts/deploy.sh makes before it deploys anything. Sourced, not run:
+# Checks the sample's scripts make before they call AWS. Sourced, not run:
+# deploy.sh, enable-transaction-search.sh and upload-documents.sh use it, and
 # test/deploy-preflight.test.ts calls these functions with a stand-in aws CLI.
 
 RED=${RED:-'\033[0;31m'}
 YELLOW=${YELLOW:-'\033[1;33m'}
 NC=${NC:-'\033[0m'}
+PREFLIGHT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 # Print KEY's value from infrastructure/.env (ENV_FILE overrides the path), read
-# the way dotenv reads it: the last assignment wins, an "export " prefix is
-# allowed, surrounding quotes are removed, and an unquoted value ends at " #".
-# Prints nothing when the file or the key is missing.
+# the way dotenv reads it: the last assignment wins, "export " and "KEY: value"
+# are allowed, a quoted value keeps what is inside its quotes, and an unquoted
+# value ends at the first "#". Prints nothing when the file or the key is missing.
 env_file_setting() {
-    local file=${ENV_FILE:-infrastructure/.env} line value=
+    local file=${ENV_FILE:-$PREFLIGHT_DIR/../infrastructure/.env} line value= q
     [ -f "$file" ] || return 0
     while IFS= read -r line || [ -n "$line" ]; do
         line=${line%$'\r'}
-        [[ $line =~ ^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=[[:space:]]*(.*)$ ]] || continue
-        value=${BASH_REMATCH[2]}
-        if [[ $value =~ ^\"([^\"]*)\" ]] || [[ $value =~ ^\'([^\']*)\' ]]; then
-            value=${BASH_REMATCH[1]}
-        elif [[ $value == \#* ]]; then
-            value=
+        [[ $line =~ ^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*(=|:[[:space:]])[[:space:]]*(.*)$ ]] || continue
+        value=${BASH_REMATCH[3]}
+        q=${value:0:1}
+        if [[ $q == \" || $q == \' || $q == \` ]] && [[ ${value:1} == *"$q"* ]]; then
+            value=${value:1}
+            value=${value%%"$q"*}
         else
-            value=${value%%[[:space:]]#*}
+            value=${value%%#*}
             value=${value%"${value##*[![:space:]]}"}
         fi
     done < "$file"
     printf '%s' "$value"
+}
+
+# Print the Region to deploy to, in the order CDK sees it (bin/app.ts loads
+# infrastructure/.env without overriding the shell): AWS_REGION from the shell,
+# then from .env, then AWS_DEFAULT_REGION the same way, then the CLI profile.
+# Prints nothing when none is set: there is no default Region.
+resolve_region() {
+    local r=${AWS_REGION:-}
+    [ -n "$r" ] || r=$(env_file_setting AWS_REGION)
+    [ -n "$r" ] || r=${AWS_DEFAULT_REGION:-}
+    [ -n "$r" ] || r=$(env_file_setting AWS_DEFAULT_REGION)
+    [ -n "$r" ] || r=$(aws configure get region 2>/dev/null || true)
+    printf '%s' "$r"
+}
+
+# Set and export AWS_DEPLOY_REGION, AWS_REGION and AWS_DEFAULT_REGION from
+# resolve_region, so every aws call and CDK use the same Region. Returns 1,
+# saying why, when no Region is set or it doesn't look like one.
+require_region() {
+    AWS_DEPLOY_REGION=$(resolve_region)
+    if [ -z "$AWS_DEPLOY_REGION" ]; then
+        echo -e "${RED}❌ No AWS Region set. Set AWS_REGION in your shell or in infrastructure/.env, or a region in your AWS CLI profile.${NC}" >&2
+        return 1
+    fi
+    if ! [[ $AWS_DEPLOY_REGION =~ ^[a-z]{2}(-[a-z]+)+-[0-9]+$ ]]; then
+        echo -e "${RED}❌ '${AWS_DEPLOY_REGION}' is not an AWS Region.${NC}" >&2
+        return 1
+    fi
+    export AWS_DEPLOY_REGION AWS_REGION="$AWS_DEPLOY_REGION" AWS_DEFAULT_REGION="$AWS_DEPLOY_REGION"
 }
 
 # Print a stack's status in AWS_DEPLOY_REGION, or NONE when there is no such
@@ -44,6 +75,22 @@ stack_status() {
     fi
 }
 
+# Print a stack output's value. Returns 1, saying why, when the stack or the
+# output is missing or the call fails.
+stack_output() {
+    local out
+    if ! out=$(aws cloudformation describe-stacks --stack-name "$1" --region "$AWS_DEPLOY_REGION" \
+        --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" --output text 2>&1); then
+        echo -e "${RED}❌ Could not read output $2 of $1 in ${AWS_DEPLOY_REGION}: ${out}${NC}" >&2
+        return 1
+    fi
+    if [ -z "$out" ] || [ "$out" = None ]; then
+        echo -e "${RED}❌ $1 in ${AWS_DEPLOY_REGION} has no output $2. Is it deployed?${NC}" >&2
+        return 1
+    fi
+    printf '%s' "$out"
+}
+
 # Print yes or no: does the DynamoDB table exist in AWS_DEPLOY_REGION? Any
 # other error stops the check, as in stack_status.
 table_exists() {
@@ -59,6 +106,9 @@ table_exists() {
     fi
 }
 
+# The table infrastructure/lib/stacks/database-stack.ts creates (a test checks they match)
+SESSIONS_TABLE=AgentCore-Sessions
+
 # Stop when an earlier version of the sample is deployed here, since this
 # version can't update it in place; warn about the network stack it no longer
 # uses. Returns 1 to stop the deployment.
@@ -71,12 +121,12 @@ check_earlier_version() {
         echo -e "${YELLOW}   Remove it first: see \"Upgrading from an earlier version\" in docs/DEPLOYMENT.md.${NC}" >&2
         return 1
     fi
-    sessions=$(table_exists AgentCore-Sessions) || return 1
+    sessions=$(table_exists "$SESSIONS_TABLE") || return 1
     database=$(stack_status AgentCoreDatabaseStack) || return 1
     if [ "$sessions" = yes ] && [ "$database" = NONE ]; then
-        echo -e "${RED}❌ The table AgentCore-Sessions exists but no stack owns it.${NC}" >&2
+        echo -e "${RED}❌ The table ${SESSIONS_TABLE} exists but no stack owns it.${NC}" >&2
         echo -e "${YELLOW}   An earlier deployment kept it (RemovalPolicy.RETAIN), and creating it again would fail.${NC}" >&2
-        echo -e "${YELLOW}   Delete it if you don't need it: aws dynamodb delete-table --table-name AgentCore-Sessions --region ${AWS_DEPLOY_REGION}${NC}" >&2
+        echo -e "${YELLOW}   Delete it if you don't need it: aws dynamodb delete-table --table-name ${SESSIONS_TABLE} --region ${AWS_DEPLOY_REGION}${NC}" >&2
         return 1
     fi
     status=$(stack_status AgentCoreNetworkStack) || return 1

@@ -4,6 +4,9 @@ import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import { importTemplateKey } from '../utils/shared-resources';
 
+/** The sessions table's name; scripts/preflight.sh checks for it by this name. */
+export const SESSIONS_TABLE_NAME = 'AgentCore-Sessions';
+
 export class DatabaseStack extends cdk.Stack {
   public readonly tables: {
     [key: string]: dynamodb.Table;
@@ -23,7 +26,7 @@ export class DatabaseStack extends cdk.Stack {
     // and the time of its last turn (src/functions/chat/index.ts).
     this.tables = {
       sessions: new dynamodb.Table(this, 'SessionsTable', {
-        tableName: 'AgentCore-Sessions',
+        tableName: SESSIONS_TABLE_NAME,
         partitionKey: { name: 'sessionId', type: dynamodb.AttributeType.STRING },
         billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
         removalPolicy: cdk.RemovalPolicy.RETAIN,

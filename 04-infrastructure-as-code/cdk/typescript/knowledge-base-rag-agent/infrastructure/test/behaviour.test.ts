@@ -3,6 +3,9 @@
  * routes exist, CORS, the runtime endpoint, monitoring and the Region.
  */
 
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import * as path from 'path';
 import { synthApp, SynthesizedApp } from './helpers/synth-app';
 import { API_NAME, API_STAGE, CHAT_FUNCTION_TIMEOUT } from '../lib/stacks/api-stack';
 
@@ -93,6 +96,73 @@ describe('default deployment', () => {
     );
   });
 
+  it('validates the chat body in API Gateway against the schema the Lambda expects', () => {
+    const [validator] = ofType('AWS::ApiGateway::RequestValidator');
+    expect(validator.props.ValidateRequestBody).toBe(true);
+    const [model] = ofType('AWS::ApiGateway::Model').filter(m => m.props.Name === 'ChatRequest');
+    const schema = model.props.Schema;
+    expect(schema.required).toEqual(['message']);
+    expect(schema.additionalProperties).toBe(false);
+    expect(schema.properties.message).toMatchObject({ minLength: 1, maxLength: 4000 });
+    expect(schema.properties.sessionId).toMatchObject({ minLength: 33, maxLength: 256 });
+  });
+
+  it('requires a Cognito ID token on every route but the public health check', () => {
+    const paths = new Map(
+      ofType('AWS::ApiGateway::Resource').map(r => [r.where.split('/')[1], r.props.PathPart])
+    );
+    const methods = ofType('AWS::ApiGateway::Method').map(m => ({
+      path: paths.get(m.props.ResourceId?.Ref),
+      method: m.props.HttpMethod,
+      auth: m.props.AuthorizationType,
+    }));
+    expect(methods.length).toBeGreaterThanOrEqual(3);
+    for (const m of methods) {
+      const expected = m.path === 'health' && m.method === 'GET' ? 'NONE' : 'COGNITO_USER_POOLS';
+      expect([m.path, m.method, m.auth]).toEqual([m.path, m.method, expected]);
+    }
+  });
+
+  it("lets only the sample's Cognito app client call the runtime", () => {
+    const [runtime] = ofType('AWS::BedrockAgentCore::Runtime');
+    const jwt = runtime.props.AuthorizerConfiguration.CustomJWTAuthorizer;
+    expect(JSON.stringify(jwt.DiscoveryUrl)).toContain('cognito-idp');
+    expect(jwt.AllowedClients).toHaveLength(1);
+  });
+
+  it("filters harmful content in the model's reply as well as the user's message", () => {
+    const [guardrail] = ofType('AWS::Bedrock::Guardrail');
+    const filters = guardrail.props.ContentPolicyConfig.FiltersConfig as any[];
+    expect(filters.length).toBeGreaterThanOrEqual(6);
+    for (const f of filters) {
+      expect([f.Type, f.InputStrength]).toEqual([f.Type, 'HIGH']);
+      // A prompt attack is the user's; the model's reply isn't checked for one
+      expect([f.Type, f.OutputStrength]).toEqual([
+        f.Type,
+        f.Type === 'PROMPT_ATTACK' ? 'NONE' : 'HIGH',
+      ]);
+    }
+  });
+
+  it('sends /api and /api/* to the API stage, and nothing else', () => {
+    const [dist] = ofType('AWS::CloudFront::Distribution');
+    const config = dist.props.DistributionConfig;
+    const patterns = (config.CacheBehaviors as any[]).map(b => b.PathPattern).sort();
+    expect(patterns).toEqual(['/api', '/api/*']);
+    const apiOrigins = (config.Origins as any[]).filter(o => o.CustomOriginConfig);
+    expect(apiOrigins.map(o => o.OriginPath)).toEqual([`/${API_STAGE}`]);
+  });
+
+  it("creates API Gateway's execution log group itself, encrypted and kept a week", () => {
+    const groups = ofType('AWS::Logs::LogGroup').filter(g =>
+      JSON.stringify(g.props.LogGroupName ?? '').includes('API-Gateway-Execution-Logs_')
+    );
+    expect(groups).toHaveLength(1);
+    expect(groups[0].props.KmsKeyId).toBeDefined();
+    expect(groups[0].props.RetentionInDays).toBe(7);
+    expect(JSON.stringify(groups[0].props.LogGroupName)).toContain(`/${API_STAGE}`);
+  });
+
   it('creates no runtime endpoint besides the DEFAULT one AgentCore manages', () => {
     expect(ofType('AWS::BedrockAgentCore::RuntimeEndpoint')).toHaveLength(0);
   });
@@ -164,9 +234,36 @@ describe('explicit CORS origins', () => {
   });
 });
 
+describe('settings from an .env file', () => {
+  it('reads the file DOTENV_CONFIG_PATH names, and only that one', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'kb-rag-env-'));
+    try {
+      const file = path.join(dir, '.env');
+      writeFileSync(file, 'AGENTCORE_MODEL_ID=global.anthropic.claude-sonnet-5-5\n');
+      const app = synthApp({ DOTENV_CONFIG_PATH: file });
+      try {
+        const runtime = Object.values<any>(
+          app.templates.AgentCoreRuntimeStack.Resources ?? {}
+        ).find(r => r.Type === 'AWS::BedrockAgentCore::Runtime');
+        expect(runtime.Properties.EnvironmentVariables.MODEL_ID).toBe(
+          'global.anthropic.claude-sonnet-5-5'
+        );
+      } finally {
+        app.cleanup();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 180000);
+});
+
 describe('configuration that would deploy something wrong', () => {
   it('refuses a wildcard CORS origin', () => {
     expect(() => synthApp({ CORS_ORIGINS: '*' })).toThrow();
+  }, 180000);
+
+  it("refuses a model profile that can't be used from the Region", () => {
+    expect(() => synthApp({ AWS_REGION: 'eu-west-1' })).toThrow();
   }, 180000);
 
   it('refuses to guess a Region', () => {

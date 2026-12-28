@@ -22,6 +22,30 @@ export interface SynthesizedApp {
   cleanup(): void;
 }
 
+/**
+ * Resolve the partition in ARNs the way CloudFormation would in the standard
+ * partition, so tests can compare ARNs as strings: a Fn::Join of plain strings
+ * and { Ref: 'AWS::Partition' } becomes one string.
+ */
+export function resolvePartition(value: any): any {
+  if (Array.isArray(value)) return value.map(resolvePartition);
+  if (!value || typeof value !== 'object') return value;
+  const join = value['Fn::Join'];
+  if (
+    Array.isArray(join) &&
+    join[0] === '' &&
+    Array.isArray(join[1]) &&
+    Object.keys(value).length === 1
+  ) {
+    const parts = join[1].map((p: any) =>
+      p?.Ref === 'AWS::Partition' ? 'aws' : resolvePartition(p)
+    );
+    if (parts.every((p: any) => typeof p === 'string')) return parts.join('');
+    return { 'Fn::Join': ['', parts] };
+  }
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolvePartition(v)]));
+}
+
 /** Synthesize the app; `env` adds or overrides environment variables (undefined unsets). */
 export function synthApp(env: Record<string, string | undefined> = {}): SynthesizedApp {
   const outdir = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-rag-synth-'));
@@ -33,6 +57,14 @@ export function synthApp(env: Record<string, string | undefined> = {}): Synthesi
       CDK_DEFAULT_ACCOUNT: '111111111111',
       AWS_REGION: 'us-east-1',
       CDK_NAG_ENABLED: 'false',
+      // Synthesize the defaults, whatever the developer's shell or
+      // infrastructure/.env sets
+      DOTENV_CONFIG_PATH: path.join(outdir, 'no-such.env'),
+      AWS_DEFAULT_REGION: undefined,
+      AGENTCORE_MODEL_ID: undefined,
+      ENABLE_TRACING: undefined,
+      ALERT_EMAIL: undefined,
+      CORS_ORIGINS: undefined,
       ...env,
       // Skip asset bundling: these tests read templates, not packages
       CDK_CONTEXT_JSON: JSON.stringify({
@@ -47,8 +79,8 @@ export function synthApp(env: Record<string, string | undefined> = {}): Synthesi
   const templates: SynthesizedApp['templates'] = {};
   for (const [name, a] of Object.entries(artifacts)) {
     if (a.type === 'aws:cloudformation:stack') {
-      templates[name] = JSON.parse(
-        fs.readFileSync(path.join(outdir, a.properties!.templateFile!), 'utf8')
+      templates[name] = resolvePartition(
+        JSON.parse(fs.readFileSync(path.join(outdir, a.properties!.templateFile!), 'utf8'))
       );
     }
   }

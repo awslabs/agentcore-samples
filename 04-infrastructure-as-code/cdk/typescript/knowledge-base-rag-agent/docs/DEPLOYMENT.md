@@ -78,13 +78,32 @@ nano infrastructure/.env
 | `CORS_ORIGINS`       | Exact origins allowed to call the API cross-origin, comma separated (default none; a wildcard is refused) |
 | `CDK_NAG_ENABLED`    | Run cdk-nag checks at synth                                                                               |
 
-`./scripts/deploy.sh` reads `AWS_REGION` and `ENABLE_TRACING` from
-`infrastructure/.env` when they are not set in the shell. A value set in the
-shell wins over the file.
+The scripts and CDK read `infrastructure/.env` the way dotenv reads it: an
+unquoted value ends at `#`. A value set in the shell wins over the file.
+`./scripts/deploy.sh` also reads `ENABLE_TRACING` from the file.
 
-The Region is the first one set of `AWS_REGION`, `AWS_DEFAULT_REGION` and your
-AWS CLI profile's region. There is no fallback: the deploy stops if none is set.
-The account comes from your credentials.
+The Region is the first one set of: `AWS_REGION` in the shell, `AWS_REGION` in
+`infrastructure/.env`, `AWS_DEFAULT_REGION` (shell, then `.env`), and your AWS
+CLI profile's region. CDK, `deploy.sh`, `enable-transaction-search.sh` and
+`upload-documents.sh` all use this order, so a Region set in `.env` applies to
+every step in this guide. There is no fallback: each of them stops if none is
+set. The account comes from your credentials.
+
+The `aws` commands you run by hand in this guide pass `--region "$AWS_REGION"`.
+Set it in the shell to your deploy Region first:
+
+```bash
+export AWS_REGION=<your Region>
+```
+
+`CORS_ORIGINS` only matters for a client served from another origin. The chat
+Lambda answers with the matching origin, but API Gateway's own error responses
+(401 from the authorizer, 400 from the request validator, throttling) carry no
+CORS header, so such a browser client sees a CORS error instead of the status.
+
+The default `AGENTCORE_MODEL_ID` is a `us.` inference profile. Synth stops when
+a `us.`, `eu.` or `apac.` profile doesn't match the deploy Region; see
+[MODEL_CONFIGURATION.md](MODEL_CONFIGURATION.md#model-and-deploy-region).
 
 ### 1.4 AWS Account Preparation
 
@@ -95,7 +114,7 @@ The account comes from your credentials.
 ./scripts/enable-transaction-search.sh             # idempotent; waits until ACTIVE
 
 # Verify the model is available in your deploy Region
-aws bedrock list-foundation-models --by-provider anthropic \
+aws bedrock list-foundation-models --region "$AWS_REGION" --by-provider anthropic \
   --query 'modelSummaries[?contains(modelId, `claude-sonnet-5-5`)].modelId'
 ```
 
@@ -157,15 +176,15 @@ the end. To read the outputs again:
 
 ```bash
 # API endpoint
-aws cloudformation describe-stacks --stack-name AgentCoreApiStack \
+aws cloudformation describe-stacks --region "$AWS_REGION" --stack-name AgentCoreApiStack \
   --query 'Stacks[0].Outputs'
 
 # User pool, app client and initial-user secret
-aws cloudformation describe-stacks --stack-name AgentCoreCognitoStack \
+aws cloudformation describe-stacks --region "$AWS_REGION" --stack-name AgentCoreCognitoStack \
   --query 'Stacks[0].Outputs'
 
 # Web console URL
-aws cloudformation describe-stacks --stack-name AgentCoreWebConsoleStack \
+aws cloudformation describe-stacks --region "$AWS_REGION" --stack-name AgentCoreWebConsoleStack \
   --query 'Stacks[0].Outputs'
 ```
 
@@ -191,17 +210,21 @@ aws cloudformation describe-stacks --stack-name AgentCoreWebConsoleStack \
 ./scripts/upload-documents.sh your-documents/ --wait
 ```
 
+`--wait` waits while the sync job is starting or running, for up to 10 minutes.
+It exits 0 when the job completes, and 1 if the job fails or stops (it prints
+the reasons) or is still running after 10 minutes. A sync takes a few minutes.
+
 To upload by hand, copy to the bucket and then start a sync:
 
 ```bash
 # Get the knowledge base bucket name
-BUCKET_NAME=$(aws ssm get-parameter \
+BUCKET_NAME=$(aws ssm get-parameter --region "$AWS_REGION" \
   --name /AgentCoreTemplate/KnowledgeBaseBucket \
   --query 'Parameter.Value' --output text)
 
 aws s3 cp docs/knowledge-base-examples/ "s3://$BUCKET_NAME/" --recursive \
-  --exclude README.md
-aws s3 ls "s3://$BUCKET_NAME/"
+  --exclude README.md --region "$AWS_REGION"
+aws s3 ls "s3://$BUCKET_NAME/" --region "$AWS_REGION"
 
 # Sync the knowledge base
 ./scripts/upload-documents.sh --sync-only --wait
@@ -223,7 +246,7 @@ The bucket is not versioned, and `cdk destroy` deletes it with its documents.
 
 ```bash
 # Get CloudFront URL
-WEB_URL=$(aws cloudformation describe-stacks \
+WEB_URL=$(aws cloudformation describe-stacks --region "$AWS_REGION" \
   --stack-name AgentCoreWebConsoleStack \
   --query 'Stacks[0].Outputs[?OutputKey==`WebsiteUrl`].OutputValue' \
   --output text)
@@ -243,12 +266,12 @@ echo "Web Interface URL: $WEB_URL"
 Self sign-up is off, so only an administrator creates users. To add one:
 
 ```bash
-USER_POOL_ID=$(aws cloudformation describe-stacks \
+USER_POOL_ID=$(aws cloudformation describe-stacks --region "$AWS_REGION" \
   --stack-name AgentCoreCognitoStack \
   --query 'Stacks[0].Outputs[?OutputKey==`UserPoolId`].OutputValue' \
   --output text)
 
-aws cognito-idp admin-create-user --user-pool-id "$USER_POOL_ID" \
+aws cognito-idp admin-create-user --region "$AWS_REGION" --user-pool-id "$USER_POOL_ID" \
   --username user@example.com \
   --user-attributes Name=email,Value=user@example.com Name=email_verified,Value=true
 ```
@@ -265,7 +288,7 @@ long-term memory across conversations.
 
 ```bash
 # Get API URL (ends in /v1/)
-API_URL=$(aws ssm get-parameter \
+API_URL=$(aws ssm get-parameter --region "$AWS_REGION" \
   --name /AgentCoreTemplate/ApiEndpoint \
   --query 'Parameter.Value' --output text)
 API_URL=${API_URL%/}
@@ -287,9 +310,16 @@ knowledge base stack reuses resource names the old stack still holds, so
 
 To move to this version:
 
-1. From the previous version's checkout, destroy the old deployment:
+1. From the previous version's checkout, note the old version's KMS key, then
+   destroy the old deployment. CDK retains the key, but deletes its alias
+   (`alias/knowledge-base-rag-agent-s3`) with the stack, and this version
+   creates the same alias for its own key, so look the old key up now:
 
    ```bash
+   OLD_KEY_ID=$(aws kms describe-key --region "$AWS_REGION" \
+     --key-id alias/knowledge-base-rag-agent-s3 \
+     --query 'KeyMetadata.KeyId' --output text)
+
    cd infrastructure
    npx cdk destroy --all
    ```
@@ -297,14 +327,23 @@ To move to this version:
 2. Delete the tables the old version retained:
 
    ```bash
-   aws dynamodb delete-table --table-name AgentCore-Sessions
-   aws dynamodb delete-table --table-name AgentCore-ChatHistory
+   aws dynamodb delete-table --region "$AWS_REGION" --table-name AgentCore-Sessions
+   aws dynamodb delete-table --region "$AWS_REGION" --table-name AgentCore-ChatHistory
    ```
 
    The old version also retained a data bucket (`DataBucketName` output of
    `AgentCoreStorageStack`). Delete it if you don't need its contents.
 
-3. Deploy this version with `./scripts/deploy.sh`, then upload your documents
+3. Once the tables and the bucket are gone, schedule deletion of the old key,
+   before you deploy this version. Data it encrypted can't be read after it is
+   deleted.
+
+   ```bash
+   aws kms schedule-key-deletion --region "$AWS_REGION" --key-id "$OLD_KEY_ID" \
+     --pending-window-in-days 7
+   ```
+
+4. Deploy this version with `./scripts/deploy.sh`, then upload your documents
    again (`./scripts/upload-documents.sh`).
 
 If an `AgentCoreNetworkStack` is still deployed, `deploy.sh` warns and
@@ -312,7 +351,7 @@ continues. This version doesn't use it, and its NAT gateway bills by the hour.
 Delete it:
 
 ```bash
-aws cloudformation delete-stack --stack-name AgentCoreNetworkStack
+aws cloudformation delete-stack --region "$AWS_REGION" --stack-name AgentCoreNetworkStack
 ```
 
 ## Troubleshooting
@@ -340,6 +379,10 @@ table exists:** see
 **Synth fails with "Bundling the AgentCore agent needs uv on PATH":** Install
 [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
+**Synth fails because the model doesn't match the Region:** a `us.`, `eu.` or
+`apac.` profile in `AGENTCORE_MODEL_ID` must match the deploy Region. See
+[MODEL_CONFIGURATION.md](MODEL_CONFIGURATION.md#model-and-deploy-region).
+
 **Bedrock Model Access Denied:**
 
 1. Go to Amazon Bedrock console
@@ -349,11 +392,11 @@ table exists:** see
 **AgentCore Runtime Not Starting:**
 
 ```bash
-# The agent's own output
-aws logs tail /aws/bedrock-agentcore/runtimes/<runtime-id>-DEFAULT --follow
+# The agent's own output: truncated IDs and errors
+aws logs tail /aws/bedrock-agentcore/runtimes/<runtime-id>-DEFAULT --follow --region "$AWS_REGION"
 
-# Runtime application and usage logs
-aws logs tail /aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent --follow
+# AgentCore usage logs
+aws logs tail /aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent --follow --region "$AWS_REGION"
 ```
 
 ### Getting Help
@@ -365,27 +408,52 @@ aws logs tail /aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent --follo
 
 ## Cleanup
 
-Use the same account and Region as the deploy. From the sample folder:
+Use the same account and Region as the deploy, with `AWS_REGION` set in the
+shell to that Region. From the sample folder:
 
 ```bash
 # Note the KMS key before the stacks (and its SSM parameter) are deleted
-KEY_ARN=$(aws ssm get-parameter --name /AgentCoreTemplate/EncryptionKeyArn \
+KEY_ARN=$(aws ssm get-parameter --region "$AWS_REGION" \
+  --name /AgentCoreTemplate/EncryptionKeyArn \
   --query 'Parameter.Value' --output text)
 
 cd infrastructure
 npx cdk destroy --all
 
 # The sessions table is retained; delete it
-aws dynamodb delete-table --table-name AgentCore-Sessions
+aws dynamodb delete-table --region "$AWS_REGION" --table-name AgentCore-Sessions
+aws dynamodb wait table-not-exists --region "$AWS_REGION" --table-name AgentCore-Sessions
 
 # The KMS key is retained; schedule its deletion (7 to 30 days)
-aws kms schedule-key-deletion --key-id "$KEY_ARN" --pending-window-in-days 7
+aws kms schedule-key-deletion --region "$AWS_REGION" --key-id "$KEY_ARN" \
+  --pending-window-in-days 7
+
+# Log groups of CDK's S3 auto-delete Lambda functions (no retention): list,
+# then delete each one
+aws logs describe-log-groups --region "$AWS_REGION" \
+  --log-group-name-prefix /aws/lambda/AgentCore \
+  --query 'logGroups[?contains(logGroupName, `CustomS3`)].logGroupName' --output text
+aws logs delete-log-group --region "$AWS_REGION" --log-group-name <log group name>
 ```
 
 **Note:** `cdk destroy` deletes the knowledge base bucket with its documents,
-and the user accounts. Two resources remain: the `AgentCore-Sessions` table
-(`RemovalPolicy.RETAIN`), which holds only session IDs, user IDs and timestamps,
-and the KMS key, which CDK retains by default. Delete the table before the key.
+the user accounts and the log groups the stacks created. These remain:
+
+- The `AgentCore-Sessions` table (`RemovalPolicy.RETAIN`), which holds only
+  session IDs, user IDs and timestamps.
+- The KMS key, which CDK retains by default. Delete the table before the key.
+- The log groups of CDK's S3 auto-delete Lambda functions, with no retention.
+- The account-wide `aws/spans` log group, with no retention set by this sample.
+  To limit how long spans are kept:
+  `aws logs put-retention-policy --region "$AWS_REGION" --log-group-name aws/spans --retention-in-days 7`.
+- The API Gateway account setting for the CloudWatch logging role
+  (`AWS::ApiGateway::Account`), which applies to every API in the account and
+  Region. The deploy sets it to this sample's role, replacing any role already
+  there; after `cdk destroy` it still names the deleted role. Check it with
+  `aws apigateway get-account --region "$AWS_REGION"`, and if other APIs need
+  it, set a role that exists:
+  `aws apigateway update-account --region "$AWS_REGION" --patch-operations op=replace,path=/cloudwatchRoleArn,value=<role ARN>`.
+
 Transaction Search stays enabled for the account and Region.
 
 ## Next Steps
@@ -394,9 +462,11 @@ After successful deployment:
 
 1. **Customize Agent** - Modify `infrastructure/agent/src/agent.py`
 2. **Add Tools** - Create new tools in `infrastructure/agent/src/tools/`
-3. **Add Dependencies** - Edit `infrastructure/agent/requirements.txt`; each
-   package needs a Linux arm64 wheel, and the zipped package must stay under 250
-   MB
+3. **Add Dependencies** - Edit `infrastructure/agent/requirements.txt`, then run
+   `./scripts/lock-agent-requirements.sh`: the bundler installs only from
+   `requirements.lock`. Each package needs a Linux arm64 wheel, and the zipped
+   package must stay under 250 MB. Run the agent tests with
+   `./scripts/test-agent.sh`
 4. **Upload Content** - Add your documents to the knowledge base
 5. **Configure Memory** - Adjust memory strategies in
    `agentcore-memory-stack.ts`
@@ -408,15 +478,15 @@ After deployment, validate security controls:
 
 ```bash
 # Verify S3 encryption (expect aws:kms with the sample's key)
-BUCKET_NAME=$(aws ssm get-parameter \
+BUCKET_NAME=$(aws ssm get-parameter --region "$AWS_REGION" \
   --name /AgentCoreTemplate/KnowledgeBaseBucket \
   --query 'Parameter.Value' --output text)
-aws s3api get-bucket-encryption --bucket "$BUCKET_NAME"
+aws s3api get-bucket-encryption --region "$AWS_REGION" --bucket "$BUCKET_NAME"
 
 # Check IAM roles
 aws iam list-roles --query 'Roles[?contains(RoleName, `AgentCore`)].RoleName'
 
-# Test unauthenticated access (should return 401)
+# Test unauthenticated access (should return 401); API_URL from 4.4
 curl -X POST "$API_URL/api/chat/invoke" \
   -H "Content-Type: application/json" \
   -d '{"message":"test"}'

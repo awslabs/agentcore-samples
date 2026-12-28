@@ -130,6 +130,17 @@ export class ApiStack extends cdk.Stack {
       ...corsOptions,
     });
 
+    // API Gateway writes execution logs to a group named after the API and
+    // stage, and creates it unencrypted and kept forever if it doesn't exist.
+    // Create it before the stage, with the template key and a week's retention.
+    const executionLogGroup = new logs.LogGroup(this, 'ApiExecutionLogGroup', {
+      logGroupName: `API-Gateway-Execution-Logs_${this.api.restApiId}/${API_STAGE}`,
+      retention: logs.RetentionDays.ONE_WEEK,
+      encryptionKey,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+    this.api.deploymentStage.node.addDependency(executionLogGroup);
+
     // Create Cognito authorizer
     const authorizer = new apigateway.CognitoUserPoolsAuthorizer(this, 'Authorizer', {
       cognitoUserPools: [props.userPool],
@@ -203,7 +214,9 @@ export class ApiStack extends cdk.Stack {
     this.chatFunction.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ['dynamodb:PutItem', 'dynamodb:Query'],
-        resources: [`arn:aws:dynamodb:${this.region}:${this.account}:table/${sessionsTableName}`],
+        resources: [
+          `arn:${this.partition}:dynamodb:${this.region}:${this.account}:table/${sessionsTableName}`,
+        ],
       })
     );
 

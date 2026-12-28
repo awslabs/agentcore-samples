@@ -61,8 +61,11 @@ features include:
 - **Vector Storage**: Documents are converted to embeddings for semantic search
 - **Managed Knowledge Base**: This sample uses a managed knowledge base, where
   Bedrock runs the embedding model, the vector store and search
-- **Multiple Formats**: Support for PDF, TXT, MD, HTML, DOC, and DOCX files
-- **Real-time Updates**: Sync new documents automatically
+- **Multiple Formats**: This sample's knowledge base reads PDF, TXT, MD, HTML
+  and DOCX files
+- **Manual Sync**: New documents are searchable only after a sync. In this
+  sample, run `./scripts/upload-documents.sh` (or start a sync from the Amazon
+  Bedrock console); there is no automatic indexing. A sync takes a few minutes
 - **Secure Access**: Integration with AWS IAM for access control
 
 ## Best Practices
@@ -103,7 +106,7 @@ features include:
 1. Create an AgentCore Runtime with your agent code
 2. Configure AgentCore Memory with extraction strategies
 3. Set up a managed Knowledge Base
-4. Upload your documents to the S3 data source
+4. Upload your documents to the S3 data source, then sync the knowledge base
 5. Deploy API Gateway with Cognito authentication
 6. Test the agent through the web interface or API
 

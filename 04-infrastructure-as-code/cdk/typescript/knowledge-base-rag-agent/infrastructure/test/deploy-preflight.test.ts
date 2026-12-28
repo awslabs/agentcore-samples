@@ -1,9 +1,12 @@
 /**
- * scripts/preflight.sh, the checks deploy.sh makes before it deploys: reading
- * infrastructure/.env, and stopping on an earlier version of the sample. The
- * aws CLI is a stand-in script, so nothing here calls AWS.
+ * scripts/preflight.sh, the checks the sample's scripts make before they call
+ * AWS: reading infrastructure/.env, picking the Region, and stopping on an
+ * earlier version of the sample. The aws CLI is a stand-in script, so nothing
+ * here calls AWS.
  */
 import { spawnSync } from 'child_process';
+import * as dotenv from 'dotenv';
+import { SESSIONS_TABLE_NAME } from '../lib/stacks/database-stack';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import * as path from 'path';
@@ -16,16 +19,27 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 // Answers describe-stacks and describe-table from FAKE_STACKS and FAKE_TABLES
 // (space separated); FAKE_ERROR makes every call fail with that message.
+// FAKE_PROFILE_REGION answers "aws configure get region"; FAKE_OUTPUT answers
+// an Outputs query on a stack in FAKE_STACKS.
 writeFileSync(
   path.join(root, 'aws'),
   `#!/bin/bash
 [ -n "$FAKE_ERROR" ] && { echo "$FAKE_ERROR" >&2; exit 254; }
-name=
+if [ "$1 $2 $3" = "configure get region" ]; then
+  [ -n "$FAKE_PROFILE_REGION" ] && { echo "$FAKE_PROFILE_REGION"; exit 0; }
+  exit 1
+fi
+name=; query=
 while [ $# -gt 0 ]; do
-  case "$1" in --stack-name|--table-name) name=$2; shift;; esac
+  case "$1" in --stack-name|--table-name) name=$2; shift;; --query) query=$2; shift;; esac
   shift
 done
-for s in $FAKE_STACKS; do [ "$s" = "$name" ] && { echo UPDATE_COMPLETE; exit 0; }; done
+for s in $FAKE_STACKS; do
+  if [ "$s" = "$name" ]; then
+    case "$query" in *Outputs*) echo "\${FAKE_OUTPUT:-None}";; *) echo UPDATE_COMPLETE;; esac
+    exit 0
+  fi
+done
 for t in $FAKE_TABLES; do [ "$t" = "$name" ] && { echo ACTIVE; exit 0; }; done
 if [[ " $FAKE_TABLE_NAMES " == *" $name "* ]]; then
   echo "An error occurred (ResourceNotFoundException) when calling the DescribeTable operation: Requested resource not found" >&2
@@ -50,12 +64,38 @@ function run(script: string, env: Record<string, string> = {}) {
   return { status: r.status, out: r.stdout, err: r.stderr };
 }
 
+let envFiles = 0;
+function envFile(text: string): string {
+  const file = path.join(root, `env-${envFiles++}`);
+  writeFileSync(file, text);
+  return file;
+}
+
 describe('env_file_setting', () => {
-  const read = (text: string, key = 'AWS_REGION') => {
-    const file = path.join(root, `env-${Math.random().toString(36).slice(2)}`);
-    writeFileSync(file, text);
-    return run(`env_file_setting ${key}`, { ENV_FILE: file }).out;
-  };
+  const read = (text: string, key = 'AWS_REGION') =>
+    run(`env_file_setting ${key}`, { ENV_FILE: envFile(text) }).out;
+
+  // bin/app.ts reads the same file with dotenv: both must agree
+  it.each([
+    'AWS_REGION=eu-west-1\n',
+    'AWS_REGION="eu-west-1"\n',
+    "AWS_REGION='eu-west-1'\n",
+    'AWS_REGION=`eu-west-1`\n',
+    'AWS_REGION=eu-west-1 # Ireland\n',
+    'AWS_REGION=eu-west-1#Ireland\n',
+    'AWS_REGION="eu-west-1#x"\n',
+    'AWS_REGION = eu-west-1   \n',
+    'export AWS_REGION=eu-west-1\n',
+    'AWS_REGION: eu-west-1\n',
+    'AWS_REGION=eu-west-1\r\n',
+    'AWS_REGION=us-east-1\nAWS_REGION=eu-west-1',
+    '# AWS_REGION=eu-west-1\n',
+    'AWS_REGION=\n',
+    'AWS_REGION=#nothing\n',
+    'MY_AWS_REGION=eu-west-1\nAWS_REGION_X=x\n',
+  ])('reads %j as dotenv does', text => {
+    expect(read(text)).toBe(dotenv.parse(text).AWS_REGION ?? '');
+  });
 
   it.each([
     ['AWS_REGION=eu-west-1\n', 'eu-west-1'],
@@ -85,7 +125,68 @@ describe('env_file_setting', () => {
   });
 });
 
+describe('resolve_region', () => {
+  const region = (env: Record<string, string>, text = '') =>
+    run('resolve_region', { ENV_FILE: envFile(text), ...env }).out;
+
+  it('takes AWS_REGION from the shell over the file', () => {
+    expect(region({ AWS_REGION: 'us-west-2' }, 'AWS_REGION=eu-west-1\n')).toBe('us-west-2');
+  });
+
+  it("takes the file's AWS_REGION over the shell's AWS_DEFAULT_REGION, as CDK does", () => {
+    expect(region({ AWS_DEFAULT_REGION: 'us-west-2' }, 'AWS_REGION=eu-west-1\n')).toBe('eu-west-1');
+  });
+
+  it('falls back to AWS_DEFAULT_REGION, then the CLI profile', () => {
+    expect(region({}, 'AWS_DEFAULT_REGION=eu-west-1\n')).toBe('eu-west-1');
+    expect(region({ FAKE_PROFILE_REGION: 'ap-south-1' })).toBe('ap-south-1');
+  });
+
+  it('prints nothing when no Region is set anywhere', () => {
+    expect(region({})).toBe('');
+  });
+});
+
+describe('require_region', () => {
+  const req = (env: Record<string, string>) =>
+    run('require_region && echo "$AWS_REGION $AWS_DEFAULT_REGION $AWS_DEPLOY_REGION"', {
+      ENV_FILE: path.join(root, 'missing'),
+      ...env,
+    });
+
+  it('exports one Region for every later call', () => {
+    const r = req({ AWS_DEFAULT_REGION: 'eu-west-1' });
+    expect(r.status).toBe(0);
+    expect(r.out.trim()).toBe('eu-west-1 eu-west-1 eu-west-1');
+  });
+
+  it.each([[{}], [{ AWS_REGION: 'eu-west-1; rm -rf ~' }], [{ AWS_REGION: 'europe' }]])(
+    'stops on a missing or malformed Region (%j)',
+    env => {
+      expect(req(env as Record<string, string>).status).toBe(1);
+    }
+  );
+});
+
+describe('stack_output', () => {
+  it('prints the value', () => {
+    const r = run('stack_output S Key', { FAKE_STACKS: 'S', FAKE_OUTPUT: 'bucket-1' });
+    expect([r.status, r.out]).toEqual([0, 'bucket-1']);
+  });
+
+  it('stops, saying which Region it looked in, when the stack or output is missing', () => {
+    const missing = run('stack_output S Key');
+    expect(missing.status).toBe(1);
+    expect(missing.err).toContain('us-west-2');
+    expect(run('stack_output S Key', { FAKE_STACKS: 'S' }).status).toBe(1);
+  });
+});
+
 describe('check_earlier_version', () => {
+  it('looks for the table name the database stack creates', () => {
+    expect(run('printf %s "$SESSIONS_TABLE"').out).toBe(SESSIONS_TABLE_NAME);
+  });
+
   it('passes a clean account', () => {
     expect(run('check_earlier_version').status).toBe(0);
   });

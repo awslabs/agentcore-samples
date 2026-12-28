@@ -15,12 +15,11 @@ set -euo pipefail
 DRY_RUN=false
 [ "${1:-}" = "--dry-run" ] && DRY_RUN=true
 
-# Same order as deploy.sh: AWS_REGION, AWS_DEFAULT_REGION, then the CLI profile
-REGION=${AWS_REGION:-${AWS_DEFAULT_REGION:-$(aws configure get region 2>/dev/null || true)}}
-if [ -z "$REGION" ]; then
-    echo "No AWS Region set. Set AWS_REGION, or a region in your AWS CLI profile." >&2
-    exit 1
-fi
+# The Region deploy.sh and CDK use, including AWS_REGION in infrastructure/.env
+# shellcheck source=preflight.sh
+. "$(dirname "$0")/preflight.sh"
+require_region || exit 1
+REGION=$AWS_DEPLOY_REGION
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 PARTITION=$(aws sts get-caller-identity --query Arn --output text | cut -d: -f2)
 POLICY_NAME=TransactionSearchXRayAccess

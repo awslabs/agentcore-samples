@@ -65,18 +65,16 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+# The Region deploy.sh used, including AWS_REGION in infrastructure/.env.
+# require_region exports it, so every aws call below goes there.
+# shellcheck source=preflight.sh
+. "$(dirname "$0")/preflight.sh"
+require_region || exit 1
+echo "Using AWS region: $AWS_DEPLOY_REGION"
+
 # Get the knowledge base bucket name from CloudFormation
 echo -e "${YELLOW}🔍 Getting knowledge base bucket name...${NC}"
-BUCKET_NAME=$(aws cloudformation describe-stacks \
-  --stack-name AgentCoreKnowledgeBaseStack \
-  --query 'Stacks[0].Outputs[?OutputKey==`KnowledgeBaseBucketName`].OutputValue' \
-  --output text 2>/dev/null)
-
-if [ -z "$BUCKET_NAME" ] || [ "$BUCKET_NAME" == "None" ]; then
-    echo -e "${RED}❌ Error: Could not find knowledge base bucket${NC}"
-    echo -e "${YELLOW}Make sure the AgentCoreKnowledgeBaseStack is deployed${NC}"
-    exit 1
-fi
+BUCKET_NAME=$(stack_output AgentCoreKnowledgeBaseStack KnowledgeBaseBucketName) || exit 1
 
 echo -e "${GREEN}✓ Found bucket: ${BUCKET_NAME}${NC}\n"
 
@@ -134,20 +132,8 @@ fi
 
 # Get knowledge base and data source IDs
 echo -e "${YELLOW}🔍 Getting knowledge base configuration...${NC}"
-KB_ID=$(aws cloudformation describe-stacks \
-  --stack-name AgentCoreKnowledgeBaseStack \
-  --query 'Stacks[0].Outputs[?OutputKey==`KnowledgeBaseId`].OutputValue' \
-  --output text 2>/dev/null)
-
-DS_ID=$(aws cloudformation describe-stacks \
-  --stack-name AgentCoreKnowledgeBaseStack \
-  --query 'Stacks[0].Outputs[?OutputKey==`DataSourceId`].OutputValue' \
-  --output text 2>/dev/null)
-
-if [ -z "$KB_ID" ] || [ -z "$DS_ID" ]; then
-    echo -e "${RED}❌ Error: Could not find knowledge base or data source IDs${NC}"
-    exit 1
-fi
+KB_ID=$(stack_output AgentCoreKnowledgeBaseStack KnowledgeBaseId) || exit 1
+DS_ID=$(stack_output AgentCoreKnowledgeBaseStack DataSourceId) || exit 1
 
 echo -e "${GREEN}✓ Knowledge Base ID: ${KB_ID}${NC}"
 echo -e "${GREEN}✓ Data Source ID: ${DS_ID}${NC}\n"
@@ -173,11 +159,12 @@ if [ "$WAIT_FOR_SYNC" = true ]; then
     echo -e "${YELLOW}⏳ Waiting for sync to complete...${NC}"
     echo -e "${BLUE}   This usually takes 5-10 minutes depending on document count${NC}\n"
     
-    STATUS="IN_PROGRESS"
+    STATUS="STARTING"
     ATTEMPTS=0
     MAX_ATTEMPTS=60  # 60 attempts * 10 seconds = 10 minutes max
     
-    while [ "$STATUS" = "IN_PROGRESS" ] && [ $ATTEMPTS -lt $MAX_ATTEMPTS ]; do
+    # A job starts in STARTING, then runs IN_PROGRESS
+    while { [ "$STATUS" = "STARTING" ] || [ "$STATUS" = "IN_PROGRESS" ]; } && [ $ATTEMPTS -lt $MAX_ATTEMPTS ]; do
         sleep 10
         ATTEMPTS=$((ATTEMPTS + 1))
         
@@ -204,9 +191,9 @@ if [ "$WAIT_FOR_SYNC" = true ]; then
         echo "$STATS" | jq '.'
         echo ""
         
-    elif [ "$STATUS" = "FAILED" ]; then
-        echo -e "\n${RED}❌ Knowledge base sync failed${NC}"
-        echo -e "${YELLOW}Check the failure reasons:${NC}"
+    elif [ "$STATUS" != "STARTING" ] && [ "$STATUS" != "IN_PROGRESS" ]; then
+        echo -e "\n${RED}❌ Knowledge base sync ended with status ${STATUS}${NC}"
+        echo -e "${YELLOW}Failure reasons:${NC}"
         echo "$JOB_STATUS" | jq -r '.ingestionJob.failureReasons[]?' || echo "No failure reasons available"
         exit 1
         
@@ -218,6 +205,7 @@ if [ "$WAIT_FOR_SYNC" = true ]; then
         echo -e "   ${GREEN}  --knowledge-base-id $KB_ID \\${NC}"
         echo -e "   ${GREEN}  --data-source-id $DS_ID \\${NC}"
         echo -e "   ${GREEN}  --ingestion-job-id $INGESTION_JOB_ID${NC}"
+        exit 1
     fi
 else
     echo -e "${BLUE}ℹ️  Sync started in background${NC}"

@@ -72,11 +72,16 @@ Memory:
 
 You can customize your assistant by:
 
-1. Adding new documents to the knowledge base S3 bucket
+1. Adding new documents to the knowledge base S3 bucket, then syncing with
+   `./scripts/upload-documents.sh --sync-only` (new documents aren't indexed
+   until a sync runs)
 2. Modifying the agent's instructions in `infrastructure/agent/src/agent.py`
 3. Adding new tools in `infrastructure/agent/src/tools/`
-4. Updating the web interface in `web-console/`
-5. Configuring memory strategies in the AgentCore Memory stack
+4. Adding Python packages to `infrastructure/agent/requirements.txt`, then
+   running `./scripts/lock-agent-requirements.sh`: deploys install only from
+   `requirements.lock`
+5. Updating the web interface in `web-console/`
+6. Configuring memory strategies in the AgentCore Memory stack
 
 ## Support
 
@@ -90,7 +95,7 @@ If you need help:
 ## Next Steps
 
 1. Try asking some questions to test the assistant
-2. Upload your own documents to the knowledge base
+2. Upload your own documents to the knowledge base, and run a sync
 3. Customize the assistant for your specific use case
 4. Explore advanced features like custom tools and memory strategies
 

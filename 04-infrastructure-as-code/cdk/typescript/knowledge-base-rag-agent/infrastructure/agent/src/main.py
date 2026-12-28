@@ -105,13 +105,18 @@ def invoke(payload: dict, context=None) -> dict:
         else:
             response_text = str(response)
 
-        # Store the interaction in memory
-        memory_manager.store_interaction(
-            actor_id=user_id,
-            session_id=session_id,
-            user_message=prompt,
-            assistant_message=response_text,
-        )
+        # Store the turn, unless the guardrail stopped it: a blocked prompt kept
+        # in memory would come back unguarded as history on the next turn, and
+        # long-term extraction could turn it into notes for later sessions.
+        if getattr(response, "stop_reason", None) == "guardrail_intervened":
+            logger.info(f"Guardrail intervened; turn not stored - session: {session_id[:8]}...")
+        else:
+            memory_manager.store_interaction(
+                actor_id=user_id,
+                session_id=session_id,
+                user_message=prompt,
+                assistant_message=response_text,
+            )
 
         logger.info(f"Request completed - session: {session_id[:8]}...")
 

@@ -75,7 +75,7 @@ export class StorageStack extends cdk.Stack {
             resources: ['*'],
             conditions: {
               ArnLike: {
-                'kms:EncryptionContext:aws:logs:arn': `arn:aws:logs:${this.region}:${this.account}:log-group:*`,
+                'kms:EncryptionContext:aws:logs:arn': `arn:${this.partition}:logs:${this.region}:${this.account}:log-group:*`,
               },
             },
           }),

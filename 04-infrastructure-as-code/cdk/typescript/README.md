@@ -5,15 +5,14 @@ Deploy Amazon Bedrock AgentCore resources using AWS CDK with TypeScript.
 ## Prerequisites
 
 - Node.js 24.8+ and npm 10+
-- AWS CDK v2.236.0 or later (for BedrockAgentCore alpha support)
+- aws-cdk-lib 2.279.0 or later (the sample pins it; its stable
+  `aws-bedrockagentcore` constructs)
 - AWS CLI configured
 - [uv](https://docs.astral.sh/uv/getting-started/installation/), which packages
   the agent's Python dependencies. Docker is not needed.
 - Access to Amazon Bedrock AgentCore
 
-```bash
-npm install -g aws-cdk
-```
+The sample runs CDK through `npx`, so a global CDK CLI isn't needed for it.
 
 ## Deployment
 

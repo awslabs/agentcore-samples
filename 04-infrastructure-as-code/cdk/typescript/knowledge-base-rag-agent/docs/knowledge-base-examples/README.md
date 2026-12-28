@@ -20,29 +20,36 @@ Use the upload script for the easiest experience:
 ./scripts/upload-documents.sh --examples --wait
 ```
 
+`--wait` waits for up to 10 minutes, and exits 1 if the sync fails, stops or is
+still running after that.
+
 ## Manual Upload
 
-If you prefer to upload manually:
+If you prefer to upload manually, set `AWS_REGION` in the shell to your deploy
+Region first; the commands below pass it:
 
 ```bash
 # Get the bucket name
-BUCKET_NAME=$(aws ssm get-parameter \
+BUCKET_NAME=$(aws ssm get-parameter --region "$AWS_REGION" \
   --name /AgentCoreTemplate/KnowledgeBaseBucket \
   --query 'Parameter.Value' --output text)
 
 # Upload the example documents
-aws s3 cp docs/knowledge-base-examples/ s3://$BUCKET_NAME/ --recursive --exclude "README.md"
+aws s3 cp docs/knowledge-base-examples/ "s3://$BUCKET_NAME/" --recursive \
+  --exclude "README.md" --region "$AWS_REGION"
 
 # Get IDs for syncing
-KB_ID=$(aws ssm get-parameter --name /AgentCoreTemplate/KnowledgeBaseId \
+KB_ID=$(aws ssm get-parameter --region "$AWS_REGION" \
+  --name /AgentCoreTemplate/KnowledgeBaseId \
   --query 'Parameter.Value' --output text)
-DS_ID=$(aws ssm get-parameter --name /AgentCoreTemplate/DataSourceId \
+DS_ID=$(aws ssm get-parameter --region "$AWS_REGION" \
+  --name /AgentCoreTemplate/DataSourceId \
   --query 'Parameter.Value' --output text)
 
 # Trigger sync
-aws bedrock-agent start-ingestion-job \
-  --knowledge-base-id $KB_ID \
-  --data-source-id $DS_ID
+aws bedrock-agent start-ingestion-job --region "$AWS_REGION" \
+  --knowledge-base-id "$KB_ID" \
+  --data-source-id "$DS_ID"
 ```
 
 ## Verify Sync Status
@@ -50,13 +57,14 @@ aws bedrock-agent start-ingestion-job \
 Check if the ingestion job completed:
 
 ```bash
-aws bedrock-agent list-ingestion-jobs \
-  --knowledge-base-id $KB_ID \
-  --data-source-id $DS_ID \
+aws bedrock-agent list-ingestion-jobs --region "$AWS_REGION" \
+  --knowledge-base-id "$KB_ID" \
+  --data-source-id "$DS_ID" \
   --max-results 5
 ```
 
-Wait for the status to show `COMPLETE` before testing (usually 1-2 minutes).
+Wait for the status to show `COMPLETE` before testing. A sync takes a few
+minutes.
 
 ## Testing
 
@@ -87,10 +95,11 @@ The knowledge base uses:
 
 You can add your own documents to the knowledge base:
 
-1. Upload PDF, TXT, MD, HTML, DOC, or DOCX files to the S3 bucket
-2. Trigger sync with `./scripts/upload-documents.sh --sync-only`
+1. Upload PDF, TXT, MD, HTML or DOCX files to the S3 bucket
+2. Trigger sync with `./scripts/upload-documents.sh --sync-only --wait`
 3. Wait for ingestion to complete
 4. Test by asking questions about your content
 
-The agent will use semantic search to find relevant information from all
-uploaded documents.
+The knowledge base doesn't index new files on its own: run a sync after every
+upload. The agent uses semantic search to find relevant information from all
+synced documents.

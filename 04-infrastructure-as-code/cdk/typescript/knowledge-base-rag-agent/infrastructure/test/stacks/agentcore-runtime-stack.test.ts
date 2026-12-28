@@ -91,7 +91,9 @@ describe('AgentCoreRuntimeStack', () => {
     const sources = Object.values(template.findResources('AWS::Logs::DeliverySource')).map(
       r => (r as { Properties: { LogType: string } }).Properties.LogType
     );
-    expect(sources).toEqual(expect.arrayContaining(['APPLICATION_LOGS', 'USAGE_LOGS', 'TRACES']));
+    expect(sources).toEqual(expect.arrayContaining(['USAGE_LOGS', 'TRACES']));
+    // Application logs record each prompt
+    expect(sources).not.toContain('APPLICATION_LOGS');
     const destinations = Object.values(
       template.findResources('AWS::Logs::DeliveryDestination')
     ).map(

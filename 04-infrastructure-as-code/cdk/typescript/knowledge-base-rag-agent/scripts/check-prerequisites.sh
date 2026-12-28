@@ -121,21 +121,21 @@ if [ -d "node_modules" ]; then
   print_status "ok" "Root dependencies installed"
 else
   print_status "warning" "Root dependencies not installed"
-  echo "  Run: npm install"
+  echo "  Run: npm ci"
 fi
 
 if [ -d "infrastructure/node_modules" ]; then
   print_status "ok" "Infrastructure dependencies installed"
 else
   print_status "warning" "Infrastructure dependencies not installed"
-  echo "  Run: npm install"
+  echo "  Run: npm ci"
 fi
 
 if [ -d "infrastructure/src/functions/layers/common/nodejs/node_modules" ]; then
   print_status "ok" "Lambda layer dependencies installed"
 else
   print_status "warning" "Lambda layer dependencies not installed"
-  echo "  Run: npm install"
+  echo "  Run: npm ci"
 fi
 
 # Summary
@@ -145,7 +145,7 @@ if [ $ERRORS -eq 0 ] && [ $WARNINGS -eq 0 ]; then
   echo -e "${GREEN}✓ All prerequisites satisfied!${NC}"
   echo ""
   echo "Next steps:"
-  echo "  1. Run: npm install (if dependencies not installed)"
+  echo "  1. Run: npm ci (if dependencies not installed)"
   echo "  2. Run: npm run build --workspace=web-console"
   echo "  3. Run: ./scripts/deploy.sh"
   exit 0

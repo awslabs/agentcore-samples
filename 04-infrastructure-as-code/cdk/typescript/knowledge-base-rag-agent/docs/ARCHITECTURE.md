@@ -93,7 +93,8 @@ agents:
 ### User Interface Layer
 
 - **Web Interface**: React chat interface built with Next.js
-- **CloudFront CDN**: Content delivery with HTTPS and caching
+- **CloudFront CDN**: Content delivery with HTTPS and caching. It sends `/api`
+  and `/api/*` to API Gateway and everything else to the website bucket
 - **S3 Static Hosting**: Storage for web application assets, reachable only
   through CloudFront Origin Access Control
 
@@ -122,11 +123,13 @@ agents:
   - Long-term memory (LTM): facts, preferences and session summaries extracted
     in the background; the agent searches facts and preferences
     (`RetrieveMemoryRecords`)
-  - Every namespace starts with the user's ID (`/actors/{actorId}/...`), and the
-    runtime role can search only those namespaces
+  - Every namespace includes the user's ID (`/actors/{actorId}/...`). The
+    runtime role may search only the facts and preferences namespaces, for any
+    actor; the agent limits each search to the caller's ID, taken from the
+    verified access token
 - **Bedrock Foundation Model**: Claude Sonnet 5.5 through the
   `us.anthropic.claude-sonnet-5-5` cross-Region inference profile (override with
-  `AGENTCORE_MODEL_ID`)
+  `AGENTCORE_MODEL_ID`; outside US Regions, use a matching or `global.` profile)
 
 ### Data Storage Layer
 
@@ -229,25 +232,27 @@ AgentCore Memory provides both short-term and long-term memory capabilities:
 8. **Knowledge Search**: Agent calls `Retrieve` on the managed knowledge base
 9. **Response Generation**: Claude Sonnet 5.5 generates the response with that
    context
-10. **Memory Storage**: Interaction stored in AgentCore Memory
+10. **Memory Storage**: Interaction stored in AgentCore Memory, unless the
+    guardrail blocked the message or the reply
 11. **Return Response**: Lambda records the session's owner in DynamoDB and
-    returns the response and the `sessionId` to the user
+    returns the response and the `sessionId` to the user. If the agent refused
+    or failed, it returns 502 and records nothing
 
 ## AWS Service Mapping
 
-| Component         | AWS Service                           | Purpose                                                    |
-| ----------------- | ------------------------------------- | ---------------------------------------------------------- |
-| Web Interface     | S3 + CloudFront                       | Static website hosting and CDN                             |
-| Authentication    | Amazon Cognito                        | User management and token issuance                         |
-| API Management    | API Gateway                           | REST API with Cognito authorizer and throttling            |
-| Compute           | AWS Lambda                            | Calls AgentCore Runtime with the user's token              |
-| Agent Runtime     | AgentCore Runtime                     | Direct code deployment on Python 3.13                      |
-| Agent Memory      | AgentCore Memory                      | Short-term and long-term memory                            |
-| AI Model          | Amazon Bedrock                        | Claude Sonnet 5.5 through a cross-Region inference profile |
-| Knowledge Base    | Amazon Bedrock managed knowledge base | Managed embeddings, vector store and semantic retrieval    |
-| Document Storage  | Amazon S3                             | Knowledge base data source                                 |
-| Session Ownership | Amazon DynamoDB                       | Which user owns each chat session                          |
-| Tracing and Logs  | AWS X-Ray, Amazon CloudWatch          | Traces (Transaction Search), runtime, API and Lambda logs  |
+| Component         | AWS Service                           | Purpose                                                           |
+| ----------------- | ------------------------------------- | ----------------------------------------------------------------- |
+| Web Interface     | S3 + CloudFront                       | Static website hosting and CDN                                    |
+| Authentication    | Amazon Cognito                        | User management and token issuance                                |
+| API Management    | API Gateway                           | REST API with Cognito authorizer and throttling                   |
+| Compute           | AWS Lambda                            | Calls AgentCore Runtime with the user's token                     |
+| Agent Runtime     | AgentCore Runtime                     | Direct code deployment on Python 3.13                             |
+| Agent Memory      | AgentCore Memory                      | Short-term and long-term memory                                   |
+| AI Model          | Amazon Bedrock                        | Claude Sonnet 5.5 through a cross-Region inference profile        |
+| Knowledge Base    | Amazon Bedrock managed knowledge base | Managed embeddings, vector store and semantic retrieval           |
+| Document Storage  | Amazon S3                             | Knowledge base data source                                        |
+| Session Ownership | Amazon DynamoDB                       | Which user owns each chat session                                 |
+| Tracing and Logs  | AWS X-Ray, Amazon CloudWatch          | Traces (Transaction Search), AgentCore usage, API and Lambda logs |
 
 ## Security Features
 
@@ -265,9 +270,11 @@ AgentCore Memory provides both short-term and long-term memory capabilities:
 
 - **Encryption at Rest**: One customer managed KMS key, with rotation, for the
   knowledge base and website buckets, the managed vector store, AgentCore
-  Memory, the DynamoDB table, every log group, the initial-user secret and the
-  alert SNS topic. The access logs bucket uses SSE-S3, which S3 log delivery
-  requires.
+  Memory, the DynamoDB table, the log groups the stacks create, the initial-user
+  secret and the alert SNS topic. The access logs bucket uses SSE-S3, which S3
+  log delivery requires. The account-wide `aws/spans` log group and the log
+  groups of CDK's S3 auto-delete Lambda functions are not encrypted with the
+  sample's key and have no retention.
 - **Encryption in Transit**: Buckets deny non-TLS requests; CloudFront serves
   HTTPS only
 - **CloudFront OAC**: Origin Access Control for the website bucket
@@ -290,8 +297,8 @@ This page gives no dollar figures; price your expected usage with the
 | Billed while deployed           | Billed by use                                          |
 | ------------------------------- | ------------------------------------------------------ |
 | KMS key                         | Amazon Bedrock model tokens                            |
-| CloudWatch dashboard and alarms | Managed knowledge base (ingestion, storage, retrieval) |
-|                                 | AgentCore Runtime and Memory                           |
+| Secrets Manager secret          | Managed knowledge base (ingestion, storage, retrieval) |
+| CloudWatch dashboard and alarms | AgentCore Runtime and Memory                           |
 |                                 | Lambda, API Gateway, DynamoDB, S3, CloudFront          |
 |                                 | X-Ray spans and CloudWatch Logs                        |
 

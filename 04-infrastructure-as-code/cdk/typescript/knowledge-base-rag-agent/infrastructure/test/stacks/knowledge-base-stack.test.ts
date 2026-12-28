@@ -70,7 +70,16 @@ describe('KnowledgeBaseStack', () => {
             Condition: {
               StringEquals: { 'aws:SourceAccount': '111111111111' },
               ArnLike: {
-                'aws:SourceArn': 'arn:aws:bedrock:us-east-1:111111111111:knowledge-base/*',
+                'aws:SourceArn': {
+                  'Fn::Join': [
+                    '',
+                    [
+                      'arn:',
+                      { Ref: 'AWS::Partition' },
+                      ':bedrock:us-east-1:111111111111:knowledge-base/*',
+                    ],
+                  ],
+                },
               },
             },
           },

@@ -113,3 +113,21 @@ def test_invoke_sends_the_prompt_alone_and_the_context_to_the_agent():
     assert result["status"] == "success"
     agent.assert_called_once_with("new question")
     make.assert_called_once_with(memories=["a fact"], history=[{"role": "user", "content": "earlier"}])
+
+
+@pytest.mark.parametrize("stop_reason, stored", [("end_turn", True), ("guardrail_intervened", False)])
+def test_a_turn_the_guardrail_stopped_is_not_stored(stop_reason, stored):
+    memory = mock.Mock()
+    memory.get_conversation_history.return_value = []
+    memory.retrieve_memories.return_value = []
+    agent = mock.Mock(return_value=SimpleNamespace(stop_reason=stop_reason, message={"content": [{"text": "refused"}]}))
+    with (
+        mock.patch.object(main, "get_memory_manager", return_value=memory),
+        mock.patch.object(main, "create_agent", return_value=agent),
+        mock.patch.object(
+            main, "caller_from_context", return_value=SimpleNamespace(user_id=ALICE, session_id=f"{ALICE}-1")
+        ),
+    ):
+        result = main.invoke({"prompt": "a prompt"}, SimpleNamespace())
+    assert result["status"] == "success"
+    assert memory.store_interaction.called is stored

@@ -20,8 +20,8 @@
     "type-check": "tsc --noEmit && npm run type-check --workspaces --if-present",
     "quality:check": "npm run lint:check && npm run format:check && npm run type-check",
     "quality:fix": "npm run lint && npm run format",
-    "audit:fix": "npm audit fix && cd infrastructure && npm audit fix && cd ../web-console && npm audit fix && cd ../infrastructure/src/functions && npm audit fix && cd ../../..",
-    "security:check": "npm audit && cd infrastructure && npm audit && cd ../web-console && npm audit && cd ../infrastructure/src/functions && npm audit && cd ../../..",
+    "audit:fix": "npm audit fix && cd infrastructure && npm audit fix && cd ../web-console && npm audit fix && cd ..",
+    "security:check": "npm audit && cd infrastructure && npm audit && cd ../web-console && npm audit && cd ..",
     "deploy": "./scripts/deploy.sh",
     "start:web": "cd web-console && npm run dev"
   },
@@ -56,7 +56,7 @@
     "cdk",
     "template"
   ],
-  "author": "Your Name",
+  "author": "Amazon Web Services",
   "license": "Apache-2.0",
   "overrides": {
     "postcss": "8.5.35",

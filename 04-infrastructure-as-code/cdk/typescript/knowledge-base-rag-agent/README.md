@@ -39,8 +39,8 @@ The sample deploys:
 - **AgentCore Memory**: the agent reads the session's recent turns back
   (short-term memory) and searches facts and preferences extracted from earlier
   conversations (long-term memory, available a minute or more after a turn).
-  Every long-term namespace starts with the user's ID, and the agent searches
-  only the caller's.
+  Every long-term namespace includes the user's ID, and the agent searches only
+  the caller's.
 - **Managed knowledge base**: an Amazon Bedrock managed knowledge base. Bedrock
   runs the embedding model and the vector store, encrypted with the sample's KMS
   key. Documents come from an S3 data source.
@@ -50,7 +50,7 @@ The sample deploys:
 - **Web console**: a Next.js chat interface served from S3 through CloudFront.
 - **Bedrock Guardrail**: prompt attack, content, profanity and sensitive
   information filters on the user's message and the model's reply.
-- **Observability**: X-Ray tracing and runtime application and usage logs.
+- **Observability**: X-Ray tracing and AgentCore usage logs.
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
@@ -106,7 +106,16 @@ Run every command from the sample folder
 
 2. **Choose settings (optional)**: copy `infrastructure/.env.example` to
    `infrastructure/.env` and edit it. See
-   [Deployment settings](docs/DEPLOYMENT.md#13-deployment-settings).
+   [Deployment settings](docs/DEPLOYMENT.md#13-deployment-settings). A Region
+   set there (`AWS_REGION`) applies to every script in these steps and to CDK.
+   The `aws` commands you run by hand in this README pass
+   `--region "$AWS_REGION"`, so set it in the shell too
+   (`export AWS_REGION=<your Region>`).
+
+   The default model is a `us.` inference profile. To deploy outside a US
+   Region, set `AGENTCORE_MODEL_ID` to a profile for that Region's geography or
+   a `global.` profile; synth stops on a mismatch (see
+   [Model Configuration](docs/MODEL_CONFIGURATION.md)).
 
 3. **Turn on CloudWatch Transaction Search** (once per account and Region).
    Agent tracing needs it, and the deploy stops if it is off:
@@ -149,8 +158,8 @@ The previous version of this sample used OpenSearch Serverless
 (`AgentCoreOpenSearchStack`). This version can't be deployed over it:
 `deploy.sh` stops if `AgentCoreOpenSearchStack` exists, or if the table
 `AgentCore-Sessions` exists without `AgentCoreDatabaseStack`. Destroy the old
-deployment, delete its retained tables, then deploy this version and upload your
-documents again. The
+deployment, delete its retained tables, schedule deletion of its retained KMS
+key, then deploy this version and upload your documents again. The
 [Deployment Guide](docs/DEPLOYMENT.md#upgrading-from-an-earlier-version) has the
 steps.
 
@@ -170,13 +179,18 @@ then sync:
 ./scripts/upload-documents.sh --sync-only
 ```
 
-To upload by hand:
+`--wait` waits while the sync job is starting or running, for up to 10 minutes.
+It exits 0 when the job completes, and 1 if the job fails or stops (it prints
+the reasons) or is still running after 10 minutes. Without `--wait`, the script
+starts the sync and returns; a sync takes a few minutes.
+
+To upload by hand (set `AWS_REGION` in the shell to your deploy Region first):
 
 ```bash
-BUCKET_NAME=$(aws ssm get-parameter \
+BUCKET_NAME=$(aws ssm get-parameter --region "$AWS_REGION" \
   --name /AgentCoreTemplate/KnowledgeBaseBucket \
   --query 'Parameter.Value' --output text)
-aws s3 cp your-documents/ "s3://$BUCKET_NAME/" --recursive
+aws s3 cp your-documents/ "s3://$BUCKET_NAME/" --recursive --region "$AWS_REGION"
 ./scripts/upload-documents.sh --sync-only
 ```
 
@@ -202,7 +216,8 @@ The chat endpoint needs two tokens from Cognito: the **ID token** in
 in `X-AgentCore-Token`, which the chat Lambda passes to AgentCore Runtime.
 
 ```bash
-API_URL=$(aws ssm get-parameter --name /AgentCoreTemplate/ApiEndpoint \
+API_URL=$(aws ssm get-parameter --region "$AWS_REGION" \
+  --name /AgentCoreTemplate/ApiEndpoint \
   --query 'Parameter.Value' --output text)
 API_URL=${API_URL%/}
 
@@ -218,8 +233,10 @@ curl -X POST "$API_URL/api/chat/invoke" \
 ```
 
 The response holds a `sessionId`. Send it with follow-up messages to continue
-the conversation. See the [API Usage Guide](docs/API_USAGE.md) for getting the
-tokens and for Python and JavaScript examples.
+the conversation. If the agent refuses the request or fails, the API returns 502
+with `error` and `message`; a guardrail refusal is a normal 200 reply. See the
+[API Usage Guide](docs/API_USAGE.md) for getting the tokens, the status codes,
+and Python and JavaScript examples.
 
 ## Sample Prompts
 
@@ -247,33 +264,48 @@ console:
   OpenTelemetry) and the runtime sends X-Ray traces to CloudWatch. View them in
   CloudWatch → Application Signals → Transaction Search, or the CloudWatch GenAI
   Observability page.
-- **Runtime logs**: application logs (one per invocation) and usage logs
-  (per-session resource use) go to
-  `/aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent`. The agent's own
-  output goes to `/aws/bedrock-agentcore/runtimes/<runtime-id>-DEFAULT`.
-- **API and Lambda logs**: `/aws/apigateway/AgentCoreApi` and
+- **Runtime logs**: AgentCore usage logs (per-session resource use) go to
+  `/aws/vendedlogs/bedrock-agentcore/knowledge_base_rag_agent`. The runtime
+  doesn't deliver AgentCore application logs, which record each request's
+  prompt; to debug with them, add an `APPLICATION_LOGS` entry to the runtime's
+  `loggingConfigs` (`infrastructure/lib/stacks/agentcore-runtime-stack.ts`) in a
+  non-production account. The agent's own output goes to
+  `/aws/bedrock-agentcore/runtimes/<runtime-id>-DEFAULT`: truncated IDs and
+  errors, no chat text.
+- **API and Lambda logs**: `/aws/apigateway/AgentCoreApi` (access logs),
+  `API-Gateway-Execution-Logs_<api-id>/v1` (execution logs) and
   `/aws/lambda/AgentCoreApi-Chat`. The chat Lambda logs message lengths and
-  truncated IDs, not message text.
+  truncated IDs, not message text or the user's email.
 - **Dashboard and alarms**: the `Knowledge-Base-RAG-Agent` CloudWatch dashboard,
   with alarms sent to the SNS topic subscribed to `ALERT_EMAIL`.
 
-All log groups are kept for one week and encrypted with the sample's KMS key.
+The log groups the stacks create are kept for one week and encrypted with the
+sample's KMS key. Two kinds are not: the account-wide `aws/spans` group, where
+traces go, and the log groups of the Lambda functions CDK adds to empty buckets
+on delete (S3 auto-delete), which have no retention.
 
 ## Customization
 
-| What                      | Where                                                                         |
-| ------------------------- | ----------------------------------------------------------------------------- |
-| Agent instructions        | `infrastructure/agent/src/agent.py`                                           |
-| Agent tools               | `infrastructure/agent/src/tools/`                                             |
-| Agent Python dependencies | `infrastructure/agent/requirements.txt` (each needs a Linux arm64 wheel)      |
-| Model                     | `AGENTCORE_MODEL_ID` (see [Model Configuration](docs/MODEL_CONFIGURATION.md)) |
-| Memory strategies         | `infrastructure/lib/stacks/agentcore-memory-stack.ts`                         |
-| Knowledge base content    | the S3 bucket, then `./scripts/upload-documents.sh --sync-only`               |
-| Web interface             | `web-console/`                                                                |
-| API routes                | `infrastructure/lib/stacks/api-stack.ts`                                      |
+| What                      | Where                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------ |
+| Agent instructions        | `infrastructure/agent/src/agent.py`                                                  |
+| Agent tools               | `infrastructure/agent/src/tools/`                                                    |
+| Agent Python dependencies | `infrastructure/agent/requirements.txt`, then `./scripts/lock-agent-requirements.sh` |
+| Model                     | `AGENTCORE_MODEL_ID` (see [Model Configuration](docs/MODEL_CONFIGURATION.md))        |
+| Memory strategies         | `infrastructure/lib/stacks/agentcore-memory-stack.ts`                                |
+| Knowledge base content    | the S3 bucket, then `./scripts/upload-documents.sh --sync-only`                      |
+| Web interface             | `web-console/`                                                                       |
+| API routes                | `infrastructure/lib/stacks/api-stack.ts`                                             |
 
 Deployment settings go in `infrastructure/.env`; `infrastructure/.env.example`
 lists them. A value set in the shell wins over the file.
+
+`requirements.txt` lists the agent's direct dependencies. The CDK bundler
+installs only from `requirements.lock`, which pins every package with hashes for
+Linux arm64. After you edit `requirements.txt`, run
+`./scripts/lock-agent-requirements.sh` to regenerate the lock; every package
+needs a Linux arm64 wheel. `tests/test_lock.py` fails when a requirement is
+missing from the lock or its locked version doesn't satisfy it.
 
 ## Development Checks
 
@@ -288,9 +320,8 @@ npm run type-check
 npm run lint:check
 npm run format:check
 
-# Agent unit tests (Python 3.13, uv)
-cd infrastructure/agent
-uv run --no-project --python 3.13 --with-requirements requirements.txt --with pytest python -m pytest -q tests
+# Agent unit tests: pytest with uv and Python 3.13, against the locked versions
+./scripts/test-agent.sh
 ```
 
 The infrastructure suites synthesize every stack, so they need the web console
@@ -309,14 +340,23 @@ table already exists**: an earlier version of the sample is deployed. See
 [uv](https://docs.astral.sh/uv/getting-started/installation/). The agent package
 is built with `uv pip install --python-platform aarch64-manylinux2014`.
 
-**Synth fails with a dependency that has no matching distribution**: a package
-in `infrastructure/agent/requirements.txt` has no prebuilt Linux arm64 wheel.
-Pick another version or another package.
+**`lock-agent-requirements.sh` fails with a dependency that has no matching
+distribution**: a package in `infrastructure/agent/requirements.txt` has no
+prebuilt Linux arm64 wheel. Pick another version or another package.
+
+**Synth fails because the model doesn't match the Region**: `AGENTCORE_MODEL_ID`
+is a `us.`, `eu.` or `apac.` inference profile and the deploy Region is outside
+that geography. Use a matching profile, a `global.` profile, or a plain model
+ID. See [Model Configuration](docs/MODEL_CONFIGURATION.md).
 
 **The agent says the model "has reached the end of its life"**: the model in
 `AGENTCORE_MODEL_ID` is retired. List active models with
-`aws bedrock list-foundation-models --by-provider anthropic` and redeploy the
-runtime stack.
+`aws bedrock list-foundation-models --by-provider anthropic --region "$AWS_REGION"`
+and redeploy the runtime stack.
+
+**The API returns 502**: the agent refused the request or failed. The reply body
+has `error` and `message`; the agent's log group and the chat Lambda's log have
+the details (see [Observability](#observability)).
 
 **The agent answers but doesn't use the documents**: check the sync finished
 (`./scripts/upload-documents.sh --sync-only --wait`) and that the bucket has
@@ -341,21 +381,25 @@ What the sample does:
   caller.
 - **Guardrail**: a Bedrock Guardrail checks the user's latest message for prompt
   attacks, and checks that message and the model's reply for harmful content,
-  profanity and credentials. It masks email addresses and phone numbers.
-  Bedrock's prompt attack filter does not evaluate tool results, so knowledge
-  base passages are not checked for prompt attacks: upload only documents you
-  trust.
+  profanity and credentials. It masks email addresses and phone numbers. When
+  the guardrail blocks a turn, the agent stores nothing from it in AgentCore
+  Memory. Bedrock's prompt attack filter does not evaluate tool results, so
+  knowledge base passages are not checked for prompt attacks: upload only
+  documents you trust.
 - **Edge**: API Gateway validates the chat request body and throttles every
   caller; CloudFront sends HSTS, a content security policy and anti-framing
   headers, and logs access (us-east-1).
-- **Supply chain**: the agent's Python packages install from a hash-pinned lock
-  (`infrastructure/agent/requirements.lock`); regenerate it with
-  `scripts/lock-agent-requirements.sh` after changing `requirements.txt`.
+- **Supply chain**: the agent's Python packages install only from a hash-pinned
+  lock (`infrastructure/agent/requirements.lock`); regenerate it with
+  `./scripts/lock-agent-requirements.sh` after changing `requirements.txt`. The
+  agent tests run against the locked versions.
 - **Encryption at rest**: one customer managed KMS key, with rotation, for the
   knowledge base and website buckets, the managed knowledge base's vector store,
-  AgentCore Memory, the DynamoDB table, every log group, the initial-user secret
-  and the alert SNS topic. The access logs bucket uses SSE-S3, which S3 log
-  delivery requires.
+  AgentCore Memory, the DynamoDB table, the log groups the stacks create, the
+  initial-user secret and the alert SNS topic. The access logs bucket uses
+  SSE-S3, which S3 log delivery requires. The account-wide `aws/spans` group and
+  the log groups of CDK's S3 auto-delete Lambda functions are not encrypted with
+  the sample's key.
 - **Encryption in transit**: every bucket denies non-TLS requests; CloudFront
   serves HTTPS only.
 - **Least privilege**: each role is scoped to the resources the sample creates
@@ -366,10 +410,12 @@ What the sample does:
 - **Service role trust**: the runtime, memory and knowledge base roles trust
   their service only for this account, with `aws:SourceAccount` and
   `aws:SourceArn` conditions.
-- **Logging**: S3 server access logs from every bucket, API Gateway access logs,
-  runtime and Lambda logs, X-Ray traces. API Gateway full request/response
-  logging is off, and the chat Lambda logs lengths and truncated IDs, so chat
-  messages and tokens are not written to logs.
+- **Logging**: S3 server access logs from every bucket, API Gateway access and
+  execution logs, AgentCore usage logs, the agent's and the Lambda's own logs,
+  X-Ray traces. API Gateway full request/response logging is off, the runtime
+  doesn't deliver AgentCore application logs (which record prompts), and the
+  agent and the chat Lambda log lengths and truncated IDs, so chat messages and
+  tokens are not written to logs.
 - **Public access**: every bucket blocks public access; the website bucket is
   reachable only through CloudFront Origin Access Control.
 
@@ -381,7 +427,10 @@ What it leaves to you before production use:
   knowledge base bucket and its documents on `cdk destroy`).
 - Vetting the documents you upload, since passages are not screened for prompt
   attacks.
-- Allowed CORS origins, if another origin calls the API (`CORS_ORIGINS`).
+- Allowed CORS origins, if another origin calls the API (`CORS_ORIGINS`). The
+  chat Lambda's replies carry the matching origin, but API Gateway's own errors
+  (401, 400 from the validator, throttling) carry no CORS header, so a
+  cross-origin browser client sees a CORS error instead of the status.
 - Your organization's logging retention, alerting and incident response
   requirements.
 
@@ -395,6 +444,7 @@ Expect token use to dominate an active demo:
 | Billed while deployed           | Notes                                   |
 | ------------------------------- | --------------------------------------- |
 | KMS key                         | One customer managed key, plus requests |
+| Secrets Manager secret          | The initial user's password             |
 | CloudWatch dashboard and alarms |                                         |
 
 | Billed by use                                 | Notes                                                                          |
@@ -410,31 +460,56 @@ Price your expected usage with the
 
 ## Cleanup
 
-Use the same AWS account and Region as the deploy. From the sample folder:
+Use the same AWS account and Region as the deploy. Set `AWS_REGION` in the shell
+to that Region first, since the `aws` commands below pass it. From the sample
+folder:
 
 ```bash
 # Note the KMS key before the stacks (and its SSM parameter) are deleted
-KEY_ARN=$(aws ssm get-parameter --name /AgentCoreTemplate/EncryptionKeyArn \
+KEY_ARN=$(aws ssm get-parameter --region "$AWS_REGION" \
+  --name /AgentCoreTemplate/EncryptionKeyArn \
   --query 'Parameter.Value' --output text)
 
 cd infrastructure
 npx cdk destroy --all
 
 # The sessions table is retained; delete it
-aws dynamodb delete-table --table-name AgentCore-Sessions
+aws dynamodb delete-table --region "$AWS_REGION" --table-name AgentCore-Sessions
+aws dynamodb wait table-not-exists --region "$AWS_REGION" --table-name AgentCore-Sessions
 
 # The KMS key is retained; schedule its deletion (7 to 30 days)
-aws kms schedule-key-deletion --key-id "$KEY_ARN" --pending-window-in-days 7
+aws kms schedule-key-deletion --region "$AWS_REGION" --key-id "$KEY_ARN" \
+  --pending-window-in-days 7
+
+# Log groups of CDK's S3 auto-delete Lambda functions (no retention): list,
+# then delete each one
+aws logs describe-log-groups --region "$AWS_REGION" \
+  --log-group-name-prefix /aws/lambda/AgentCore \
+  --query 'logGroups[?contains(logGroupName, `CustomS3`)].logGroupName' --output text
+aws logs delete-log-group --region "$AWS_REGION" --log-group-name <log group name>
 ```
 
 `cdk destroy` deletes the stacks' resources, including the knowledge base bucket
-with its documents, the website and access logs buckets, the user pool and the
-initial-user secret. Two resources remain:
+with its documents, the website and access logs buckets, the user pool, the
+initial-user secret and the log groups the stacks created. These remain:
 
 - The `AgentCore-Sessions` DynamoDB table (`RemovalPolicy.RETAIN`). It holds
   only session IDs, user IDs and timestamps.
 - The KMS key. CDK retains KMS keys by default. Delete the table before the key:
   once the key is gone, data it encrypted can't be read.
+- The log groups CDK's S3 auto-delete Lambda functions created, with no
+  retention. They hold only bucket names.
+- The account-wide `aws/spans` log group, where traces go, with no retention set
+  by this sample. Other applications in the account may write to it. To limit
+  how long spans are kept:
+  `aws logs put-retention-policy --region "$AWS_REGION" --log-group-name aws/spans --retention-in-days 7`.
+- The API Gateway account setting for the CloudWatch logging role
+  (`AWS::ApiGateway::Account`). It applies to every API in the account and
+  Region. The deploy sets it to this sample's role, replacing any role already
+  there, and after `cdk destroy` it still names the deleted role. Check it with
+  `aws apigateway get-account --region "$AWS_REGION"`. If other APIs in the
+  account log to CloudWatch, point it at a role that exists:
+  `aws apigateway update-account --region "$AWS_REGION" --patch-operations op=replace,path=/cloudwatchRoleArn,value=<role ARN>`.
 
 Transaction Search stays enabled for the account and Region.
 

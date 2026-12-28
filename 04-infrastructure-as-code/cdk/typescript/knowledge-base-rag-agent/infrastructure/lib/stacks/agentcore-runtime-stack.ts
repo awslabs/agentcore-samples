@@ -184,11 +184,9 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
       },
       // Observability: traces from opentelemetry-instrument, plus logs
       tracingEnabled: props.tracingEnabled ?? true,
+      // Usage logs only. Application logs record each request's prompt; add an
+      // APPLICATION_LOGS entry to debug with them in a non-production account.
       loggingConfigs: [
-        {
-          logType: agentcore.LogType.APPLICATION_LOGS,
-          destination: agentcore.LoggingDestination.cloudWatchLogs(runtimeLogGroup),
-        },
         {
           logType: agentcore.LogType.USAGE_LOGS,
           destination: agentcore.LoggingDestination.cloudWatchLogs(runtimeLogGroup),
@@ -208,10 +206,10 @@ export class AgentCoreRuntimeStack extends cdk.Stack {
     const profileMatch = /^(us|eu|apac|global|us-gov|jp|au|ca)\.(.+)$/.exec(modelId);
     const modelResources = profileMatch
       ? [
-          `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/${modelId}`,
-          `arn:aws:bedrock:*::foundation-model/${profileMatch[2]}`,
+          `arn:${this.partition}:bedrock:${this.region}:${this.account}:inference-profile/${modelId}`,
+          `arn:${this.partition}:bedrock:*::foundation-model/${profileMatch[2]}`,
         ]
-      : [`arn:aws:bedrock:${this.region}::foundation-model/${modelId}`];
+      : [`arn:${this.partition}:bedrock:${this.region}::foundation-model/${modelId}`];
     this.runtime.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
