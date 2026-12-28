@@ -400,8 +400,8 @@ What the sample does:
 - **Guardrail**: a Bedrock Guardrail checks the user's latest message for prompt
   attacks, and checks that message and the model's reply for harmful content,
   profanity and credentials. It masks email addresses and phone numbers. When
-  the guardrail blocks a turn, the agent stores nothing from it in AgentCore
-  Memory. Bedrock's prompt attack filter does not evaluate tool results, so
+  the guardrail blocks or masks anything in a turn, the agent stores nothing
+  from that turn in AgentCore Memory. Bedrock's prompt attack filter does not evaluate tool results, so
   knowledge base passages are not checked for prompt attacks: upload only
   documents you trust.
 - **Edge**: API Gateway validates the chat request body and throttles every

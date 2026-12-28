@@ -105,7 +105,8 @@ def invoke(payload: dict, context=None) -> dict:
         else:
             response_text = str(response)
 
-        # Store the turn, unless the guardrail stopped it: a blocked prompt kept
+        # Store the turn, unless the guardrail intervened (blocked or masked
+        # something; both report guardrail_intervened): a blocked prompt kept
         # in memory would come back unguarded as history on the next turn, and
         # long-term extraction could turn it into notes for later sessions.
         if getattr(response, "stop_reason", None) == "guardrail_intervened":
