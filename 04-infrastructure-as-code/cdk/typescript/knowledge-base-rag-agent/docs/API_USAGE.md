@@ -60,7 +60,7 @@ the message or the reply, the response is still a 200, with the refusal text in
 | 400    | API Gateway or chat Lambda | The body fails the request model, isn't JSON, or has a `message` that is empty or only whitespace                     |
 | 401    | API Gateway                | The ID token is missing or invalid                                                                                    |
 | 403    | Chat Lambda                | The access token is missing or belongs to another user or app client, or the `sessionId` wasn't created for this user |
-| 403    | API Gateway                | Any other path or method: `{"message":"Missing Authentication Token"}`                                                |
+| 403    | API Gateway                | Any other path or method (`Missing Authentication Token`, or an Authorization header error when a token is sent)      |
 | 429    | API Gateway                | Throttled                                                                                                             |
 | 502    | Chat Lambda                | The agent refused the request or failed; the body has `error` and `message`                                           |
 | 504    | API Gateway                | The request took longer than 29 seconds                                                                               |

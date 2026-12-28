@@ -19,6 +19,12 @@ logger = logging.getLogger(__name__)
 # Global Bedrock Agent Runtime client (lazy initialization)
 _bedrock_agent_client = None
 
+# How much retrieved text reaches the model. A managed knowledge base can return
+# a whole document as one passage, so a short per-passage cap would cut off the
+# answer; the total cap bounds what one search adds to the conversation.
+MAX_PASSAGE_CHARS = 8000
+MAX_TOTAL_CHARS = 20000
+
 
 def get_bedrock_agent_client():
     """
@@ -93,11 +99,12 @@ def search_knowledge_base(query: str, max_results: int = 5) -> str:
             result_text = f"**Result {i}** (Relevance: {score:.2f})\n"
             result_text += f"Source: {source}\n"
 
-            # Truncate long content for readability
-            if len(content) > 800:
-                content = content[:800] + "..."
+            if len(content) > MAX_PASSAGE_CHARS:
+                content = content[:MAX_PASSAGE_CHARS] + "..."
             result_text += f"Content: {content}\n"
 
+            if formatted_results and sum(map(len, formatted_results)) + len(result_text) > MAX_TOTAL_CHARS:
+                break
             formatted_results.append(result_text)
 
         return "\n---\n".join(formatted_results)
