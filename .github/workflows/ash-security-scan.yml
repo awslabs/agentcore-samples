@@ -110,6 +110,7 @@ jobs:
             exit "$status"
           fi
           test -s .ash/ash_output/ash_aggregated_results.json
+          python -m json.tool .ash/ash_output/ash_aggregated_results.json > /dev/null
 
       - name: Process scan results and create summary
         # Also runs when the scan fails, so the PR comment says so.
@@ -251,8 +252,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ash-security-results
+          include-hidden-files: true
           path: |
-            /tmp/ash-scan/.ash/
+            /tmp/ash-scan/.ash/ash_output/reports/
+            /tmp/ash-scan/.ash/ash_output/ash_aggregated_results.json
             /tmp/pr_comment.md
             /tmp/pr_number.txt
             /tmp/pr_sha.txt

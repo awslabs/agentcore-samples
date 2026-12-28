@@ -52,6 +52,7 @@ jobs:
             exit "$status"
           fi
           test -s .ash/ash_output/ash_aggregated_results.json
+          python -m json.tool .ash/ash_output/ash_aggregated_results.json > /dev/null
 
       - name: Generate scan summary
         id: scan-summary
@@ -129,8 +130,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ash-full-scan-${{ github.run_id }}
+          include-hidden-files: true
           path: |
-            .ash/
+            .ash/ash_output/reports/
+            .ash/ash_output/ash_aggregated_results.json
             ash-output.log
             ash-summary.md
           retention-days: 90
