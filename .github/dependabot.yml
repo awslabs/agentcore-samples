@@ -1,1 +1,55 @@
+version: 2
+updates:
+  # uv.lock + pyproject.toml
+  - package-ecosystem: "uv"
+    directories: ["/**/*"]
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 20
+    groups:
+      security-minor-patch:
+        applies-to: security-updates
+        update-types: ["minor", "patch"]
+      minor-patch:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
+  # requirements*.txt
+  - package-ecosystem: "pip"
+    directories: ["/**/*"]
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 20
+    groups:
+      security-minor-patch:
+        applies-to: security-updates
+        update-types: ["minor", "patch"]
+      minor-patch:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # package.json + package-lock.json / pnpm-lock.yaml
+  - package-ecosystem: "npm"
+    directories: ["/**/*"]
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 20
+    groups:
+      security-minor-patch:
+        applies-to: security-updates
+        update-types: ["minor", "patch"]
+      minor-patch:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
