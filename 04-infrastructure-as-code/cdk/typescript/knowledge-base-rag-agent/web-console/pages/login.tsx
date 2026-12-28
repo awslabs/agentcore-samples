@@ -18,13 +18,16 @@ import { useAuth } from '../contexts/AuthContext';
 interface LoginFormInputs {
   username: string;
   password: string;
+  newPassword: string;
 }
 
 const Login: React.FC = () => {
   const router = useRouter();
-  const { isAuthenticated, isLoading, signIn, error: authError } = useAuth();
+  const { isAuthenticated, isLoading, signIn, completeNewPassword, error: authError } = useAuth();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Cognito asked for a new password (first sign-in with a temporary one)
+  const [newPasswordRequired, setNewPasswordRequired] = useState(false);
 
   const {
     control,
@@ -34,6 +37,7 @@ const Login: React.FC = () => {
     defaultValues: {
       username: '',
       password: '',
+      newPassword: '',
     },
   });
 
@@ -49,10 +53,21 @@ const Login: React.FC = () => {
     setError(null);
 
     try {
+      if (newPasswordRequired) {
+        const done = await completeNewPassword(data.newPassword);
+        if (done.success) {
+          router.push('/dashboard');
+        } else {
+          setError('Could not set the new password. Check it meets the password policy.');
+        }
+        return;
+      }
       const result = await signIn(data.username, data.password);
 
       if (result.success) {
         router.push('/dashboard');
+      } else if (result.newPasswordRequired) {
+        setNewPasswordRequired(true);
       } else {
         setError('Invalid username or password');
       }
@@ -162,6 +177,34 @@ const Login: React.FC = () => {
                 )}
               />
 
+              {newPasswordRequired && (
+                <>
+                  <Alert severity="info" sx={{ mt: 2 }}>
+                    Choose a new password to finish signing in: at least 12 characters, with upper
+                    and lower case letters, a number and a symbol.
+                  </Alert>
+                  <Controller
+                    name="newPassword"
+                    control={control}
+                    rules={{ required: 'New password is required' }}
+                    render={({ field }) => (
+                      <TextField
+                        {...field}
+                        label="New password"
+                        type="password"
+                        autoComplete="new-password"
+                        variant="outlined"
+                        fullWidth
+                        margin="normal"
+                        error={!!errors.newPassword}
+                        helperText={errors.newPassword?.message}
+                        disabled={loading}
+                      />
+                    )}
+                  />
+                </>
+              )}
+
               <Button
                 type="submit"
                 variant="contained"
@@ -171,7 +214,13 @@ const Login: React.FC = () => {
                 sx={{ mt: 2 }}
                 disabled={loading}
               >
-                {loading ? <CircularProgress size={24} /> : 'Sign In'}
+                {loading ? (
+                  <CircularProgress size={24} />
+                ) : newPasswordRequired ? (
+                  'Set Password and Sign In'
+                ) : (
+                  'Sign In'
+                )}
               </Button>
             </form>
           </CardContent>

@@ -1,76 +1,56 @@
-# Knowledge Base RAG Agent - Infrastructure
+# Infrastructure
 
-## Overview
+The CDK app for the Knowledge Base RAG Agent sample. See the
+[sample README](../README.md) for what it deploys and how to deploy it, and
+[docs/](../docs/) for the guides.
 
-This directory contains AWS CDK infrastructure code for deploying a complete
-Bedrock Agent application.
+## Layout
 
-## Stacks
+| Path              | What it holds                                                                 |
+| ----------------- | ----------------------------------------------------------------------------- |
+| `bin/app.ts`      | The CDK app: reads the settings and defines the stacks and their dependencies |
+| `lib/stacks/`     | One file per stack                                                            |
+| `lib/constructs/` | Shared constructs (CloudFront CORS configuration)                             |
+| `lib/utils/`      | Helpers: cdk-nag suppressions, the agent's arm64 bundling, shared resources   |
+| `src/functions/`  | Lambda code: the chat handler, the initial-user custom resource and a layer   |
+| `agent/`          | The Strands agent deployed to AgentCore Runtime, with its Python tests        |
+| `test/`           | Jest tests (see [test/README.md](test/README.md))                             |
 
-### Core Stacks
+The stacks, in deploy order: `AgentCoreSharedResourcesStack`,
+`AgentCoreStorageStack`, `AgentCoreCognitoStack`, `AgentCoreDatabaseStack`,
+`AgentCoreKnowledgeBaseStack`, `AgentCoreMemoryStack`, `AgentCoreRuntimeStack`,
+`AgentCoreApiStack`, `AgentCoreMonitoringStack` and `AgentCoreWebConsoleStack`.
+The [Architecture Guide](../docs/ARCHITECTURE.md#stacks) says what each holds.
 
-- **AgentCoreApiStack**: API Gateway and Lambda functions for agent
-  interactions
-- **BedrockStack**: Bedrock agent configuration and model access
-- **WebHostingStack**: CloudFront distribution and S3 bucket for web console
+## Settings
 
-### Supporting Stacks
+`bin/app.ts` reads settings from the environment and from `.env` in this folder
+(copy `.env.example`). The
+[Deployment Guide](../docs/DEPLOYMENT.md#13-deployment-settings) lists them.
 
-- **NetworkStack**: VPC, subnets, and security groups
-- **StorageStack**: DynamoDB tables and S3 buckets
-- **DatabaseStack**: Additional database resources
-- **CognitoStack**: User authentication and authorization
-- **MonitoringStack**: CloudWatch dashboards and alarms
+## Deploy
 
-## Deployment
+Deploy with `./scripts/deploy.sh` from the sample folder, not from here. It
+installs dependencies, builds the web console, checks the model, checks for an
+earlier version of the sample, checks Transaction Search and deploys the stacks
+in order. `npx cdk deploy --all` skips the web console build and the model,
+earlier-version and Transaction Search checks.
 
-### Prerequisites
+## Tests
 
-- AWS CLI configured
-- Node.js 18+ installed
-- AWS CDK CLI installed (`npm install -g aws-cdk`)
-
-### Commands
+From the sample folder:
 
 ```bash
-# Install dependencies
-npm install
+npm ci
+npm test               # builds the web console, then runs the Jest suites
+npm run type-check
+npm run lint:check
+npm run format:check
 
-# Bootstrap CDK (first time only)
-cdk bootstrap
-
-# Deploy all stacks
-cdk deploy --all
-
-# Deploy specific stack
-cdk deploy AgentCoreApiStack
-
-# Destroy all stacks
-cdk destroy --all
+# Agent unit tests: pytest with uv and Python 3.13, against the locked versions
+./scripts/test-agent.sh
 ```
 
-### Environment Variables
-
-- `CDK_DEFAULT_ACCOUNT`: AWS account ID
-- `CDK_DEFAULT_REGION`: AWS region (default: us-east-1)
-
-## Customization
-
-### Adding New Stacks
-
-1. Create stack file in `lib/stacks/`
-2. Export from `lib/index.ts`
-3. Add to `bin/infrastructure.ts`
-
-### Modifying Existing Stacks
-
-- Update stack files in `lib/stacks/`
-- Modify constructs in `lib/constructs/`
-- Update Lambda code in `lib/lambda/`
-
-## Security
-
-- All resources use least-privilege IAM policies
-- API Gateway includes CORS configuration
-- Lambda functions have appropriate execution roles
-- DynamoDB tables use encryption at rest
+After editing `agent/requirements.txt` or `agent/requirements-test.txt`,
+regenerate the locks with `./scripts/lock-agent-requirements.sh` from the sample
+folder. The CDK bundler installs only from `agent/requirements.lock`.

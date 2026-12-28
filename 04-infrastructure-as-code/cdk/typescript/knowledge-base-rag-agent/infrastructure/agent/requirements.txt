@@ -1,16 +1,18 @@
-# Bedrock AgentCore Runtime SDK
-bedrock-agentcore>=0.1.0
+# Bedrock AgentCore Runtime SDK (request context with forwarded headers)
+bedrock-agentcore>=1.30.0
 
-# Strands Agents SDK
-strands-agents>=0.1.0
+# Strands Agents SDK (guardrail_latest_message)
+strands-agents>=1.70.0
 
-# AWS SDK
-boto3>=1.35.0
-botocore>=1.35.0
+# AWS SDK (managedSearchConfiguration for managed knowledge bases)
+boto3>=1.45.5
+botocore>=1.45.5
 
-# OpenSearch client for RAG
-opensearch-py>=2.4.0
-requests-aws4auth>=1.2.0
+# AWS Distro for OpenTelemetry: provides opentelemetry-instrument, the entry point
+aws-opentelemetry-distro>=0.24.0
+
+# Verifies the forwarded Cognito access token
+PyJWT[crypto]>=2.10.0
 
 # Utilities
 python-dotenv>=1.0.0

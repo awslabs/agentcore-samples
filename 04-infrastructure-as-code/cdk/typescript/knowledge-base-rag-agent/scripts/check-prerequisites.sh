@@ -72,7 +72,11 @@ if command -v aws &> /dev/null; then
   # Check AWS credentials
   if aws sts get-caller-identity &> /dev/null; then
     ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-    REGION=$(aws configure get region || echo "not set")
+    # The Region deploy.sh will use, including AWS_REGION in infrastructure/.env
+    # shellcheck source=preflight.sh
+    . "$(dirname "$0")/preflight.sh"
+    REGION=$(resolve_region)
+    REGION=${REGION:-not set}
     print_status "ok" "AWS credentials configured (Account: $ACCOUNT_ID, Region: $REGION)"
   else
     print_status "error" "AWS credentials not configured"
@@ -83,23 +87,24 @@ else
   echo "  Install from: https://aws.amazon.com/cli/"
 fi
 
-# Check Docker
+# Check uv (packages the agent's Python dependencies for Linux arm64)
 echo ""
-echo "Checking Docker..."
-if command -v docker &> /dev/null; then
-  DOCKER_VERSION=$(docker --version | cut -d' ' -f3 | cut -d',' -f1)
-  print_status "ok" "Docker $DOCKER_VERSION"
-  
-  # Check if Docker daemon is running
-  if docker info &> /dev/null; then
-    print_status "ok" "Docker daemon is running"
-  else
-    print_status "error" "Docker is installed but daemon is not running"
-    echo "  Start Docker Desktop or run: sudo systemctl start docker"
-  fi
+echo "Checking uv..."
+if command -v uv &> /dev/null; then
+  print_status "ok" "$(uv --version)"
 else
-  print_status "error" "Docker not found"
-  echo "  Install from: https://www.docker.com/get-started"
+  print_status "error" "uv not found (needed to package the agent; Docker is not used)"
+  echo "  Install from: https://docs.astral.sh/uv/getting-started/installation/"
+fi
+
+# Check jq (used by the deployment scripts)
+echo ""
+echo "Checking jq..."
+if command -v jq &> /dev/null; then
+  print_status "ok" "$(jq --version)"
+else
+  print_status "error" "jq not found"
+  echo "  Install from: https://jqlang.org/download/"
 fi
 
 # Check CDK CLI
@@ -120,21 +125,21 @@ if [ -d "node_modules" ]; then
   print_status "ok" "Root dependencies installed"
 else
   print_status "warning" "Root dependencies not installed"
-  echo "  Run: npm install"
+  echo "  Run: npm ci"
 fi
 
 if [ -d "infrastructure/node_modules" ]; then
   print_status "ok" "Infrastructure dependencies installed"
 else
   print_status "warning" "Infrastructure dependencies not installed"
-  echo "  Run: npm install"
+  echo "  Run: npm ci"
 fi
 
 if [ -d "infrastructure/src/functions/layers/common/nodejs/node_modules" ]; then
   print_status "ok" "Lambda layer dependencies installed"
 else
   print_status "warning" "Lambda layer dependencies not installed"
-  echo "  Run: npm install"
+  echo "  Run: npm ci"
 fi
 
 # Summary
@@ -144,9 +149,9 @@ if [ $ERRORS -eq 0 ] && [ $WARNINGS -eq 0 ]; then
   echo -e "${GREEN}✓ All prerequisites satisfied!${NC}"
   echo ""
   echo "Next steps:"
-  echo "  1. Run: npm install (if dependencies not installed)"
-  echo "  2. Run: npm run build --workspace=web-console"
-  echo "  3. Run: ./scripts/deploy.sh"
+  echo "  1. Turn on CloudWatch Transaction Search once per account and Region:"
+  echo "     ./scripts/enable-transaction-search.sh (or set ENABLE_TRACING=false in infrastructure/.env)"
+  echo "  2. Run: ./scripts/deploy.sh (it runs npm ci and builds the web console)"
   exit 0
 elif [ $ERRORS -eq 0 ]; then
   echo -e "${YELLOW}⚠ Prerequisites mostly satisfied with $WARNINGS warning(s)${NC}"

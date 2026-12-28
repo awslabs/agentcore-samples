@@ -13,7 +13,7 @@ Deploy Amazon Bedrock AgentCore resources using AWS CDK in Python or TypeScript.
 
 ### Common
 - AWS CLI configured
-- AWS CDK CLI installed: `npm install -g aws-cdk`
+- AWS CDK CLI installed: `npm install -g aws-cdk` (the TypeScript sample runs CDK through `npx` and doesn't need it)
 - Access to Amazon Bedrock AgentCore
 
 ### Python Samples
@@ -21,9 +21,11 @@ Deploy Amazon Bedrock AgentCore resources using AWS CDK in Python or TypeScript.
 - AWS CDK v2.218.0+
 
 ### TypeScript Samples
-- Node.js 18+ and npm
-- AWS CDK v2.236.0+ (for BedrockAgentCore alpha support)
-- Docker installed and running
+- Node.js 24.8+ and npm 10+
+- aws-cdk-lib 2.279.0 or later (the sample pins it; its stable `aws-bedrockagentcore` constructs)
+- The sample runs CDK through `npx`, so it doesn't need a global CDK CLI
+- [uv](https://docs.astral.sh/uv/getting-started/installation/); Docker is not needed
+- Deploy with `./scripts/deploy.sh` from the sample folder
 
 ## Samples Overview
 
@@ -40,7 +42,7 @@ Deploy Amazon Bedrock AgentCore resources using AWS CDK in Python or TypeScript.
 
 | Sample | Description |
 |--------|-------------|
-| [knowledge-base-rag-agent](./typescript/knowledge-base-rag-agent/) | Full-stack RAG agent with Knowledge Base, OpenSearch Serverless, web interface, and Cognito authentication |
+| [knowledge-base-rag-agent](./typescript/knowledge-base-rag-agent/) | Full-stack RAG agent with a Bedrock managed knowledge base, AgentCore Memory, web interface, and Cognito authentication |
 
 ## CDK Advantages Over CloudFormation
 

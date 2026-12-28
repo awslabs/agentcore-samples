@@ -1,16 +1,6 @@
 import React from 'react';
-import {
-  Box,
-  Card,
-  CardContent,
-  Grid,
-  Typography,
-  Button,
-  Container,
-} from '@mui/material';
-import {
-  Chat as ChatIcon,
-} from '@mui/icons-material';
+import { Box, Card, CardContent, Grid, Typography, Button, Container } from '@mui/material';
+import { Chat as ChatIcon } from '@mui/icons-material';
 import { useRouter } from 'next/router';
 import Layout from '../components/Layout';
 
@@ -30,7 +20,8 @@ const Dashboard: React.FC = () => {
             AgentCore Dashboard
           </Typography>
           <Typography variant="subtitle1" color="text.secondary" paragraph>
-            Welcome to your AI-powered assistant. Start a conversation to get help with your questions.
+            Welcome to your AI-powered assistant. Start a conversation to get help with your
+            questions.
           </Typography>
 
           <Grid container spacing={3} sx={{ mt: 2 }}>
@@ -42,8 +33,8 @@ const Dashboard: React.FC = () => {
                     Chat with AI Assistant
                   </Typography>
                   <Typography variant="body1" color="text.secondary" paragraph>
-                    Start a conversation with your Bedrock-powered AI assistant. 
-                    Ask questions, get help, and explore what the agent can do for you.
+                    Start a conversation with your Bedrock-powered AI assistant. Ask questions, get
+                    help, and explore what the agent can do for you.
                   </Typography>
                   <Button
                     variant="contained"

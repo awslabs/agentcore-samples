@@ -28,13 +28,11 @@ jest.mock('next/router', () => ({
 jest.mock('next/image', () => ({
   __esModule: true,
   default: props => {
-    // eslint-disable-next-line jsx-a11y/alt-text
     return <img {...props} />;
   },
 }));
 
 // Mock environment variables
-process.env.NEXT_PUBLIC_API_URL = 'http://localhost:3000/api';
 
 // Mock window.matchMedia
 Object.defineProperty(window, 'matchMedia', {

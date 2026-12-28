@@ -4,28 +4,31 @@ Deploy Amazon Bedrock AgentCore resources using AWS CDK with TypeScript.
 
 ## Prerequisites
 
-- Node.js 18+ and npm
-- AWS CDK v2.236.0 or later (for BedrockAgentCore alpha support)
+- Node.js 24.8+ and npm 10+
+- aws-cdk-lib 2.279.0 or later (the sample pins it; its stable
+  `aws-bedrockagentcore` constructs)
 - AWS CLI configured
-- Docker installed and running
+- [uv](https://docs.astral.sh/uv/getting-started/installation/), which packages
+  the agent's Python dependencies. Docker is not needed.
 - Access to Amazon Bedrock AgentCore
 
+The sample runs CDK through `npx`, so a global CDK CLI isn't needed for it.
+
+## Deployment
+
+Deploy with the sample's script, from the sample folder. It installs
+dependencies, builds the web console and deploys the stacks in order:
+
 ```bash
-npm install -g aws-cdk
+cd knowledge-base-rag-agent
+./scripts/deploy.sh
 ```
 
-## General Deployment Pattern
-
-```bash
-cd <sample-directory>
-npm install
-npm run build
-cdk deploy --all
-```
+See the sample's README for prerequisites, settings and cleanup.
 
 ## Samples
 
-- **[knowledge-base-rag-agent/](./knowledge-base-rag-agent/)** - Full-stack RAG agent with Knowledge Base, OpenSearch Serverless, web interface, and Cognito authentication
+- **[knowledge-base-rag-agent/](./knowledge-base-rag-agent/)** - Full-stack RAG agent with a Bedrock managed knowledge base, AgentCore Memory, web interface, and Cognito authentication
 
 ## TypeScript CDK Advantages
 
@@ -33,4 +36,3 @@ cdk deploy --all
 - Compile-time error checking
 - Rich ecosystem of npm packages
 - Familiar syntax for JavaScript developers
-- Uses `DockerImageAsset` for container building

@@ -106,14 +106,14 @@ export default function Home() {
               </li>
               <li>
                 <Typography variant="body1">
-                  <strong>Session Management:</strong> Maintain conversation context across
-                  multiple interactions
+                  <strong>Session Management:</strong> Maintain conversation context across multiple
+                  interactions
                 </Typography>
               </li>
               <li>
                 <Typography variant="body1">
-                  <strong>Real-time Responses:</strong> Get immediate responses powered by
-                  Amazon Bedrock's advanced AI capabilities
+                  <strong>Real-time Responses:</strong> Get immediate responses powered by Amazon
+                  Bedrock's advanced AI capabilities
                 </Typography>
               </li>
             </ul>
@@ -131,8 +131,6 @@ export default function Home() {
             </Box>
           </CardContent>
         </Card>
-
-
       </Box>
     </Container>
   );

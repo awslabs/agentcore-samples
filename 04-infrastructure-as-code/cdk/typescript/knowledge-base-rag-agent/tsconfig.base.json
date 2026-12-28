@@ -6,7 +6,7 @@
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,
-    
+
     // Strict Type Checking
     "strict": true,
     "noImplicitAny": true,
@@ -17,7 +17,7 @@
     "noImplicitThis": true,
     "useUnknownInCatchVariables": true,
     "alwaysStrict": true,
-    
+
     // Additional Checks
     "noUnusedLocals": true,
     "noUnusedParameters": true,
@@ -27,7 +27,7 @@
     "noUncheckedIndexedAccess": false,
     "noImplicitOverride": true,
     "noPropertyAccessFromIndexSignature": false,
-    
+
     // Module Resolution
     "moduleResolution": "node",
     "baseUrl": ".",
@@ -41,23 +41,31 @@
     "allowSyntheticDefaultImports": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
-    
+
     // Emit
     "noEmitOnError": true,
     "preserveConstEnums": true,
     "removeComments": false,
-    
+
     // Interop Constraints
     "isolatedModules": true,
     "allowJs": false,
     "checkJs": false,
-    
+
     // Backwards Compatibility
     "skipLibCheck": true,
-    
+
     // Experimental
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true
   },
-  "exclude": ["node_modules", "cdk.out", "dist", "build", "coverage", "**/*.test.ts", "**/*.spec.ts"]
+  "exclude": [
+    "node_modules",
+    "cdk.out",
+    "dist",
+    "build",
+    "coverage",
+    "**/*.test.ts",
+    "**/*.spec.ts"
+  ]
 }

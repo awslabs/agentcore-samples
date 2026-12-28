@@ -9,12 +9,21 @@ import logging
 import os
 
 import boto3
+from botocore.exceptions import BotoCoreError, ClientError
 from strands.tools import tool
+
+from src.region import aws_region
 
 logger = logging.getLogger(__name__)
 
 # Global Bedrock Agent Runtime client (lazy initialization)
 _bedrock_agent_client = None
+
+# How much retrieved text reaches the model. A managed knowledge base can return
+# a whole document as one passage, so a short per-passage cap would cut off the
+# answer; the total cap bounds what one search adds to the conversation.
+MAX_PASSAGE_CHARS = 8000
+MAX_TOTAL_CHARS = 20000
 
 
 def get_bedrock_agent_client():
@@ -29,8 +38,7 @@ def get_bedrock_agent_client():
     if _bedrock_agent_client is not None:
         return _bedrock_agent_client
 
-    region = os.environ.get("AWS_REGION", "us-east-1")
-    _bedrock_agent_client = boto3.client("bedrock-agent-runtime", region_name=region)
+    _bedrock_agent_client = boto3.client("bedrock-agent-runtime", region_name=aws_region())
 
     return _bedrock_agent_client
 
@@ -59,11 +67,12 @@ def search_knowledge_base(query: str, max_results: int = 5) -> str:
     client = get_bedrock_agent_client()
 
     try:
-        # Use Bedrock KB Retrieve API for semantic search
+        # Managed knowledge bases take managedSearchConfiguration, not
+        # vectorSearchConfiguration: Bedrock picks the search strategy.
         response = client.retrieve(
             knowledgeBaseId=knowledge_base_id,
             retrievalQuery={"text": query},
-            retrievalConfiguration={"vectorSearchConfiguration": {"numberOfResults": max_results}},
+            retrievalConfiguration={"managedSearchConfiguration": {"numberOfResults": max_results}},
         )
 
         results = response.get("retrievalResults", [])
@@ -90,23 +99,27 @@ def search_knowledge_base(query: str, max_results: int = 5) -> str:
             result_text = f"**Result {i}** (Relevance: {score:.2f})\n"
             result_text += f"Source: {source}\n"
 
-            # Truncate long content for readability
-            if len(content) > 800:
-                content = content[:800] + "..."
+            if len(content) > MAX_PASSAGE_CHARS:
+                content = content[:MAX_PASSAGE_CHARS] + "..."
             result_text += f"Content: {content}\n"
 
+            if formatted_results and sum(map(len, formatted_results)) + len(result_text) > MAX_TOTAL_CHARS:
+                break
             formatted_results.append(result_text)
 
         return "\n---\n".join(formatted_results)
 
+    # Return generic messages: the model relays tool output to the user, and
+    # AWS error text names roles, key ARNs and resource IDs. Details go to
+    # the agent's logs only.
     except client.exceptions.ResourceNotFoundException:
-        logger.error(f"Knowledge base not found: {knowledge_base_id}")
-        return f"Error: Knowledge base '{knowledge_base_id}' not found. Please verify the knowledge base exists."
+        logger.exception("Knowledge base not found: %s", knowledge_base_id)
+        return "Error: the knowledge base was not found."
 
-    except client.exceptions.ValidationException as e:
-        logger.error(f"Validation error searching knowledge base: {e}")
-        return f"Error: Invalid search request - {str(e)}"
+    except client.exceptions.ValidationException:
+        logger.exception("Knowledge base rejected the search request")
+        return "Error: the knowledge base rejected the search request."
 
-    except Exception as e:
-        logger.error(f"Error searching knowledge base: {e}")
-        return f"Error searching knowledge base: {str(e)}"
+    except (BotoCoreError, ClientError):
+        logger.exception("Knowledge base search failed")
+        return "Error: the knowledge base search failed. Details are in the agent logs."

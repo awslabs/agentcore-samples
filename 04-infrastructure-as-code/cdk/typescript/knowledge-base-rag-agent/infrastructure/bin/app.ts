@@ -6,13 +6,12 @@ import { AwsSolutionsChecks } from 'cdk-nag';
 
 // Import all the modular stacks
 import { SharedResourcesStack } from '../lib/stacks/shared-resources-stack';
-import { NetworkStack } from '../lib/stacks/network-stack';
 import { StorageStack } from '../lib/stacks/storage-stack';
 import { CognitoStack } from '../lib/stacks/cognito-stack';
 import { DatabaseStack } from '../lib/stacks/database-stack';
-import { OpenSearchStack } from '../lib/stacks/opensearch-stack';
+import { KnowledgeBaseStack } from '../lib/stacks/knowledge-base-stack';
 import { AgentCoreMemoryStack } from '../lib/stacks/agentcore-memory-stack';
-import { AgentCoreRuntimeStack } from '../lib/stacks/agentcore-runtime-stack';
+import { AgentCoreRuntimeStack, DEFAULT_MODEL_ID } from '../lib/stacks/agentcore-runtime-stack';
 import { ApiStack } from '../lib/stacks/api-stack';
 import { MonitoringStack } from '../lib/stacks/monitoring-stack';
 import { WebConsoleStack } from '../lib/stacks/web-console-stack';
@@ -20,18 +19,22 @@ import { WebConsoleStack } from '../lib/stacks/web-console-stack';
 // Import nag suppressions
 import {
   applyNagSuppressions,
-  suppressS3Warnings,
   suppressCognitoWarnings,
   suppressApiGatewayWarnings,
   suppressCloudFrontWarnings,
-  suppressVpcWarnings,
-  suppressSnsWarnings,
 } from '../lib/utils/nag-suppressions';
 
-// Load environment variables
-dotenv.config();
+// Load infrastructure/.env (DOTENV_CONFIG_PATH names another file; the tests
+// use it so a developer's own .env doesn't change what they synthesize)
+dotenv.config({ path: process.env.DOTENV_CONFIG_PATH || undefined });
 
-const app = new cdk.App();
+const app = new cdk.App({
+  postCliContext: {
+    // Grant S3 server access log delivery with a bucket policy, not the
+    // LogDeliveryWrite ACL, so log buckets can keep ACLs disabled.
+    '@aws-cdk/aws-s3:serverAccessLogsUseBucketPolicy': true,
+  },
+});
 
 // Add cdk-nag security checks (only when CDK_NAG_ENABLED=true)
 if (process.env.CDK_NAG_ENABLED === 'true') {
@@ -39,34 +42,35 @@ if (process.env.CDK_NAG_ENABLED === 'true') {
 }
 
 // Environment configuration
-const region = process.env.AWS_REGION || 'us-east-1';
+// The Region comes from the same places, in the same order, as scripts/deploy.sh
+// and the AWS CLI: AWS_REGION, AWS_DEFAULT_REGION, then the CLI profile (which
+// the CDK CLI passes in as CDK_DEFAULT_REGION). No silent default: a wrong one
+// would split the deployment across Regions.
+const region =
+  process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || process.env.CDK_DEFAULT_REGION;
+if (!region) {
+  throw new Error('No AWS Region set. Set AWS_REGION, or a region in your AWS CLI profile.');
+}
 const account = process.env.CDK_DEFAULT_ACCOUNT;
 const env = { account, region };
 
 // Application configuration from environment variables
 const config = {
   // AgentCore settings
-  agentCoreModelId: process.env.AGENTCORE_MODEL_ID || 'us.anthropic.claude-sonnet-4-20250514-v1:0',
-  
-  // Lambda settings
-  lambdaTimeoutSeconds: parseInt(process.env.LAMBDA_TIMEOUT_SECONDS || '300'),
-  lambdaMemoryMB: parseInt(process.env.LAMBDA_MEMORY_MB || '1024'),
-  
-  // Network settings
-  vpcCidr: process.env.VPC_CIDR || '10.0.0.0/18',
-  vpcMaxAzs: parseInt(process.env.VPC_MAX_AZS || '2'),
-  
+  agentCoreModelId: process.env.AGENTCORE_MODEL_ID || DEFAULT_MODEL_ID,
+
+  // Observability: set ENABLE_TRACING=false if Transaction Search is off
+  tracingEnabled: process.env.ENABLE_TRACING !== 'false',
+
   // Monitoring settings
   alertEmail: process.env.ALERT_EMAIL || 'admin@example.com',
-  enableMonitoring: process.env.ENABLE_MONITORING === 'true',
-  
-  // OpenSearch settings
-  openSearchCollectionName: process.env.OPENSEARCH_COLLECTION_NAME || 'bedrock-agentcore-vectors',
-  openSearchIndexName: process.env.OPENSEARCH_INDEX_NAME || 'bedrock-knowledge-base-index',
-  
-  // API settings
-  corsEnabled: process.env.CORS_ENABLED === 'true',
-  corsOrigins: process.env.CORS_ORIGINS?.split(',') || ['*'],
+
+  // API settings: exact origins allowed to call the API cross-origin, comma
+  // separated. Empty (the default) means same-origin only, through CloudFront.
+  corsOrigins: (process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map(o => o.trim())
+    .filter(o => o.length > 0),
 };
 
 // ============================================================================
@@ -85,13 +89,6 @@ const sharedResourcesStack = new SharedResourcesStack(app, 'AgentCoreSharedResou
 });
 
 // 1. Foundation Layer - No dependencies
-const networkStack = new NetworkStack(app, 'AgentCoreNetworkStack', {
-  env,
-  description: 'Network infrastructure for AgentCore Template',
-  cidr: config.vpcCidr,
-  maxAzs: config.vpcMaxAzs,
-});
-
 const storageStack = new StorageStack(app, 'AgentCoreStorageStack', {
   env,
   description: 'Storage infrastructure for AgentCore Template',
@@ -105,16 +102,13 @@ const cognitoStack = new CognitoStack(app, 'AgentCoreCognitoStack', {
 
 const databaseStack = new DatabaseStack(app, 'AgentCoreDatabaseStack', {
   env,
-  vpc: networkStack.vpc,
   description: 'Database infrastructure for AgentCore Template',
 });
 
-const openSearchStack = new OpenSearchStack(app, 'AgentCoreOpenSearchStack', {
+const knowledgeBaseStack = new KnowledgeBaseStack(app, 'AgentCoreKnowledgeBaseStack', {
   env,
-  collectionName: config.openSearchCollectionName,
-  vectorIndexName: config.openSearchIndexName,
   bedrockRoleName: 'AgentCoreKnowledgeBaseRole',
-  description: 'Vector database for AgentCore Template',
+  description: 'Managed Bedrock knowledge base for AgentCore Template',
 });
 
 // 3. AgentCore Layer
@@ -128,15 +122,14 @@ const agentCoreRuntimeStack = new AgentCoreRuntimeStack(app, 'AgentCoreRuntimeSt
   userPool: cognitoStack.userPool,
   userPoolClient: cognitoStack.userPoolClient,
   modelId: config.agentCoreModelId,
+  tracingEnabled: config.tracingEnabled,
   description: 'AgentCore Runtime for AI agent execution',
 });
 
 // 4. API Layer
 const apiStack = new ApiStack(app, 'AgentCoreApiStack', {
   env,
-  vpc: networkStack.vpc,
   userPool: cognitoStack.userPool,
-  corsEnabled: config.corsEnabled,
   corsOrigins: config.corsOrigins,
   description: 'API Gateway for AgentCore Template',
 });
@@ -152,7 +145,6 @@ const webConsoleStack = new WebConsoleStack(app, 'AgentCoreWebConsoleStack', {
   env,
   userPoolId: cognitoStack.userPool.userPoolId,
   userPoolClientId: cognitoStack.userPoolClient.userPoolClientId,
-  identityPoolId: cognitoStack.identityPool.ref,
   apiGatewayId: apiStack.api.restApiId,
   description: 'Web console for AgentCore Template',
 });
@@ -161,33 +153,40 @@ const webConsoleStack = new WebConsoleStack(app, 'AgentCoreWebConsoleStack', {
 // Stack Dependencies
 // ============================================================================
 
-// Foundation layer dependencies
-databaseStack.addDependency(networkStack);
+// Cognito's initial-user Lambda uses the common layer; its secret uses the KMS key
+cognitoStack.addDependency(sharedResourcesStack);
+cognitoStack.addDependency(storageStack);
 
-// OpenSearch depends on shared resources for the common layer
-openSearchStack.addDependency(sharedResourcesStack);
+// Every stack that encrypts with the template key or logs to its access logs bucket
+databaseStack.addDependency(storageStack);
+apiStack.addDependency(storageStack);
+monitoringStack.addDependency(storageStack);
+
+// Knowledge base depends on storage (for the KMS key)
+knowledgeBaseStack.addDependency(storageStack);
 
 // AgentCore Memory depends on storage (for KMS key)
 agentCoreMemoryStack.addDependency(storageStack);
 
 // AgentCore Runtime depends on:
 // - Cognito (for authentication)
-// - OpenSearch (for RAG)
+// - Knowledge base (for RAG)
 // - Memory (for conversation context)
 agentCoreRuntimeStack.addDependency(cognitoStack);
-agentCoreRuntimeStack.addDependency(openSearchStack);
+agentCoreRuntimeStack.addDependency(knowledgeBaseStack);
 agentCoreRuntimeStack.addDependency(agentCoreMemoryStack);
 
 // API layer dependencies
-apiStack.addDependency(networkStack);
 apiStack.addDependency(cognitoStack);
 apiStack.addDependency(sharedResourcesStack);
+apiStack.addDependency(databaseStack);
 apiStack.addDependency(agentCoreRuntimeStack);
 
 // Integration layer dependencies
 monitoringStack.addDependency(apiStack);
 webConsoleStack.addDependency(apiStack);
 webConsoleStack.addDependency(cognitoStack);
+webConsoleStack.addDependency(storageStack);
 
 // ============================================================================
 // Tags
@@ -203,26 +202,21 @@ if (process.env.CDK_NAG_ENABLED === 'true') {
   // Apply common suppressions to all stacks
   [
     sharedResourcesStack,
-    networkStack,
     storageStack,
     cognitoStack,
     databaseStack,
-    openSearchStack,
+    knowledgeBaseStack,
     agentCoreMemoryStack,
     agentCoreRuntimeStack,
     apiStack,
     monitoringStack,
     webConsoleStack,
-  ].forEach((stack) => {
+  ].forEach(stack => {
     applyNagSuppressions(stack);
   });
 
   // Apply specific suppressions
-  suppressS3Warnings(storageStack);
-  suppressS3Warnings(webConsoleStack);
   suppressCognitoWarnings(cognitoStack);
   suppressApiGatewayWarnings(apiStack);
   suppressCloudFrontWarnings(webConsoleStack);
-  suppressVpcWarnings(networkStack);
-  suppressSnsWarnings(monitoringStack);
 }

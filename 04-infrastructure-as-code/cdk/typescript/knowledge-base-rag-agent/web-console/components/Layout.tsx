@@ -180,14 +180,6 @@ const Layout: React.FC<LayoutProps> = ({ children, title = 'AgentCore Assistant'
             open={Boolean(anchorEl)}
             onClose={handleMenuClose}
           >
-            <MenuItem
-              onClick={() => {
-                handleMenuClose();
-                router.push('/profile');
-              }}
-            >
-              Profile
-            </MenuItem>
             <MenuItem onClick={handleSignOut}>
               <ListItemIcon>
                 <LogoutIcon fontSize="small" />

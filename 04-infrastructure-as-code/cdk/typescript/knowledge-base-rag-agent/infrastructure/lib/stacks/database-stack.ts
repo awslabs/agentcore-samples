@@ -1,61 +1,40 @@
 import * as cdk from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
-import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
+import { importTemplateKey } from '../utils/shared-resources';
 
-export interface DatabaseStackProps extends cdk.StackProps {
-  vpc: ec2.Vpc;
-}
+/** The sessions table's name; scripts/preflight.sh checks for it by this name. */
+export const SESSIONS_TABLE_NAME = 'AgentCore-Sessions';
 
 export class DatabaseStack extends cdk.Stack {
   public readonly tables: {
     [key: string]: dynamodb.Table;
   };
 
-  constructor(scope: Construct, id: string, props: DatabaseStackProps) {
+  constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
 
     // Set parameter prefix for SSM parameters
     const paramPrefix = '/AgentCoreTemplate';
 
-    // Create DynamoDB tables for Bedrock agent chat functionality
-    this.tables = {
-      // Chat history table - stores conversation history
-      chatHistory: new dynamodb.Table(this, 'ChatHistoryTable', {
-        tableName: 'AgentCore-ChatHistory',
-        partitionKey: { name: 'sessionId', type: dynamodb.AttributeType.STRING },
-        sortKey: { name: 'messageId', type: dynamodb.AttributeType.STRING },
-        billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-        removalPolicy: cdk.RemovalPolicy.RETAIN,
-        pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
-      }),
+    // The table is encrypted with the template's customer managed key
+    const encryptionKey = importTemplateKey(this);
 
-      // Sessions table - stores user session information with user-level access control
+    // Conversation turns live in AgentCore Memory (agent/src/memory.py). This
+    // table records only which user owns each chat session: sessionId, userId
+    // and the time of its last turn (src/functions/chat/index.ts).
+    this.tables = {
       sessions: new dynamodb.Table(this, 'SessionsTable', {
-        tableName: 'AgentCore-Sessions',
+        tableName: SESSIONS_TABLE_NAME,
         partitionKey: { name: 'sessionId', type: dynamodb.AttributeType.STRING },
         billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
         removalPolicy: cdk.RemovalPolicy.RETAIN,
         pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+        encryption: dynamodb.TableEncryption.CUSTOMER_MANAGED,
+        encryptionKey,
       }),
     };
-
-    // Add GSI to chat history table for querying by user
-    this.tables.chatHistory.addGlobalSecondaryIndex({
-      indexName: 'UserIdIndex',
-      partitionKey: { name: 'userId', type: dynamodb.AttributeType.STRING },
-      sortKey: { name: 'timestamp', type: dynamodb.AttributeType.STRING },
-      projectionType: dynamodb.ProjectionType.ALL,
-    });
-
-    // Add GSI to sessions table for querying user sessions (for authorization)
-    this.tables.sessions.addGlobalSecondaryIndex({
-      indexName: 'UserIdIndex',
-      partitionKey: { name: 'userId', type: dynamodb.AttributeType.STRING },
-      sortKey: { name: 'timestamp', type: dynamodb.AttributeType.NUMBER },
-      projectionType: dynamodb.ProjectionType.ALL,
-    });
 
     // Store table names in SSM Parameter Store
     for (const [name, table] of Object.entries(this.tables)) {
