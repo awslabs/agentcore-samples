@@ -62,7 +62,7 @@
     "outputSchema": {
       "type": "object",
       "properties": {
-        "status": {"type": "string", "enum": ["HELD", "CONFLICT", "INVALID"]},
+        "status": {"type": "string", "description": "One of HELD, CONFLICT, INVALID"},
         "hold_id": {"type": "string"},
         "start_time": {"type": "string"},
         "expires_at": {"type": "integer"},
@@ -89,7 +89,7 @@
     "outputSchema": {
       "type": "object",
       "properties": {
-        "status": {"type": "string", "enum": ["BOOKED", "FAILED"]},
+        "status": {"type": "string", "description": "One of BOOKED, FAILED"},
         "hold_id": {"type": "string"},
         "appointment_id": {"type": "string"},
         "start_time": {"type": "string"},
@@ -114,7 +114,7 @@
     "outputSchema": {
       "type": "object",
       "properties": {
-        "status": {"type": "string", "enum": ["RESCHEDULED", "CONFLICT", "FAILED", "INVALID"]},
+        "status": {"type": "string", "description": "One of RESCHEDULED, CONFLICT, FAILED, INVALID"},
         "appointment_id": {"type": "string"},
         "previous_start_time": {"type": "string"},
         "start_time": {"type": "string"},
@@ -139,7 +139,7 @@
     "outputSchema": {
       "type": "object",
       "properties": {
-        "status": {"type": "string", "enum": ["CANCELLED", "FAILED"]},
+        "status": {"type": "string", "description": "One of CANCELLED, FAILED"},
         "appointment_id": {"type": "string"},
         "start_time": {"type": "string"},
         "reason": {"type": "string"}

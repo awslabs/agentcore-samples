@@ -1,0 +1,8 @@
+// Rule 1: a caller may look up, and verify the identity of, only themself or one of their
+// dependents (claims from the pre-token Lambda). Also records verify history for rules 2, 3, 5.
+permit(
+  principal,
+  action in [AgentCore::Action::"FhirTools___getPatient", AgentCore::Action::"FhirTools___verifyPatientIdentity"],
+  resource == {{GATEWAY}}
+)
+when { {{IDENTITY}} };

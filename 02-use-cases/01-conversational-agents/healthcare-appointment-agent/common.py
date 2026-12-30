@@ -78,3 +78,58 @@ def fhir_request(method: str, path: str, body: dict | None = None, params: dict 
     SigV4Auth(session().get_credentials().get_frozen_credentials(), "healthlake", region()).add_auth(req)
     prepared = req.prepare()
     return requests.request(method, prepared.url, headers=dict(prepared.headers), data=data, timeout=30)
+
+
+POLICY_SESSION_HEADER = "x-amzn-bedrock-agentcore-policy-session-id"
+
+
+class GatewaySession:
+    """Minimal MCP JSON-RPC client for direct `tools/call` against the gateway.
+
+    One instance = one Dogwood policy session (a fresh UUID unless one is given). The
+    gateway scopes temporal history to (session id, user identity).
+    """
+
+    def __init__(self, url: str, token: str, session_id: str | None = None):
+        import uuid
+
+        self.url, self.token = url, token
+        self.session_id = session_id or str(uuid.uuid4())
+        self._id = 0
+
+    def call(self, tool: str, **arguments) -> dict:
+        """Returns {"decision": ALLOW|DENY|ERROR, "result": <tool JSON>|None, "error": <json-rpc error>|None}."""
+        import json
+
+        import requests
+
+        self._id += 1
+        resp = requests.post(
+            self.url,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "Content-Type": "application/json",
+                "Accept": "application/json, text/event-stream",
+                POLICY_SESSION_HEADER: self.session_id,
+            },
+            json={
+                "jsonrpc": "2.0",
+                "id": self._id,
+                "method": "tools/call",
+                "params": {"name": tool, "arguments": arguments},
+            },
+            timeout=30,
+        )
+        if resp.status_code != 200:
+            return {"decision": "ERROR", "result": None, "error": {"http": resp.status_code, "body": resp.text[:300]}}
+        body = resp.json()
+        if "error" in body:
+            denied = body["error"].get("code") == -32002 and "Denied" in body["error"].get("message", "")
+            return {"decision": "DENY" if denied else "ERROR", "result": None, "error": body["error"]}
+        content = body["result"].get("content") or [{}]
+        try:
+            result = json.loads(content[0].get("text", "{}"))
+        except ValueError:
+            # Permitted, but the target failed (gateway error text instead of the tool's JSON).
+            return {"decision": "ERROR", "result": None, "error": {"message": content[0].get("text", "")[:300]}}
+        return {"decision": "ALLOW", "result": result, "error": None}

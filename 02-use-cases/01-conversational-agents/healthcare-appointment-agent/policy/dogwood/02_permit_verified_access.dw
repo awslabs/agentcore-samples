@@ -1,0 +1,12 @@
+// Rule 2: immunization records and calendar changes for a patient only after that patient's
+// identity (date of birth) was VERIFIED in this policy session within the last 30 minutes.
+// A temporal policy cannot be scoped with `action in [...]` (and a wildcard `action` loses the
+// typed context.input), so setup_policy.py creates one policy per tool listed in @actions.
+// @actions: FhirTools___searchImmunization, CalendarTools___getPatientAppointments, CalendarTools___holdSlot, CalendarTools___rescheduleAppointment, CalendarTools___cancelAppointment
+permit(
+  principal,
+  action == {{ACTION}},
+  resource == {{GATEWAY}}
+)
+when temporal { {{VERIFIED}} }
+when { {{IDENTITY}} };

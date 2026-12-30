@@ -1,0 +1,7 @@
+// Rule 7: deactivated accounts are blocked from every tool, whatever else permits them.
+forbid(
+  principal,
+  action,
+  resource == {{GATEWAY}}
+)
+when { principal.hasTag("role") && principal.getTag("role") == "inactive" };

@@ -34,7 +34,7 @@
       "type": "object",
       "properties": {
         "patient_id": {"type": "string"},
-        "status": {"type": "string", "enum": ["VERIFIED", "MISMATCH"]},
+        "status": {"type": "string", "description": "One of VERIFIED, MISMATCH"},
         "error": {"type": "string"}
       }
     }

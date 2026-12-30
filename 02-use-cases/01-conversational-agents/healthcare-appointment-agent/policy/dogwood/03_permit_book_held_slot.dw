@@ -1,0 +1,16 @@
+// Rule 3: book only a slot that holdSlot actually returned for this same patient in this
+// session within 10 minutes (output-to-input integrity: no hallucinated or swapped hold_id).
+permit(
+  principal,
+  action == AgentCore::Action::"CalendarTools___bookAppointment",
+  resource == {{GATEWAY}}
+)
+when temporal {
+  {{VERIFIED}}
+  && formerly within 10m AgentCore::Action::"CalendarTools___holdSlot"::response{
+    eventResource: resource,
+    input.patient_id: context.input.patient_id,
+    output.hold_id: context.input.hold_id
+  }
+}
+when { {{IDENTITY}} };
