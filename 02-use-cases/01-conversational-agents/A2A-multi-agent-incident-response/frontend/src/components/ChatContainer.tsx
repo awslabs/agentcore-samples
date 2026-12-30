@@ -117,7 +117,7 @@ export function ChatContainer({ user }: ChatContainerProps) {
       </div>
 
       {/* Fixed chat input at bottom */}
-      <div className="flex-shrink-0">
+      <div className="shrink-0">
         <ChatInput
           onSend={handleSendMessage}
           disabled={isStreaming}

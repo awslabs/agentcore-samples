@@ -49,14 +49,14 @@ export function ChatPage({ signOut, user }: ChatPageProps) {
   return (
     <div className="h-screen bg-[#181c24] flex flex-col" style={{ userSelect: isResizing ? 'none' : 'auto' }}>
       {/* Header - Fixed at top */}
-      <header className="flex-shrink-0 bg-[#1a1e27] border-b border-gray-700 px-6 py-4">
+      <header className="shrink-0 bg-[#1a1e27] border-b border-gray-700 px-6 py-4">
         <div className="flex items-center justify-center gap-3">
           <img src={adkIcon} alt="ADK" className="h-10 object-contain" />
           <h1 className="text-3xl font-bold text-gray-200">
             Amazon Bedrock AgentCore Runtime
           </h1>
         </div>
-        <div className="h-px bg-gradient-to-r from-[#298dff] via-[#298dff] to-transparent mt-3 mx-auto max-w-2xl" />
+        <div className="h-px bg-linear-to-r from-[#298dff] via-[#298dff] to-transparent mt-3 mx-auto max-w-2xl" />
       </header>
 
       {/* Main Content - Takes remaining height */}
@@ -68,7 +68,7 @@ export function ChatPage({ signOut, user }: ChatPageProps) {
         {/* Resize Handle */}
         <div
           onMouseDown={startResizing}
-          className="w-1 bg-gray-700 hover:bg-blue-500 cursor-col-resize transition-colors flex-shrink-0"
+          className="w-1 bg-gray-700 hover:bg-blue-500 cursor-col-resize transition-colors shrink-0"
         />
 
         <div className="flex-1 min-w-0 flex flex-col h-full">

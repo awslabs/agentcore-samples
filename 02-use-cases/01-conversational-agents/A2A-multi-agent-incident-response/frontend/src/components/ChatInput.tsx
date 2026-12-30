@@ -44,7 +44,7 @@ export function ChatInput({
             rows={1}
             className={cn(
               "flex-1 bg-[#23272f] text-gray-200 border border-gray-600 rounded-lg px-4 py-3",
-              "placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent",
+              "placeholder:text-gray-500 focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:border-transparent",
               "resize-none max-h-32 overflow-y-auto",
               disabled && "opacity-50 cursor-not-allowed"
             )}

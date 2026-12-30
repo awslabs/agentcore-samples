@@ -16,8 +16,8 @@ export function Sidebar({ signOut }: SidebarProps) {
   };
 
   return (
-    <aside className="w-full h-full bg-[#1a1e27] flex flex-col flex-shrink-0">
-      <div className="p-4 border-b border-gray-700 flex-shrink-0">
+    <aside className="w-full h-full bg-[#1a1e27] flex flex-col shrink-0">
+      <div className="p-4 border-b border-gray-700 shrink-0">
         <h2 className="text-lg font-semibold text-gray-200 mb-2">Session Info</h2>
       </div>
 
@@ -78,7 +78,7 @@ export function Sidebar({ signOut }: SidebarProps) {
       </div>
 
       {/* Action Buttons */}
-      <div className="flex-shrink-0 p-6 border-t border-gray-700">
+      <div className="shrink-0 p-6 border-t border-gray-700">
         <div className="flex gap-2">
           <button
             onClick={() => window.location.reload()}

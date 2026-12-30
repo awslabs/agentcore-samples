@@ -35,7 +35,7 @@ export const ChatMessage = memo(function ChatMessage({
     >
       <div
         className={cn(
-          "flex gap-3 max-w-[85%] rounded-2xl px-4 py-3 shadow-sm",
+          "flex gap-3 max-w-[85%] rounded-2xl px-4 py-3 shadow-xs",
           isUser
             ? "bg-[#23272f] text-gray-200 border border-[#3a3f4b]"
             : cn(
@@ -46,7 +46,7 @@ export const ChatMessage = memo(function ChatMessage({
               )
         )}
       >
-        <div className="flex-shrink-0 mt-1">
+        <div className="shrink-0 mt-1">
           {isUser ? (
             <User className="w-5 h-5 text-gray-400" />
           ) : (
@@ -65,7 +65,7 @@ export const ChatMessage = memo(function ChatMessage({
                     <div
                       key={`text-${index}`}
                       className={cn(
-                        "break-words text-sm leading-relaxed",
+                        "wrap-break-word text-sm leading-relaxed",
                         index > 0 && "mt-3"
                       )}
                     >
@@ -113,13 +113,13 @@ export const ChatMessage = memo(function ChatMessage({
               {isUser ? (
                 <div
                   className={cn(
-                    "whitespace-pre-wrap break-words text-sm leading-relaxed",
+                    "whitespace-pre-wrap wrap-break-word text-sm leading-relaxed",
                     isStreaming && "relative"
                   )}
                   dangerouslySetInnerHTML={{ __html: contentWithLinks }}
                 />
               ) : (
-                <div className={cn("break-words text-sm leading-relaxed", isStreaming && "relative")}>
+                <div className={cn("wrap-break-word text-sm leading-relaxed", isStreaming && "relative")}>
                   <MarkdownRenderer content={message.content} />
                 </div>
               )}
