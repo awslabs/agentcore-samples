@@ -1,5 +1,3 @@
-from datetime import timedelta
-from mcp.client.streamable_http import streamablehttp_client
 from strands.tools.mcp.mcp_client import MCPClient
 import boto3
 import logging
@@ -37,10 +35,8 @@ def create_gateway_client(workload_token: str) -> MCPClient:
     gateway_url = get_gateway_url()
 
     logger.info("Gateway access token obtained")
+    # MCPClient builds the streamable HTTP transport itself, for either mcp 1.x or 2.x
     return MCPClient(
-        lambda: streamablehttp_client(
-            url=gateway_url,
-            headers={"Authorization": f"Bearer {gateway_access_token}"},
-            timeout=timedelta(seconds=120),
-        )
+        url=gateway_url,
+        headers={"Authorization": f"Bearer {gateway_access_token}"},
     )
