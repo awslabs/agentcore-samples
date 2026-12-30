@@ -826,7 +826,7 @@ def agentcore_invoke(payload):
     except Exception as e:
         print(f"[AgentCore Runtime] ERROR: {e!s}")
         print(f"[AgentCore Runtime] Traceback: {traceback.format_exc()}")
-        return f"Error processing request: {e!s}"
+        return "Error processing request. Check the server logs for details."
 
 
 if __name__ == "__main__":

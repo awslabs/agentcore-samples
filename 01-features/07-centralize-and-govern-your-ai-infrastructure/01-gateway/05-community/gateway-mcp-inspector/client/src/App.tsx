@@ -26,6 +26,10 @@ import type {
 } from "@modelcontextprotocol/sdk/server/zod-compat.js";
 import { SESSION_KEYS, getServerSpecificKey } from "./lib/constants";
 import {
+	getPreregisteredClientSecretFromSessionStorage,
+	getScopeFromSessionStorage,
+} from "./lib/auth";
+import {
 	hasValidMetaName,
 	hasValidMetaPrefix,
 	isReservedMetaKey,
@@ -216,10 +220,16 @@ const App = () => {
 		return localStorage.getItem("lastOauthClientId") || "";
 	});
 
-	// OAuth scope and client secret are kept in memory only, never in localStorage
-	const [oauthScope, setOauthScope] = useState<string>("");
+	// OAuth scope and client secret are kept in sessionStorage only (this tab,
+	// cleared when it closes), never in localStorage. They are restored here so
+	// the values survive the OAuth redirect back to /oauth/callback.
+	const [oauthScope, setOauthScope] = useState<string>(
+		() => getScopeFromSessionStorage(sseUrl) || "",
+	);
 
-	const [oauthClientSecret, setOauthClientSecret] = useState<string>("");
+	const [oauthClientSecret, setOauthClientSecret] = useState<string>(
+		() => getPreregisteredClientSecretFromSessionStorage(sseUrl) || "",
+	);
 
 	// Custom headers state with migration from legacy auth
 	const [customHeaders, setCustomHeaders] = useState<CustomHeaders>(() => {

@@ -86,6 +86,25 @@ export const saveClientInformationToSessionStorage = ({
   sessionStorage.setItem(key, JSON.stringify(clientInformation));
 };
 
+export const getPreregisteredClientSecretFromSessionStorage = (
+  serverUrl: string,
+): string | undefined => {
+  const key = getServerSpecificKey(
+    SESSION_KEYS.PREREGISTERED_CLIENT_INFORMATION,
+    serverUrl,
+  );
+  const value = sessionStorage.getItem(key);
+  if (!value) {
+    return undefined;
+  }
+
+  try {
+    return OAuthClientInformationSchema.parse(JSON.parse(value)).client_secret;
+  } catch {
+    return undefined;
+  }
+};
+
 export const clearClientInformationFromSessionStorage = ({
   serverUrl,
   isPreregistered,
