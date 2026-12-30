@@ -4,20 +4,20 @@ a2a-sdk==0.3.24
     # via a2a-sample (pyproject.toml)
 annotated-types==0.7.0
     # via pydantic
-anyio==4.12.1
+anyio==4.14.2
     # via
     #   httpx
     #   starlette
-bedrock-agentcore==1.4.2
+bedrock-agentcore==1.30.0
     # via a2a-sample (pyproject.toml)
-boto3==1.42.60
+boto3==1.45.8
     # via bedrock-agentcore
-botocore==1.42.60
+botocore==1.45.8
     # via
     #   bedrock-agentcore
     #   boto3
     #   s3transfer
-certifi==2026.2.25
+certifi==2026.11.20
     # via
     #   httpcore
     #   httpx
@@ -28,7 +28,7 @@ charset-normalizer==3.4.4
     # via requests
 click==8.3.1
     # via uvicorn
-cryptography==46.0.5
+cryptography==46.0.7
     # via google-auth
 google-api-core==2.30.0
     # via a2a-sdk
@@ -46,7 +46,7 @@ httpx==0.28.1
     # via a2a-sdk
 httpx-sse==0.4.3
     # via a2a-sdk
-idna==3.11
+idna==3.22
     # via
     #   anyio
     #   httpx
@@ -63,7 +63,7 @@ protobuf==6.33.5
     #   google-api-core
     #   googleapis-common-protos
     #   proto-plus
-pyasn1==0.6.2
+pyasn1==0.6.5
     # via
     #   pyasn1-modules
     #   rsa
@@ -81,11 +81,11 @@ python-dateutil==2.9.0.post0
     # via botocore
 pyyaml==6.0.3
     # via a2a-sample (pyproject.toml)
-requests==2.32.5
+requests==2.34.2
     # via google-api-core
 rsa==4.9.1
     # via google-auth
-s3transfer==0.16.0
+s3transfer==0.19.5
     # via boto3
 six==1.17.0
     # via python-dateutil
@@ -101,7 +101,7 @@ typing-extensions==4.15.0
     #   typing-inspection
 typing-inspection==0.4.2
     # via pydantic
-urllib3==2.6.3
+urllib3==2.8.1
     # via
     #   bedrock-agentcore
     #   botocore

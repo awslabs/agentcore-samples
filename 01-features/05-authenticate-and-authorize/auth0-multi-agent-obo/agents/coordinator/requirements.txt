@@ -2,10 +2,10 @@
 # Note: Core SDK versions are pinned for reproducible builds
 
 # AgentCore Runtime SDK (pinned)
-bedrock-agentcore==1.2.0
+bedrock-agentcore==1.18.1
 
 # Strands Agents framework (pinned)
-strands-agents==1.23.0
+strands-agents==1.48.0
 
 # AWS SDK (includes Bedrock Runtime)
 boto3>=1.42.0,<2.0.0
