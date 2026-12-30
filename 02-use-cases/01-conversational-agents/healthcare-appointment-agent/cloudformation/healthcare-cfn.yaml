@@ -308,9 +308,10 @@ Resources:
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
+              # The bidirectional stream is also authorized as bedrock:InvokeModel on the model.
               - Sid: NovaSonic
                 Effect: Allow
-                Action: bedrock:InvokeModelWithBidirectionalStream
+                Action: [bedrock:InvokeModelWithBidirectionalStream, bedrock:InvokeModel]
                 Resource: !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/amazon.nova-2-sonic-v1:0'
               - Sid: Logs
                 Effect: Allow

@@ -15,6 +15,7 @@ import base64
 import json
 import logging
 import os
+import re
 import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -76,7 +77,8 @@ You help a logged-in parent or patient review immunizations and book vaccination
 
 Session facts (from the secure login, not from the caller):
 - Today is {now:%A, %B %d, %Y}; the time is {now:%H:%M} clinic time.
-- Caller patient_id: {me}. Their dependents' patient_ids: {family}.
+- Caller patient_id: {me}. Dependents known at login: {family}.
+  This list is not an access list: the clinic's access system (the tools) decides who can be seen.
 - Clinic hours: Monday to Friday, 9 AM to 5 PM, 30-minute appointments.
 
 How to work:
@@ -95,10 +97,11 @@ How to work:
    - PATIENT_DOUBLE_BOOKED or ALREADY_SCHEDULED_FOR_VACCINE: offer to keep the existing appointment
      or move it with rescheduleAppointment (after an explicit yes).
 5. Never invent hold_ids, appointment_ids or times. Use only values returned by tools.
-6. Patient ids look like pediatric-patient-001 or adult-patient-001. If the caller names another patient
-   or speaks an id, convert it to that format and use the tools; do not decide access yourself.
-   If a tool says "Tool Execution Denied", tell the caller you are not authorized to access that
-   information, and do not retry with other ids.
+6. Access is decided only by the tools, never by you. Whenever the caller asks about any other patient,
+   first call getPatient with that patient's id, even if they are not in the list above. Patient ids look
+   like pediatric-patient-001; convert spoken ids ("pediatric patient zero zero two") to that format.
+   Only if a tool returns "Tool Execution Denied", tell the caller you are not authorized to access that
+   patient's information, and do not retry with other ids.
 7. Speak in short, friendly sentences. Never read out patient ids, hold ids or appointment ids.
 """
 
@@ -203,7 +206,9 @@ async def handle_websocket_session(websocket: WebSocket, bearer: str, send_outpu
     except WebSocketDisconnect:
         logger.info("Voice client disconnected")
     except Exception as exc:  # noqa: BLE001 - provider errors may contain auth metadata; log the type only
-        logger.warning("Voice session stopped (%s)", type(exc).__name__)
+        # Strands wraps provider failures in RuntimeError; log the wrapped exception class names only.
+        causes = sorted(set(re.findall(r"\b(\w+(?:Exception|Error))\b", str(exc))) - {"RuntimeError"})
+        logger.warning("Voice session stopped (%s) causes=%s", type(exc).__name__, causes)
         try:
             await send({"type": "error", "message": "Voice session failed; please reconnect."})
         except Exception:  # noqa: BLE001 - socket already closed
