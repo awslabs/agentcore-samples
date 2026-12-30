@@ -89,7 +89,7 @@ The easiest way to deploy this solution is using our automated deployment script
 ```bash
 # Clone the repository
 git clone https://github.com/awslabs/amazon-bedrock-agentcore-samples.git
-cd 02-use-cases/A2A-multi-agent-incident-response
+cd 02-use-cases/01-conversational-agents/A2A-multi-agent-incident-response
 
 # Run the interactive deployment script
 uv run deploy.py

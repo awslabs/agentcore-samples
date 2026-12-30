@@ -516,7 +516,7 @@ def collect_deployment_parameters(account_id: str = None) -> Dict[str, Any]:
             required=True,
         ),
         # Agent directories are taken from CloudFormation defaults - not configurable
-        "monitoring_agent_directory": "monitoring_agent",
+        "monitoring_agent_directory": "monitoring_strands_agent",
         "web_search_agent_directory": "web_search_openai_agents",
         "host_agent_directory": "host_adk_agent",
     }
