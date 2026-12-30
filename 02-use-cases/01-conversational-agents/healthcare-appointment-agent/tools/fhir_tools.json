@@ -1,0 +1,60 @@
+[
+  {
+    "name": "getPatient",
+    "description": "Get a patient's name, gender and age from the EMR. Use the logged-in user's patient_id or one of their dependents' patient_ids from the session context. Does not return the date of birth.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"patient_id": {"type": "string", "description": "FHIR Patient id, e.g. pediatric-patient-001"}},
+      "required": ["patient_id"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "patient_id": {"type": "string"},
+        "given_name": {"type": "string"},
+        "name": {"type": "string"},
+        "gender": {"type": "string"},
+        "age": {"type": "string"},
+        "error": {"type": "string"}
+      }
+    }
+  },
+  {
+    "name": "verifyPatientIdentity",
+    "description": "Verify a patient's identity by the date of birth the caller states. Returns status VERIFIED or MISMATCH, never the stored date. Must succeed before immunization records or appointments of that patient can be accessed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "patient_id": {"type": "string", "description": "FHIR Patient id"},
+        "birth_date": {"type": "string", "description": "Date of birth as stated by the caller, formatted YYYY-MM-DD"}
+      },
+      "required": ["patient_id", "birth_date"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "patient_id": {"type": "string"},
+        "status": {"type": "string", "enum": ["VERIFIED", "MISMATCH"]},
+        "error": {"type": "string"}
+      }
+    }
+  },
+  {
+    "name": "searchImmunization",
+    "description": "List a patient's completed and pending (not yet given) immunizations with due dates. Requires verifyPatientIdentity for that patient first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"patient_id": {"type": "string", "description": "FHIR Patient id"}},
+      "required": ["patient_id"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "patient_id": {"type": "string"},
+        "completed": {"type": "array", "items": {"type": "object", "properties": {"vaccine": {"type": "string"}, "date": {"type": "string"}}}},
+        "pending": {"type": "array", "items": {"type": "object", "properties": {"vaccine": {"type": "string"}, "due_date": {"type": "string"}, "reason": {"type": "string"}}}},
+        "error": {"type": "string"}
+      }
+    }
+  }
+]

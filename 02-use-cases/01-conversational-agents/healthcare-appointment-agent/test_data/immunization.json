@@ -82,7 +82,7 @@
         "patient": {
           "reference": "Patient/pediatric-patient-001"
         },
-        "occurrenceDateTime": "2025-08-15",
+        "occurrenceDateTime": "{{DUE_DATE}}",
         "statusReason": {
           "coding": [
             {
@@ -111,7 +111,7 @@
         "patient": {
           "reference": "Patient/pediatric-patient-001"
         },
-        "occurrenceDateTime": "2025-08-15",
+        "occurrenceDateTime": "{{DUE_DATE}}",
         "statusReason": {
           "coding": [
             {
@@ -189,35 +189,6 @@
     {
       "resource": {
         "resourceType": "Immunization",
-        "id": "imm-009",
-        "status": "not-done",
-        "vaccineCode": {
-          "coding": [
-            {
-              "system": "http://hl7.org/fhir/sid/cvx",
-              "code": "94",
-              "display": "MMR-Varicella"
-            }
-          ]
-        },
-        "patient": {
-          "reference": "Patient/pediatric-patient-001"
-        },
-        "occurrenceDateTime": "2025-08-15",
-        "statusReason": {
-          "coding": [
-            {
-              "system": "http://terminology.hl7.org/CodeSystem/v3-ActReason",
-              "code": "PATOBJ",
-              "display": "Patient Objection"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "resource": {
-        "resourceType": "Immunization",
         "id": "imm-010",
         "status": "completed",
         "vaccineCode": {
@@ -233,6 +204,69 @@
           "reference": "Patient/pediatric-patient-001"
         },
         "occurrenceDateTime": "2024-01-15",
+        "primarySource": true
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "imm-101",
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "http://hl7.org/fhir/sid/cvx",
+              "code": "03",
+              "display": "MMR"
+            }
+          ]
+        },
+        "patient": {
+          "reference": "Patient/pediatric-patient-002"
+        },
+        "occurrenceDateTime": "2023-03-20",
+        "primarySource": true
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "imm-102",
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "http://hl7.org/fhir/sid/cvx",
+              "code": "21",
+              "display": "Varicella"
+            }
+          ]
+        },
+        "patient": {
+          "reference": "Patient/pediatric-patient-002"
+        },
+        "occurrenceDateTime": "2023-03-20",
+        "primarySource": true
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "imm-103",
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [
+            {
+              "system": "http://hl7.org/fhir/sid/cvx",
+              "code": "20",
+              "display": "DTaP"
+            }
+          ]
+        },
+        "patient": {
+          "reference": "Patient/pediatric-patient-002"
+        },
+        "occurrenceDateTime": "2022-07-15",
         "primarySource": true
       }
     }

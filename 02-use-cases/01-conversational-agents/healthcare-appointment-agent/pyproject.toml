@@ -1,0 +1,30 @@
+[project]
+name = "healthcare-voice-agent"
+version = "0.2.0"
+description = "Voice healthcare appointment agent on Amazon Bedrock AgentCore (Runtime + Gateway + Dogwood policies)."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+# Control-plane scripts and tests. The voice agent's own pins are in voice/agent/requirements.txt.
+dependencies = [
+  "boto3>=1.44.9",
+  "requests>=2.32,<3",
+  "websockets>=13,<16",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "moto[dynamodb]>=5.1"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

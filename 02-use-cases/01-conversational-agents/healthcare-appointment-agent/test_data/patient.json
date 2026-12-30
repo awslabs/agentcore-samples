@@ -46,13 +46,103 @@
             ]
           }
         ],
-        "gender": "male",
+        "gender": "female",
         "birthDate": "1985-07-10",
         "address": [
           {
             "use": "home",
             "line": [
               "123 Maple Street"
+            ],
+            "city": "Springfield",
+            "state": "IL",
+            "postalCode": "62701",
+            "country": "USA"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Patient",
+        "id": "pediatric-patient-002",
+        "active": true,
+        "name": [
+          {
+            "use": "official",
+            "family": "Garcia",
+            "given": [
+              "Sofia"
+            ]
+          }
+        ],
+        "gender": "female",
+        "birthDate": "2022-03-14",
+        "address": [
+          {
+            "use": "home",
+            "line": [
+              "48 Oak Avenue"
+            ],
+            "city": "Springfield",
+            "state": "IL",
+            "postalCode": "62701",
+            "country": "USA"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Patient",
+        "id": "adult-patient-002",
+        "active": true,
+        "name": [
+          {
+            "use": "official",
+            "family": "Garcia",
+            "given": [
+              "Maria"
+            ]
+          }
+        ],
+        "gender": "female",
+        "birthDate": "1990-11-02",
+        "address": [
+          {
+            "use": "home",
+            "line": [
+              "48 Oak Avenue"
+            ],
+            "city": "Springfield",
+            "state": "IL",
+            "postalCode": "62701",
+            "country": "USA"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Patient",
+        "id": "adult-patient-003",
+        "active": true,
+        "name": [
+          {
+            "use": "official",
+            "family": "Lee",
+            "given": [
+              "Robert"
+            ]
+          }
+        ],
+        "gender": "male",
+        "birthDate": "1979-05-21",
+        "address": [
+          {
+            "use": "home",
+            "line": [
+              "9 Pine Court"
             ],
             "city": "Springfield",
             "state": "IL",

@@ -1,0 +1,60 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "RelatedPerson",
+        "id": "rp-adult-patient-001-pediatric-patient-001",
+        "active": true,
+        "patient": {
+          "reference": "Patient/pediatric-patient-001"
+        },
+        "identifier": [
+          {
+            "system": "urn:healthcare-voice:guardian-patient-id",
+            "value": "adult-patient-001"
+          }
+        ],
+        "relationship": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/v3-RoleCode",
+                "code": "MTH",
+                "display": "mother"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "RelatedPerson",
+        "id": "rp-adult-patient-002-pediatric-patient-002",
+        "active": true,
+        "patient": {
+          "reference": "Patient/pediatric-patient-002"
+        },
+        "identifier": [
+          {
+            "system": "urn:healthcare-voice:guardian-patient-id",
+            "value": "adult-patient-002"
+          }
+        ],
+        "relationship": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/v3-RoleCode",
+                "code": "MTH",
+                "display": "mother"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
