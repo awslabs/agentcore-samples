@@ -130,6 +130,23 @@ def patient_items(patient_id: str) -> list[dict]:
     return [i for i in items if i["start_time"] >= cutoff]
 
 
+def first_patient_item(patient_id: str, condition) -> dict | None:
+    """First of the patient's items matching a filter. Pages through the GSI: a filtered
+    query page can come back empty while a later page still holds the match."""
+    kwargs = {
+        "IndexName": GSI,
+        "KeyConditionExpression": Key("patient_id").eq(patient_id),
+        "FilterExpression": condition,
+    }
+    while True:
+        page = table().query(**kwargs)
+        if page.get("Items"):
+            return page["Items"][0]
+        if "LastEvaluatedKey" not in page:
+            return None
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+
+
 def free_slots(after: datetime, count: int, patient_id: str = "", include: bool = False) -> list[str]:
     """The next `count` free clinic slots at/after `after` (excluding the patient's own slots)."""
     start = after if include and is_clinic_slot(after) else next_slot(after)
@@ -297,15 +314,9 @@ def hold_slot(args: dict) -> dict:
 def book_appointment(args: dict) -> dict:
     patient_id, hold_id = args["patient_id"], args.get("hold_id", "")
     now_epoch = int(now_utc().timestamp())
-    page = table().query(
-        IndexName=GSI,
-        KeyConditionExpression=Key("patient_id").eq(patient_id),
-        FilterExpression=Attr("hold_id").eq(hold_id),
-    )
-    items = page.get("Items", [])
-    if not items:
+    item = first_patient_item(patient_id, Attr("hold_id").eq(hold_id)) if hold_id else None
+    if item is None:
         return {"status": "FAILED", "reason": "HOLD_NOT_FOUND", "hold_id": hold_id}
-    item = items[0]
     if item["status"] == "BOOKED":
         return {"status": "BOOKED", "hold_id": hold_id, **appointment_view(item)}
     appointment_id = "appt-" + uuid.uuid4().hex[:10]
@@ -340,13 +351,9 @@ def book_appointment(args: dict) -> dict:
 
 
 def find_booking(patient_id: str, appointment_id: str) -> dict | None:
-    page = table().query(
-        IndexName=GSI,
-        KeyConditionExpression=Key("patient_id").eq(patient_id),
-        FilterExpression=Attr("appointment_id").eq(appointment_id) & Attr("status").eq("BOOKED"),
-    )
-    items = page.get("Items", [])
-    return items[0] if items else None
+    if not appointment_id:
+        return None
+    return first_patient_item(patient_id, Attr("appointment_id").eq(appointment_id) & Attr("status").eq("BOOKED"))
 
 
 def reschedule_appointment(args: dict) -> dict:

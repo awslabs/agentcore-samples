@@ -95,7 +95,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.redirect(f"{ENV['cognito_domain']}/oauth2/authorize?{query}")
         if parts.path == "/callback":
             params = parse_qs(parts.query)
-            if params.get("state", [""])[0] != STATE["state"] or "code" not in params:
+            expected, got = STATE["state"], params.get("state", [""])[0]
+            # Empty expected state: no login in progress (or the state was already used).
+            if not expected or not secrets.compare_digest(got, expected) or "code" not in params:
                 return self.send_body(b"Login failed (state mismatch)", "text/plain", 400)
             resp = requests.post(
                 f"{ENV['cognito_domain']}/oauth2/token",

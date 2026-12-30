@@ -189,3 +189,32 @@ def test_available_slots(ddb):
 
 def test_patient_id_required(ddb):
     assert call("holdSlot", start_time="2027-01-12T10:00")["reason"] == "PATIENT_ID_REQUIRED"
+
+
+def test_lookups_page_through_filtered_gsi_results(ddb, monkeypatch):
+    first = book(CHILD, "2027-01-12T09:00")
+    second = book(CHILD, "2027-01-12T15:00", vaccines=["Influenza"])
+    real_query = cal.table().query
+    calls = []
+
+    def one_item_per_page(**kwargs):
+        # Simulate DynamoDB returning a filtered page with no matches plus a LastEvaluatedKey.
+        calls.append(kwargs)
+        return real_query(Limit=1, **kwargs)
+
+    monkeypatch.setattr(cal.table(), "query", one_item_per_page)
+    moved = call(
+        "rescheduleAppointment",
+        patient_id=CHILD,
+        appointment_id=second["appointment_id"],
+        new_start_time="2027-01-13T09:00",
+    )
+    assert moved["status"] == "RESCHEDULED", moved
+    assert any("ExclusiveStartKey" in c for c in calls)
+    cancelled = call("cancelAppointment", patient_id=CHILD, appointment_id=first["appointment_id"])
+    assert cancelled["status"] == "CANCELLED"
+
+
+def test_empty_ids_are_not_found(ddb):
+    assert call("bookAppointment", patient_id=CHILD, hold_id="")["reason"] == "HOLD_NOT_FOUND"
+    assert call("cancelAppointment", patient_id=CHILD, appointment_id="")["reason"] == "APPOINTMENT_NOT_FOUND"

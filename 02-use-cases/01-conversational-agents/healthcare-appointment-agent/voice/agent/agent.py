@@ -35,6 +35,16 @@ MODEL_ID = os.environ.get("MODEL_ID", "amazon.nova-2-sonic-v1:0")
 CLINIC_TZ = os.environ.get("CLINIC_TZ", "America/Chicago")
 POLICY_SESSION_HEADER = "x-amzn-bedrock-agentcore-policy-session-id"
 VOICES = {"tiffany", "matthew", "amy", "olivia", "lupe", "carlos"}
+SAMPLE_RATES = {8000, 16000, 24000}
+
+
+def sample_rate(value) -> int:
+    """Client-supplied PCM rate, limited to rates Nova Sonic accepts (default 16 kHz)."""
+    try:
+        rate = int(value)
+    except (TypeError, ValueError):
+        return 16000
+    return rate if rate in SAMPLE_RATES else 16000
 
 
 class PolicySessionAuth(httpx.Auth):
@@ -113,8 +123,8 @@ def model_for(config: dict) -> BedrockNovaSonicModel:
         region=REGION,
         voice=voice,
         audio={
-            "input": {"sample_rate": int(config.get("input_sample_rate", 16000))},
-            "output": {"sample_rate": int(config.get("output_sample_rate", 16000))},
+            "input": {"sample_rate": sample_rate(config.get("input_sample_rate"))},
+            "output": {"sample_rate": sample_rate(config.get("output_sample_rate"))},
         },
     )
 
@@ -190,7 +200,13 @@ async def handle_websocket_session(websocket: WebSocket, bearer: str, send_outpu
             while True:
                 msg = await websocket.receive_json()
                 if msg.get("type") == "bidi_audio_input" and msg.get("format") == "pcm":
-                    return AudioDelta(format="pcm", source={"bytes": base64.b64decode(msg["audio"], validate=True)})
+                    try:
+                        audio = base64.b64decode(msg.get("audio", ""), validate=True)
+                    except (TypeError, ValueError):
+                        audio = b""  # malformed frame: drop it instead of ending the session
+                    if audio:
+                        return AudioDelta(format="pcm", source={"bytes": audio})
+                    continue
                 if msg.get("type") == "text_input" and isinstance(msg.get("text"), str):
                     return msg["text"][:2000]
                 await send({"type": "system", "message": "Expected PCM audio or text."})

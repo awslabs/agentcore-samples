@@ -103,8 +103,9 @@ def get_patient(args: dict) -> dict:
     patient = read_patient(args.get("patient_id", ""))
     given, full = display_name(patient)
     result = {"patient_id": patient["id"], "given_name": given, "name": full, "gender": patient.get("gender", "")}
-    if patient.get("birthDate"):
-        # Age only; the birth date itself is the identity-verification secret.
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", patient.get("birthDate", "")):
+        # Age only; the birth date itself is the identity-verification secret. FHIR also allows
+        # partial dates ("2019", "2019-04"); those are skipped instead of failing the lookup.
         result["age"] = age_text(date.fromisoformat(patient["birthDate"]), date.today())
     return result
 
