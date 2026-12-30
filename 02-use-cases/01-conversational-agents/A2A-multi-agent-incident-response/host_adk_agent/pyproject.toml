@@ -13,3 +13,16 @@ dependencies = [
     "litellm>=1.78.0",
     "python-dotenv>=1.1.1",
 ]
+
+[tool.uv]
+# Keep transitive dependencies on their current major (or 0.x minor).
+# Major upgrades are tracked separately and need end-to-end testing.
+constraint-dependencies = [
+    "cachetools<7",
+    "fastapi<0.120",
+    "google-cloud-storage<3",
+    "google-genai<2",
+    "openai<3",
+    "starlette<0.49",
+    "tenacity<9",
+]

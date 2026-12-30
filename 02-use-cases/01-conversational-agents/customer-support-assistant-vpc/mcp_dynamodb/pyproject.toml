@@ -10,3 +10,11 @@ dependencies = [
     "opentelemetry-api>=1.37.0",
     "opentelemetry-sdk>=1.37.0",
 ]
+
+[tool.uv]
+# Keep transitive dependencies on their current major.
+# Major upgrades are tracked separately and need end-to-end testing.
+constraint-dependencies = [
+    "cyclopts<4",
+    "rich-rst<2",
+]

@@ -4,7 +4,7 @@ a2a-sdk==0.3.24
     # via monitoring-strands-agent (pyproject.toml)
 annotated-types==0.7.0
     # via pydantic
-anyio==4.11.0
+anyio==4.14.2
     # via
     #   httpx
     #   mcp
@@ -28,7 +28,7 @@ botocore==1.40.51
     #   strands-agents
 cachetools==6.2.1
     # via google-auth
-certifi==2025.10.5
+certifi==2026.11.20
     # via
     #   httpcore
     #   httpx
@@ -39,7 +39,7 @@ charset-normalizer==3.4.4
     # via requests
 click==8.3.0
     # via uvicorn
-cryptography==46.0.5
+cryptography==46.0.7
     # via pyjwt
 docstring-parser==0.17.0
     # via strands-agents
@@ -59,17 +59,16 @@ httpx==0.28.1
     # via
     #   a2a-sdk
     #   mcp
+    #   strands-agents
 httpx-sse==0.4.3
     # via
     #   a2a-sdk
     #   mcp
-idna==3.11
+idna==3.22
     # via
     #   anyio
     #   httpx
     #   requests
-importlib-metadata==8.7.0
-    # via opentelemetry-api
 jmespath==1.0.1
     # via
     #   boto3
@@ -80,22 +79,22 @@ jsonschema==4.25.1
     #   strands-agents
 jsonschema-specifications==2025.9.1
     # via jsonschema
-mcp==1.23.0
+mcp==1.30.0
     # via strands-agents
-opentelemetry-api==1.37.0
+opentelemetry-api==1.46.2
     # via
     #   opentelemetry-instrumentation
     #   opentelemetry-instrumentation-threading
     #   opentelemetry-sdk
     #   opentelemetry-semantic-conventions
     #   strands-agents
-opentelemetry-instrumentation==0.58b0
+opentelemetry-instrumentation==0.67b2
     # via opentelemetry-instrumentation-threading
-opentelemetry-instrumentation-threading==0.58b0
+opentelemetry-instrumentation-threading==0.67b2
     # via strands-agents
-opentelemetry-sdk==1.37.0
+opentelemetry-sdk==1.46.2
     # via strands-agents
-opentelemetry-semantic-conventions==0.58b0
+opentelemetry-semantic-conventions==0.67b2
     # via
     #   opentelemetry-instrumentation
     #   opentelemetry-sdk
@@ -103,13 +102,13 @@ packaging==25.0
     # via opentelemetry-instrumentation
 proto-plus==1.26.1
     # via google-api-core
-protobuf==6.32.1
+protobuf==6.33.6
     # via
     #   a2a-sdk
     #   google-api-core
     #   googleapis-common-protos
     #   proto-plus
-pyasn1==0.6.1
+pyasn1==0.6.5
     # via
     #   pyasn1-modules
     #   rsa
@@ -128,19 +127,21 @@ pydantic-core==2.41.4
     # via pydantic
 pydantic-settings==2.11.0
     # via mcp
-pyjwt==2.11.0
+pyjwt==2.15.1
     # via mcp
 python-dateutil==2.9.0.post0
     # via botocore
-python-dotenv==1.1.1
+python-dotenv==1.2.5
     # via pydantic-settings
-python-multipart==0.0.20
+python-multipart==0.0.37
     # via mcp
+pyyaml==6.0.5
+    # via strands-agents
 referencing==0.37.0
     # via
     #   jsonschema
     #   jsonschema-specifications
-requests==2.32.5
+requests==2.34.2
     # via google-api-core
 rpds-py==0.27.1
     # via
@@ -152,18 +153,17 @@ s3transfer==0.14.0
     # via boto3
 six==1.17.0
     # via python-dateutil
-sniffio==1.3.1
-    # via anyio
 sse-starlette==3.0.2
     # via mcp
 starlette==0.49.1
     # via
     #   bedrock-agentcore
     #   mcp
-strands-agents==1.16.0
+strands-agents==1.71.0
     # via monitoring-strands-agent (pyproject.toml)
 typing-extensions==4.15.0
     # via
+    #   anyio
     #   bedrock-agentcore
     #   mcp
     #   opentelemetry-api
@@ -171,6 +171,8 @@ typing-extensions==4.15.0
     #   opentelemetry-semantic-conventions
     #   pydantic
     #   pydantic-core
+    #   referencing
+    #   starlette
     #   strands-agents
     #   typing-inspection
 typing-inspection==0.4.2
@@ -178,7 +180,7 @@ typing-inspection==0.4.2
     #   mcp
     #   pydantic
     #   pydantic-settings
-urllib3==2.6.0
+urllib3==2.8.1
     # via
     #   bedrock-agentcore
     #   botocore
@@ -194,5 +196,3 @@ wrapt==1.17.3
     # via
     #   opentelemetry-instrumentation
     #   opentelemetry-instrumentation-threading
-zipp==3.23.0
-    # via importlib-metadata
