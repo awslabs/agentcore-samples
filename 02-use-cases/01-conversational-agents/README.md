@@ -32,7 +32,7 @@ Agents that interact with users in real time through a chat or query interface. 
 | [deep-research-agent](./deep-research-agent/) | Research / Q&A | Intermediate | Runtime, Gateway (Web Search); iterative Plan → Search → Reflect → Synthesize loop with auto-provisioning |
 | [device-management-agent](./device-management-agent/) | Read-only fleet inventory | Intermediate | Gateway MCP tool, Cognito JWT, Lambda, DynamoDB |
 | [finance-personal-assistant](./finance-personal-assistant/) | Synthetic budget allocation | Beginner | Runtime, Strands agent-as-tool, Bedrock guardrails |
-| [healthcare-appointment-agent](./healthcare-appointment-agent/) | Healthcare | Intermediate | Runtime, Gateway, Policy, Observability; FHIR R4 via HealthLake |
+| [healthcare-appointment-agent](./healthcare-appointment-agent/) | Healthcare | Advanced | Runtime (voice over WebSocket, Nova 2 Sonic), Gateway, Policy (Dogwood temporal policies); FHIR R4 via HealthLake |
 | [lakehouse-agent](./lakehouse-agent/) | Data and Analytics | Advanced | Runtime, Gateway, Memory, Policy; OAuth row-level security over S3 Tables and Athena |
 | [market-trends-agent](./market-trends-agent/) | Financial Services | Advanced | Runtime, Memory, Browser, Evaluations, Optimization; personalized broker investment assistant |
 | [multi-agent-devops-triage-typescript](./multi-agent-devops-triage-typescript/) | IT / DevOps | Advanced | Runtime (HTTP + A2A), Gateway; Claude Agent SDK in TypeScript with IAM/SigV4 auth throughout |
