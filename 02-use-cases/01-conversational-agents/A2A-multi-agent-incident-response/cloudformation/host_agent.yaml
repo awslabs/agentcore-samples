@@ -127,8 +127,8 @@ Resources:
     Type: AWS::ECR::Repository
     DeletionPolicy: Delete
     Properties:
-            ImageTagMutability: IMMUTABLE
-ImageScanningConfiguration:
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
         ScanOnPush: true
       LifecyclePolicy:
         LifecyclePolicyText: |
@@ -733,8 +733,8 @@ ImageScanningConfiguration:
   AgentRuntimeLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
-            RetentionInDays: 30
-LogGroupClass: STANDARD
+      RetentionInDays: 30
+      LogGroupClass: STANDARD
       LogGroupName: !Sub "/aws/vendedlogs/bedrock-agentcore/${AgentRuntime.AgentRuntimeId}"
 
   AgentRuntimeDeliverSourceApplicationLogs:
