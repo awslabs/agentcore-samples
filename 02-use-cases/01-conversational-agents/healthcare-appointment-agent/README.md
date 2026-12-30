@@ -271,6 +271,7 @@ These behaviours were verified against the service while building the sample:
 - **Policy sessions are caller-scoped.** A new session starts with empty history (the identity check is required again) and resets the rate counters. Dogwood session limits are behavioural guardrails, not a cross-session rate limiter (see [Policy Sessions](../../../01-features/07-centralize-and-govern-your-ai-infrastructure/02-policy/03-temporal-policies/docs/sessions.md)).
 - **Gateway vended logs are optional.** `setup_gateway.py` enables CloudWatch log delivery for the gateway if the deploying identity may create the CloudWatch Logs resource policy (`logs:PutResourcePolicy`); otherwise it skips it with a warning. Policy decisions are always visible in the tool result and in the Runtime log (`policy_decision=...`).
 - **Calendar times are local wall-clock times** (America/Chicago) for a single provider. The patient double-booking check reads a GSI, which is eventually consistent; the slot itself is protected by a conditional write.
+- **No per-patient hold limit.** A verified caller can hold several free slots at once; each hold expires after 5 minutes. FHIR searches read one page (20 RelatedPerson, 100 Immunization entries), which is enough for the sample data.
 - **`USER_PASSWORD_AUTH`** is enabled on the public client only so the tests can sign in headlessly. Disable it for anything beyond a demo.
 - **This is a sample.** Add Amazon Bedrock Guardrails, audit logging of PHI access and a BAA-covered account before handling real patient data.
 
