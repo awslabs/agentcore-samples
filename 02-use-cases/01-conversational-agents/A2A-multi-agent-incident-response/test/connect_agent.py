@@ -10,7 +10,8 @@ from urllib.parse import quote
 import httpx
 import requests
 from a2a.client import A2ACardResolver, ClientConfig, ClientFactory
-from a2a.types import Message, Part, Role, TextPart
+from a2a.helpers import get_stream_response_text, new_text_message
+from a2a.types import Message, Role, SendMessageRequest
 
 from utils import get_ssm_parameter, get_aws_info, get_m2m_token_for_agent
 import sys
@@ -44,14 +45,9 @@ websearch_agent_arn = f"arn:aws:bedrock-agentcore:{region}:{account_id}:runtime/
 hostagent_agent_arn = f"arn:aws:bedrock-agentcore:{region}:{account_id}:runtime/{hostagent_agent_id}"
 
 
-def create_message(*, role: Role = Role.user, text: str) -> Message:
+def create_message(*, role: Role = Role.ROLE_USER, text: str) -> Message:
     """Create a message for A2A protocol."""
-    return Message(
-        kind="message",
-        role=role,
-        parts=[Part(TextPart(kind="text", text=text))],
-        message_id=uuid4().hex,
-    )
+    return new_text_message(text, role=role)
 
 
 def fetch_agent_card(bearer_token: str, agent_arn: str):
@@ -121,31 +117,12 @@ async def send_message(message: str, session_id: str, bearer_token: str, agent_a
         msg = create_message(text=message)
 
         # With streaming=False, this will yield exactly one result
-        async for event in client.send_message(msg):
-            if isinstance(event, Message):
-                # Extract and print text content from Message
-                for part in event.parts:
-                    if hasattr(part, "text") and part.text:
-                        print(part.text, flush=True)
-
-                return event
-            elif isinstance(event, tuple) and len(event) == 2:
-                # (Task, UpdateEvent) tuple - extract text from Task artifacts
-                task, update_event = event
-
-                # Extract text from task artifacts
-                if hasattr(task, "artifacts") and task.artifacts:
-                    for artifact in task.artifacts:
-                        if hasattr(artifact, "parts") and artifact.parts:
-                            for part in artifact.parts:
-                                # The part has a 'root' attribute containing the actual TextPart
-                                if hasattr(part, "root") and hasattr(part.root, "text"):
-                                    print(part.root.text, flush=True)
-
-                return task
-            else:
-                # Fallback for other response types
-                return event
+        async for response in client.send_message(SendMessageRequest(message=msg)):
+            # Text comes from the Message, or from the Task artifacts
+            text = get_stream_response_text(response)
+            if text:
+                print(text, flush=True)
+            return response
 
 
 def invoke_endpoint(

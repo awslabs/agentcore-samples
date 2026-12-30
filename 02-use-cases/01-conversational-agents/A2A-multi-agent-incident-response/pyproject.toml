@@ -5,7 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "a2a-sdk>=0.3.9",
-    "bedrock-agentcore>=1.0.0",
-    "pyyaml>=6.0.3",
+    "a2a-sdk>=1.4.1,<2",
+    "bedrock-agentcore>=1.30.0,<2",
+    "pyyaml>=6.0.5,<7",
 ]

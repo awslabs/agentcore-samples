@@ -1,9 +1,11 @@
-from a2a.server.apps import A2AStarletteApplication
 from a2a.server.request_handlers import DefaultRequestHandler
+from a2a.server.routes import create_agent_card_routes, create_jsonrpc_routes
 from a2a.server.tasks import InMemoryTaskStore
-from a2a.types import AgentCapabilities, AgentCard, AgentSkill
+from a2a.types import AgentCapabilities, AgentCard, AgentInterface, AgentSkill
 from agent_executor import MonitoringAgentExecutor
+from starlette.applications import Starlette
 from starlette.responses import JSONResponse
+from starlette.routing import Route
 import boto3
 import logging
 import os
@@ -37,11 +39,15 @@ host, port = "0.0.0.0", 9000
 agent_card = AgentCard(
     name="Monitoring Agent",
     description="Monitoring agent that handles CloudWatch logs, metrics, dashboards, and AWS service monitoring",
-    url=runtime_url,
+    supported_interfaces=[
+        AgentInterface(protocol_binding="JSONRPC", protocol_version="1.0", url=runtime_url),
+        # Keeps A2A v0.3 clients working against the same endpoint
+        AgentInterface(protocol_binding="JSONRPC", protocol_version="0.3", url=runtime_url),
+    ],
     version="0.3.0",
-    defaultInputModes=["text/plain"],
-    defaultOutputModes=["text/plain"],
-    capabilities=AgentCapabilities(streaming=True, pushNotifications=False),
+    default_input_modes=["text/plain"],
+    default_output_modes=["text/plain"],
+    capabilities=AgentCapabilities(streaming=True, push_notifications=False),
     skills=[
         AgentSkill(
             id="x_amz_bedrock_agentcore_search",
@@ -77,19 +83,24 @@ agent_card = AgentCard(
 )
 
 # Create request handler with executor
-request_handler = DefaultRequestHandler(agent_executor=MonitoringAgentExecutor(), task_store=InMemoryTaskStore())
-
-# Create A2A server
-server = A2AStarletteApplication(agent_card=agent_card, http_handler=request_handler)
-
-# Build the app and add health endpoint
-app = server.build()
+request_handler = DefaultRequestHandler(
+    agent_executor=MonitoringAgentExecutor(), task_store=InMemoryTaskStore(), agent_card=agent_card
+)
 
 
-@app.route("/ping", methods=["GET"])
 async def ping(request):
     """Ping endpoint"""
     return JSONResponse({"status": "healthy"})
+
+
+# Create A2A server with agent card, JSON-RPC and health routes
+app = Starlette(
+    routes=[
+        *create_agent_card_routes(agent_card),
+        *create_jsonrpc_routes(request_handler, rpc_url="/", enable_v0_3_compat=True),
+        Route("/ping", ping, methods=["GET"]),
+    ]
+)
 
 
 logger.info("✅ A2A Server configured")
