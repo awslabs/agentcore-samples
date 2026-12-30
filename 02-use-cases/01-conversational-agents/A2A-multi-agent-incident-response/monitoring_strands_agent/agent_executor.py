@@ -18,13 +18,15 @@ class MonitoringAgentExecutor(AgentExecutor):
 
     def __init__(self):
         """Initialize the executor"""
-        self._agent = None
+        # One agent per (actor, session) so memory and gateway calls stay bound to that session
+        self._agents = {}
         self._active_tasks = {}
         logger.info("MonitoringAgentExecutor initialized")
 
     async def _get_agent(self, session_id: str, actor_id: str, workload_token: str):
-        """Get or create the agent instance"""
-        if self._agent is None:
+        """Get or create the agent instance for this actor and session"""
+        agent_key = (actor_id, session_id)
+        if agent_key not in self._agents:
             logger.info("Creating monitoring agent...")
 
             # Get configuration from environment
@@ -36,7 +38,7 @@ class MonitoringAgentExecutor(AgentExecutor):
                 raise RuntimeError("Missing required environment variables: MEMORY_ID or MCP_REGION")
 
             # Create agent instance
-            self._agent = MonitoringAgent(
+            self._agents[agent_key] = MonitoringAgent(
                 memory_id=memory_id,
                 model_id=model_id,
                 region_name=region_name,
@@ -46,7 +48,7 @@ class MonitoringAgentExecutor(AgentExecutor):
             )
             logger.info("Monitoring agent created successfully")
 
-        return self._agent
+        return self._agents[agent_key]
 
     async def _execute_streaming(
         self,
