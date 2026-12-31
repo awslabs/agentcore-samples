@@ -25,10 +25,7 @@ import type {
 	SchemaOutput,
 } from "@modelcontextprotocol/sdk/server/zod-compat.js";
 import { SESSION_KEYS, getServerSpecificKey } from "./lib/constants";
-import {
-	getPreregisteredClientSecretFromSessionStorage,
-	getScopeFromSessionStorage,
-} from "./lib/auth";
+import { getPreregisteredClientSecretFromSessionStorage } from "./lib/auth";
 import {
 	hasValidMetaName,
 	hasValidMetaPrefix,
@@ -223,8 +220,10 @@ const App = () => {
 	// OAuth scope and client secret are kept in sessionStorage only (this tab,
 	// cleared when it closes), never in localStorage. They are restored here so
 	// the values survive the OAuth redirect back to /oauth/callback.
+	// The scope uses its own key so only the user's input is restored, not the
+	// scope auto-discovered by useConnection.
 	const [oauthScope, setOauthScope] = useState<string>(
-		() => getScopeFromSessionStorage(sseUrl) || "",
+		() => sessionStorage.getItem("lastOauthScope") || "",
 	);
 
 	const [oauthClientSecret, setOauthClientSecret] = useState<string>(
@@ -653,6 +652,10 @@ const App = () => {
 	useEffect(() => {
 		localStorage.setItem("lastOauthClientId", oauthClientId);
 	}, [oauthClientId]);
+
+	useEffect(() => {
+		sessionStorage.setItem("lastOauthScope", oauthScope);
+	}, [oauthScope]);
 
 	// Remove values persisted by earlier versions
 	useEffect(() => {

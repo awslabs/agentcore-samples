@@ -37,6 +37,14 @@ def clean_aws_error_message(error_message: str) -> str:
     if "ResourceNotFoundException" in error_message or "not found" in error_message.lower():
         return "Resource not found. Please verify the Memory ID exists and is accessible."
 
+    if (
+        "ExpiredToken" in error_message
+        or "Unable to locate credentials" in error_message
+        or "UnrecognizedClientException" in error_message
+        or "InvalidClientTokenId" in error_message
+    ):
+        return "AWS credentials are missing, invalid or expired. Refresh your AWS credentials and restart the backend."
+
     if "ValidationException" in error_message:
         return "Invalid request parameters. Please check your Memory ID format."
 
@@ -437,6 +445,8 @@ async def get_short_term_memory(query: ShortTermMemoryQuery):
             },
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error getting short-term memory: {e}")
         clean_error = clean_aws_error_message(str(e))
@@ -537,6 +547,8 @@ async def search_event_by_id(query: EventSearchQuery):
             "searched_combinations": len(actor_ids_to_try) * len(session_ids_to_try),
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error searching for event: {e}")
         clean_error = clean_aws_error_message(str(e))
@@ -650,6 +662,8 @@ async def get_event_by_id(query: EventQuery):
                 clean_error = clean_aws_error_message(str(e))
                 raise HTTPException(status_code=500, detail=f"Failed to retrieve event: {clean_error}")
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error getting event by ID: {e}")
         clean_error = clean_aws_error_message(str(e))
@@ -742,6 +756,8 @@ async def list_namespaces_old(query: MemoryQuery):
                     detail=f"Failed to get memory strategies: {clean_error}",
                 )
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error listing namespaces: {e}")
         clean_error = clean_aws_error_message(str(e))
@@ -897,6 +913,8 @@ async def get_long_term_memory(query: LongTermMemoryQuery):
             "memory_id": memory_id,
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error getting long-term memory: {e}")
         clean_error = clean_aws_error_message(str(e))
@@ -1010,6 +1028,8 @@ async def get_memory_entries(query: MemoryQuery):
             "memory_id": memory_id,
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error listing memory records: {e}")
         clean_error = clean_aws_error_message(str(e))
@@ -1188,6 +1208,8 @@ async def list_namespaces_v2(query: ListNamespacesQuery):
                     "error": f"Both get_memory_strategies and fallback failed: {clean_aws_error_message(str(e))} / {clean_aws_error_message(str(e2))}",
                 }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error listing namespaces: {e}")
         clean_error = clean_aws_error_message(str(e))
@@ -1226,6 +1248,8 @@ async def validate_memory_id(query: MemoryIdValidationQuery):
                 "message": f"Memory ID validation failed: {clean_aws_error_message(str(e))}",
             }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error validating memory ID: {e}")
         clean_error = clean_aws_error_message(str(e))
@@ -1279,6 +1303,8 @@ async def search_memory_entries(query: SearchMemoryEntriesQuery):
             "total_count": 0,
             "message": "Search functionality not fully implemented. Use the Long-Term Memory tab with specific namespaces for better results.",
         }
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error searching memory entries: {e}")
         clean_error = clean_aws_error_message(str(e))
@@ -1363,6 +1389,8 @@ async def list_namespaces(request: dict):
             clean_error = clean_aws_error_message(str(e))
             raise HTTPException(status_code=500, detail=f"Failed to get namespaces: {clean_error}")
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error listing namespaces: {e}")
         clean_error = clean_aws_error_message(str(e))
