@@ -918,6 +918,8 @@ Resources:
       RequestHeaderConfiguration :
         RequestHeaderAllowlist: 
           - X-Amzn-Bedrock-AgentCore-Runtime-Custom-Actorid
+          # A2A 1.0 servers treat a request without this header as A2A 0.3
+          - A2A-Version
       AuthorizerConfiguration:
         CustomJWTAuthorizer:
           DiscoveryUrl:
