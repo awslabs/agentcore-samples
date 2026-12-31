@@ -3,15 +3,9 @@ import logging
 from a2a.server.agent_execution import AgentExecutor, RequestContext
 from a2a.server.events import EventQueue
 from a2a.server.tasks import TaskUpdater
-from a2a.types import (
-    InternalError,
-    InvalidParamsError,
-    Part,
-    TaskState,
-    TextPart,
-)
-from a2a.utils import new_agent_text_message, new_task
-from a2a.utils.errors import ServerError
+from a2a.helpers import new_task_from_user_message, new_text_message
+from a2a.types import Part, TaskState
+from a2a.utils.errors import A2AError, InternalError, InvalidParamsError
 from agent import _call_agent_stream, create_agent
 from openai.types.responses import ResponseTextDeltaEvent
 
@@ -62,11 +56,11 @@ class WebSearchAgentExecutor(AgentExecutor):
                             logger.debug(f"Text delta: {text_chunk}")
                             # Send incremental update
                             await updater.update_status(
-                                TaskState.working,
-                                new_agent_text_message(
+                                TaskState.TASK_STATE_WORKING,
+                                new_text_message(
                                     accumulated_text,
-                                    updater.context_id,
-                                    updater.task_id,
+                                    context_id=updater.context_id,
+                                    task_id=updater.task_id,
                                 ),
                             )
 
@@ -77,7 +71,7 @@ class WebSearchAgentExecutor(AgentExecutor):
             # Add final result as artifact
             if accumulated_text:
                 await updater.add_artifact(
-                    [Part(root=TextPart(text=accumulated_text))],
+                    [Part(text=accumulated_text)],
                     name="agent_response",
                 )
 
@@ -103,13 +97,13 @@ class WebSearchAgentExecutor(AgentExecutor):
             session_id = headers.get("x-amzn-bedrock-agentcore-runtime-session-id")
             actor_id = headers.get("x-amzn-bedrock-agentcore-runtime-custom-actorid")
         if not actor_id or not session_id:
-            raise ServerError(error=InvalidParamsError())
+            raise InvalidParamsError()
 
         # Get or create task
         task = context.current_task
         if not task:
             logger.info("No current task, creating new task")
-            task = new_task(context.message)  # type: ignore
+            task = new_task_from_user_message(context.message)
             await event_queue.enqueue_event(task)
 
         updater = TaskUpdater(event_queue, task.id, task.context_id)
@@ -122,7 +116,7 @@ class WebSearchAgentExecutor(AgentExecutor):
             user_message = context.get_user_input()
             if not user_message:
                 logger.error("No user message found in context")
-                raise ServerError(error=InvalidParamsError())
+                raise InvalidParamsError()
 
             # Get the agent instance
             agent = await self._get_agent(session_id=session_id, actor_id=actor_id)
@@ -136,12 +130,12 @@ class WebSearchAgentExecutor(AgentExecutor):
 
             logger.info(f"Task {task_id} completed successfully")
 
-        except ServerError:
-            # Re-raise ServerError as-is
+        except A2AError:
+            # Re-raise A2A errors as-is
             raise
         except Exception as e:
             logger.warning("Task execution failed (%s)", type(e).__name__)
-            raise ServerError(error=InternalError()) from e
+            raise InternalError() from e
         finally:
             # Clean up task from active tasks
             self._active_tasks.pop(task_id, None)
@@ -171,4 +165,4 @@ class WebSearchAgentExecutor(AgentExecutor):
 
         except Exception as e:
             logger.warning("Task cancellation failed (%s)", type(e).__name__)
-            raise ServerError(error=InternalError()) from e
+            raise InternalError() from e

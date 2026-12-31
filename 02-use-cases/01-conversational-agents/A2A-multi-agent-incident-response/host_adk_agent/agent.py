@@ -1,8 +1,9 @@
 from a2a.client import ClientConfig, ClientFactory
-from a2a.types import TransportProtocol
+from a2a.utils import TransportProtocol
 from bedrock_agentcore.identity.auth import requires_access_token
 from google.adk.agents.llm_agent import Agent
 from google.adk.agents.remote_a2a_agent import RemoteA2aAgent
+from google.protobuf.json_format import MessageToDict
 from prompt import SYSTEM_PROMPT
 from urllib.parse import quote
 import httpx
@@ -10,7 +11,7 @@ import os
 import uuid
 
 IS_DOCKER = os.getenv("DOCKER_CONTAINER", "0") == "1"
-GOOGLE_MODEL_ID = os.getenv("GOOGLE_MODEL_ID", "gemini-2.5-flash")
+GOOGLE_MODEL_ID = os.getenv("GOOGLE_MODEL_ID", "gemini-3.5-flash")
 
 if IS_DOCKER:
     from utils import get_ssm_parameter, get_aws_info
@@ -58,55 +59,24 @@ def _create_client_factory(provider_name: str, session_id: str, actor_id: str):
 
         return _create_client()
 
-    class LazyClientFactory:
+    def _client_config(httpx_client: httpx.AsyncClient) -> ClientConfig:
+        return ClientConfig(
+            httpx_client=httpx_client,
+            streaming=False,
+            supported_protocol_bindings=[TransportProtocol.JSONRPC],
+        )
+
+    class LazyClientFactory(ClientFactory):
         """Factory that creates fresh httpx clients on each create() call."""
 
         def __init__(self):
-            # Create an authenticated httpx client for agent card resolution
-            # This will be used by RemoteA2aAgent._ensure_httpx_client()
-            initial_client = _get_authenticated_client()
+            # Authenticated httpx client used by RemoteA2aAgent for agent card resolution
+            super().__init__(config=_client_config(_get_authenticated_client()))
 
-            base_config = ClientConfig(
-                httpx_client=initial_client,
-                streaming=False,
-                supported_transports=[TransportProtocol.jsonrpc],
-            )
-            self._base_factory = ClientFactory(config=base_config)
-
-        @property
-        def _config(self):
-            """Expose _config for RemoteA2aAgent."""
-            return self._base_factory._config
-
-        @property
-        def _registry(self):
-            """Expose _registry for RemoteA2aAgent."""
-            return self._base_factory._registry
-
-        @property
-        def _consumers(self):
-            """Expose _consumers for RemoteA2aAgent."""
-            return self._base_factory._consumers
-
-        def register(self, label, generator):
-            """Forward register calls to base factory."""
-            return self._base_factory.register(label, generator)
-
-        def create(self, agent_card):
-            """Create a fresh httpx client in current event loop and return A2AClient."""
-            # Create fresh httpx client in the current event loop context
-            httpx_client = _get_authenticated_client()
-
-            # Create new config with fresh client
-            fresh_config = ClientConfig(
-                httpx_client=httpx_client,
-                streaming=False,
-                supported_transports=[TransportProtocol.jsonrpc],
-            )
-
-            # Create a new factory with the fresh client and delegate to it
-            fresh_factory = ClientFactory(config=fresh_config)
-            return fresh_factory.create(agent_card)
+        def create(self, card, interceptors=None):
+            """Create a fresh httpx client in current event loop and return A2A Client."""
+            fresh_factory = ClientFactory(config=_client_config(_get_authenticated_client()))
+            return fresh_factory.create(card, interceptors=interceptors)
 
     return LazyClientFactory()
 
@@ -182,7 +152,7 @@ async def get_agent_and_card(session_id: str, actor_id: str):
 
                 if hasattr(agent, "_agent_card") and agent._agent_card:
                     card = agent._agent_card
-                    agent_data["agent_card"] = card.model_dump(exclude_none=True)
+                    agent_data["agent_card"] = MessageToDict(card)
 
             agents_info[agent.name] = agent_data
 

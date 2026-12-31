@@ -16,8 +16,8 @@ A comprehensive implementation of the [Agent-to-Agent (A2A)](https://a2a-protoco
 > **Default Models**
 >
 > This solution uses the following AI models by default:
-> - **Host Agent (Google ADK)**: `gemini-2.5-flash`
-> - **Monitoring Agent (Strands)**: `global.anthropic.claude-sonnet-4-5-20250929-v1:0` (Amazon Bedrock)
+> - **Host Agent (Google ADK)**: `gemini-3.5-flash`
+> - **Monitoring Agent (Strands)**: `global.anthropic.claude-sonnet-5-5` (Amazon Bedrock)
 > - **Web Search Agent (OpenAI)**: `gpt-4o-2024-08-06`
 >
 > These models can be customized during deployment. The deployment script will prompt you to specify different model IDs if needed.
@@ -89,7 +89,7 @@ The easiest way to deploy this solution is using our automated deployment script
 ```bash
 # Clone the repository
 git clone https://github.com/awslabs/amazon-bedrock-agentcore-samples.git
-cd 02-use-cases/A2A-multi-agent-incident-response
+cd 02-use-cases/01-conversational-agents/A2A-multi-agent-incident-response
 
 # Run the interactive deployment script
 uv run deploy.py

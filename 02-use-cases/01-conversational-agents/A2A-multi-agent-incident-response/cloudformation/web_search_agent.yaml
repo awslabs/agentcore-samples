@@ -149,8 +149,8 @@ Resources:
     Type: AWS::ECR::Repository
     DeletionPolicy: Delete
     Properties:
-            ImageTagMutability: IMMUTABLE
-ImageScanningConfiguration:
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
         ScanOnPush: true
       LifecyclePolicy:
         LifecyclePolicyText: |
@@ -256,7 +256,7 @@ ImageScanningConfiguration:
                 - pwd
                 - ls -la
                 - echo "Navigating to agent directory..."
-                - cd 02-use-cases/A2A-multi-agent-incident-response/
+                - cd 02-use-cases/01-conversational-agents/A2A-multi-agent-incident-response/
                 - cd ${AGENT_DIRECTORY}
                 - echo "Contents of agent directory:"
                 - ls -la
@@ -898,6 +898,8 @@ ImageScanningConfiguration:
       RequestHeaderConfiguration :
         RequestHeaderAllowlist: 
           - X-Amzn-Bedrock-AgentCore-Runtime-Custom-Actorid
+          # A2A 1.0 servers treat a request without this header as A2A 0.3
+          - A2A-Version
       AuthorizerConfiguration:
         CustomJWTAuthorizer:
           DiscoveryUrl:
@@ -916,8 +918,8 @@ ImageScanningConfiguration:
   AgentRuntimeLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
-            RetentionInDays: 30
-LogGroupClass: STANDARD
+      RetentionInDays: 30
+      LogGroupClass: STANDARD
       LogGroupName: !Sub "/aws/vendedlogs/bedrock-agentcore/${AgentRuntime.AgentRuntimeId}"
 
   AgentRuntimeDeliverSourceApplicationLogs:

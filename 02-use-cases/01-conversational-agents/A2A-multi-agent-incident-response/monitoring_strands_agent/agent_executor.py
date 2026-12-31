@@ -1,15 +1,9 @@
 from a2a.server.agent_execution import AgentExecutor, RequestContext
 from a2a.server.events import EventQueue
 from a2a.server.tasks import TaskUpdater
-from a2a.types import (
-    InternalError,
-    InvalidParamsError,
-    Part,
-    TaskState,
-    TextPart,
-)
-from a2a.utils import new_agent_text_message, new_task
-from a2a.utils.errors import ServerError
+from a2a.helpers import new_task_from_user_message, new_text_message
+from a2a.types import Part, TaskState
+from a2a.utils.errors import A2AError, InternalError, InvalidParamsError
 import logging
 import os
 from agent import MonitoringAgent
@@ -24,13 +18,15 @@ class MonitoringAgentExecutor(AgentExecutor):
 
     def __init__(self):
         """Initialize the executor"""
-        self._agent = None
+        # One agent per (actor, session) so memory and gateway calls stay bound to that session
+        self._agents = {}
         self._active_tasks = {}
         logger.info("MonitoringAgentExecutor initialized")
 
     async def _get_agent(self, session_id: str, actor_id: str, workload_token: str):
-        """Get or create the agent instance"""
-        if self._agent is None:
+        """Get or create the agent instance for this actor and session"""
+        agent_key = (actor_id, session_id)
+        if agent_key not in self._agents:
             logger.info("Creating monitoring agent...")
 
             # Get configuration from environment
@@ -42,7 +38,7 @@ class MonitoringAgentExecutor(AgentExecutor):
                 raise RuntimeError("Missing required environment variables: MEMORY_ID or MCP_REGION")
 
             # Create agent instance
-            self._agent = MonitoringAgent(
+            self._agents[agent_key] = MonitoringAgent(
                 memory_id=memory_id,
                 model_id=model_id,
                 region_name=region_name,
@@ -52,7 +48,7 @@ class MonitoringAgentExecutor(AgentExecutor):
             )
             logger.info("Monitoring agent created successfully")
 
-        return self._agent
+        return self._agents[agent_key]
 
     async def _execute_streaming(
         self,
@@ -85,18 +81,18 @@ class MonitoringAgentExecutor(AgentExecutor):
                     accumulated_text += content
                     # Send incremental update
                     await updater.update_status(
-                        TaskState.working,
-                        new_agent_text_message(
+                        TaskState.TASK_STATE_WORKING,
+                        new_text_message(
                             accumulated_text,
-                            updater.context_id,
-                            updater.task_id,
+                            context_id=updater.context_id,
+                            task_id=updater.task_id,
                         ),
                     )
 
             # Add final result as artifact
             if accumulated_text:
                 await updater.add_artifact(
-                    [Part(root=TextPart(text=accumulated_text))],
+                    [Part(text=accumulated_text)],
                     name="agent_response",
                 )
 
@@ -127,21 +123,21 @@ class MonitoringAgentExecutor(AgentExecutor):
 
         if not actor_id:
             logger.error("Actor ID is not set")
-            raise ServerError(error=InvalidParamsError())
+            raise InvalidParamsError()
 
         if not session_id:
             logger.error("Session ID is not set")
-            raise ServerError(error=InvalidParamsError())
+            raise InvalidParamsError()
 
         if not workload_token:
             logger.error("Workload token is not set")
-            raise ServerError(error=InvalidParamsError())
+            raise InvalidParamsError()
 
         # Get or create task
         task = context.current_task
         if not task:
             logger.info("No current task, creating new task")
-            task = new_task(context.message)  # type: ignore
+            task = new_task_from_user_message(context.message)
             await event_queue.enqueue_event(task)
 
         updater = TaskUpdater(event_queue, task.id, task.context_id)
@@ -154,7 +150,7 @@ class MonitoringAgentExecutor(AgentExecutor):
             user_message = context.get_user_input()
             if not user_message:
                 logger.error("No user message found in context")
-                raise ServerError(error=InvalidParamsError())
+                raise InvalidParamsError()
 
             logger.info(f"User message: '{user_message}'")
 
@@ -170,12 +166,12 @@ class MonitoringAgentExecutor(AgentExecutor):
 
             logger.info(f"Task {task_id} completed successfully")
 
-        except ServerError:
-            # Re-raise ServerError as-is
+        except A2AError:
+            # Re-raise A2A errors as-is
             raise
         except Exception as e:
             logger.error(f"Error executing task {task_id}: {e}", exc_info=True)
-            raise ServerError(error=InternalError()) from e
+            raise InternalError() from e
         finally:
             # Clean up task from active tasks
             self._active_tasks.pop(task_id, None)
@@ -205,4 +201,4 @@ class MonitoringAgentExecutor(AgentExecutor):
 
         except Exception as e:
             logger.error(f"Error cancelling task {task_id}: {e}", exc_info=True)
-            raise ServerError(error=InternalError()) from e
+            raise InternalError() from e

@@ -35,7 +35,7 @@ class SearchRuntimeTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn("websearch", [skill["id"] for skill in card["skills"]])
 
     async def test_request_local_memory_binding(self):
-        from a2a.utils.errors import ServerError
+        from a2a.utils.errors import InvalidParamsError
         from agent_executor import WebSearchAgentExecutor
 
         executor = WebSearchAgentExecutor()
@@ -55,7 +55,7 @@ class SearchRuntimeTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(
                     memory.retrieve_memories.call_args.kwargs["namespace"], f"/summaries/{actor}/{actor}-session"
                 )
-        with self.assertRaises(ServerError):
+        with self.assertRaises(InvalidParamsError):
             await executor.execute(SimpleNamespace(call_context=None), None)
 
     async def test_search_tool(self):

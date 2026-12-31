@@ -263,7 +263,7 @@ Resources:
                 - pwd
                 - ls -la
                 - echo "Navigating to agent directory..."
-                - cd 02-use-cases/A2A-multi-agent-incident-response/
+                - cd 02-use-cases/01-conversational-agents/A2A-multi-agent-incident-response/
                 - cd ${AGENT_DIRECTORY}
                 - echo "Contents of agent directory:"
                 - ls -la
@@ -918,6 +918,8 @@ Resources:
       RequestHeaderConfiguration :
         RequestHeaderAllowlist: 
           - X-Amzn-Bedrock-AgentCore-Runtime-Custom-Actorid
+          # A2A 1.0 servers treat a request without this header as A2A 0.3
+          - A2A-Version
       AuthorizerConfiguration:
         CustomJWTAuthorizer:
           DiscoveryUrl:

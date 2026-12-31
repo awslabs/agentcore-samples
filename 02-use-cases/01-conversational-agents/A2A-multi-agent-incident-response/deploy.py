@@ -386,10 +386,10 @@ def collect_deployment_parameters(account_id: str = None) -> Dict[str, Any]:
             default=(
                 existing_config.get("aws", {}).get(
                     "bedrock_model_id",
-                    "global.anthropic.claude-sonnet-4-5-20250929-v1:0",
+                    "global.anthropic.claude-sonnet-5-5",
                 )
                 if use_existing
-                else "global.anthropic.claude-sonnet-4-5-20250929-v1:0"
+                else "global.anthropic.claude-sonnet-5-5"
             ),
             required=True,
         ),
@@ -516,7 +516,7 @@ def collect_deployment_parameters(account_id: str = None) -> Dict[str, Any]:
             required=True,
         ),
         # Agent directories are taken from CloudFormation defaults - not configurable
-        "monitoring_agent_directory": "monitoring_agent",
+        "monitoring_agent_directory": "monitoring_strands_agent",
         "web_search_agent_directory": "web_search_openai_agents",
         "host_agent_directory": "host_adk_agent",
     }
@@ -557,9 +557,9 @@ def collect_deployment_parameters(account_id: str = None) -> Dict[str, Any]:
             "google_model": get_input(
                 "Google Model ID",
                 default=(
-                    existing_config.get("api_keys", {}).get("google_model", "gemini-2.5-flash")
+                    existing_config.get("api_keys", {}).get("google_model", "gemini-3.5-flash")
                     if use_existing
-                    else "gemini-2.5-flash"
+                    else "gemini-3.5-flash"
                 ),
                 required=True,
             ),
