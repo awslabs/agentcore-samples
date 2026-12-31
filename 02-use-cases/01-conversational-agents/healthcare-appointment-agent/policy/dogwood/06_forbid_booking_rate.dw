@@ -1,0 +1,18 @@
+// Rule 6: at most 3 bookings per session per hour; the 4th bookAppointment is refused.
+// Counts successful bookings (::response with status BOOKED). Counting ::request events would
+// also count calls that other policies already denied (observed behaviour), so a few rejected
+// attempts with a made-up hold_id would lock out a legitimate booking.
+forbid(
+  principal,
+  action == AgentCore::Action::"CalendarTools___bookAppointment",
+  resource == {{GATEWAY}}
+)
+when temporal {
+  count for (t: Timepoint).
+    where (formerly within 1h (
+      AgentCore::Action::"CalendarTools___bookAppointment"::response{
+        eventResource: resource,
+        output.status: "BOOKED"
+      } && tp(t)
+    )) >= 3
+};

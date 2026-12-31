@@ -1,0 +1,149 @@
+[
+  {
+    "name": "getAvailableSlots",
+    "description": "List Dr. Maya Patel's free 30-minute appointment slots on a date (clinic hours Mon-Fri 09:00-17:00, clinic local time).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"date": {"type": "string", "description": "Date formatted YYYY-MM-DD"}},
+      "required": ["date"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "provider_name": {"type": "string"},
+        "date": {"type": "string"},
+        "slots": {"type": "array", "items": {"type": "string"}},
+        "next_available": {"type": "array", "items": {"type": "string"}},
+        "status": {"type": "string"},
+        "reason": {"type": "string"}
+      }
+    }
+  },
+  {
+    "name": "getPatientAppointments",
+    "description": "List a patient's upcoming appointments and active holds with Dr. Patel.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"patient_id": {"type": "string", "description": "FHIR Patient id"}},
+      "required": ["patient_id"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "patient_id": {"type": "string"},
+        "appointments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "appointment_id": {"type": "string"},
+              "start_time": {"type": "string"},
+              "status": {"type": "string"},
+              "vaccines": {"type": "array", "items": {"type": "string"}},
+              "provider_name": {"type": "string"}
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "holdSlot",
+    "description": "Temporarily hold (5 minutes) a 30-minute slot for a patient's vaccination. Returns status HELD with a hold_id, or CONFLICT with a reason (SLOT_TAKEN, PATIENT_DOUBLE_BOOKED, ALREADY_SCHEDULED_FOR_VACCINE) and up to 3 alternative start times, or INVALID. A hold is not a booking.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "patient_id": {"type": "string", "description": "FHIR Patient id"},
+        "start_time": {"type": "string", "description": "Clinic local start time formatted YYYY-MM-DDTHH:MM, on the hour or half hour"},
+        "vaccines": {"type": "array", "items": {"type": "string"}, "description": "Vaccines to give, e.g. [\"MMR\", \"Varicella\"]"}
+      },
+      "required": ["patient_id", "start_time", "vaccines"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "status": {"type": "string", "description": "One of HELD, CONFLICT, INVALID"},
+        "hold_id": {"type": "string"},
+        "start_time": {"type": "string"},
+        "expires_at": {"type": "integer"},
+        "provider_name": {"type": "string"},
+        "reason": {"type": "string"},
+        "alternatives": {"type": "array", "items": {"type": "string"}},
+        "conflicting_appointment_id": {"type": "string"},
+        "conflicting_start_time": {"type": "string"},
+        "conflicting_vaccines": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  },
+  {
+    "name": "bookAppointment",
+    "description": "Confirm a held slot as a booked appointment. Only call after the caller has explicitly confirmed this exact slot. hold_id must come from a holdSlot result for the same patient.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "patient_id": {"type": "string", "description": "FHIR Patient id"},
+        "hold_id": {"type": "string", "description": "hold_id returned by holdSlot"}
+      },
+      "required": ["patient_id", "hold_id"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "status": {"type": "string", "description": "One of BOOKED, FAILED"},
+        "hold_id": {"type": "string"},
+        "appointment_id": {"type": "string"},
+        "start_time": {"type": "string"},
+        "vaccines": {"type": "array", "items": {"type": "string"}},
+        "provider_name": {"type": "string"},
+        "reason": {"type": "string"}
+      }
+    }
+  },
+  {
+    "name": "rescheduleAppointment",
+    "description": "Move an existing booked appointment to a new start time atomically. Only call after the caller has explicitly confirmed the new slot.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "patient_id": {"type": "string", "description": "FHIR Patient id"},
+        "appointment_id": {"type": "string", "description": "appointment_id of the existing booking"},
+        "new_start_time": {"type": "string", "description": "Clinic local start time formatted YYYY-MM-DDTHH:MM"}
+      },
+      "required": ["patient_id", "appointment_id", "new_start_time"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "status": {"type": "string", "description": "One of RESCHEDULED, CONFLICT, FAILED, INVALID"},
+        "appointment_id": {"type": "string"},
+        "previous_start_time": {"type": "string"},
+        "start_time": {"type": "string"},
+        "vaccines": {"type": "array", "items": {"type": "string"}},
+        "provider_name": {"type": "string"},
+        "reason": {"type": "string"},
+        "alternatives": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  },
+  {
+    "name": "cancelAppointment",
+    "description": "Cancel a patient's booked appointment. Only call after the caller has explicitly confirmed the cancellation.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "patient_id": {"type": "string", "description": "FHIR Patient id"},
+        "appointment_id": {"type": "string", "description": "appointment_id of the booking"}
+      },
+      "required": ["patient_id", "appointment_id"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "status": {"type": "string", "description": "One of CANCELLED, FAILED"},
+        "appointment_id": {"type": "string"},
+        "start_time": {"type": "string"},
+        "reason": {"type": "string"}
+      }
+    }
+  }
+]

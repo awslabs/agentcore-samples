@@ -1,578 +1,366 @@
 AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Healthcare voice appointment agent - HealthLake FHIR store, Cognito user pool (PKCE web client,
+  pre-token claims), FHIR and calendar tool Lambdas for AgentCore Gateway, DynamoDB doctor calendar,
+  and the IAM roles for the Gateway and the voice Runtime.
+
 Parameters:
-  LambdaS3Bucket:
-    Description: The name of S3 bucket which contains lambda code
+  ArtifactBucket:
     Type: String
-  LambdaS3Key:
-    Description: The S3 object key which contains lambda code in zip format
+    Description: S3 bucket holding the Lambda zips (created by deploy_infra.py)
+  FhirToolsKey:
     Type: String
-  ApiName:
+  CalendarToolsKey:
     Type: String
-    Default: 'HCLRestAPI'
-    Description: 'Name for the REST API'
-  StageName:
+  PreTokenKey:
     Type: String
-    Default: 'dev'
-    Description: 'Stage name for API deployment'
-  UserPoolName:
+  CallbackUrl:
     Type: String
-    Default: 'MyUserPool'
-    Description: 'Name of the Cognito User Pool'
-  AppClientName:
-    Type: String
-    Default: 'MyAppClient'
-    Description: 'Name of the Cognito User Pool Application Client'
+    Default: http://localhost:8765/callback
+    Description: OAuth redirect URI of the local voice client (loopback PKCE login)
+
 Resources:
-  IAMRoleLambda:
-    Type: AWS::IAM::Role
-    Properties:
-      Path: /service-role/
-      ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
-      MaxSessionDuration: 3600
-      RoleName: !Join
-        - '-'
-        - - 'lambda-iam-role'
-          - !Select
-            - 2
-            - !Split
-              - '/'
-              - !Ref 'AWS::StackId'
-      Policies:
-        - PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-              - Resource: '*'
-                Action:
-                  - healthlake:CreateResource
-                  - healthlake:StartFHIRExportJob
-                  - healthlake:ReadResource
-                  - healthlake:StartFHIRImportJob
-                  - healthlake:DeleteResource
-                  - healthlake:ProcessBundle
-                  - healthlake:SearchWithGet
-                  - healthlake:StartFHIRExportJobWithGet
-                  - healthlake:SearchWithPost
-                  - healthlake:StartFHIRExportJobWithPost
-                  - healthlake:UpdateResource
-                  - healthlake:SearchEverything
-                Effect: Allow
-                Sid: VisualEditor0
-          PolicyName: HealthLakeAccess
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Action: sts:AssumeRole
-            Effect: Allow
-            Principal:
-              Service: lambda.amazonaws.com
-
-  IAMRoleLambdaAPIGWognito:
-    Type: AWS::IAM::Role
-    Properties:
-      Path: /service-role/
-      ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
-        - arn:aws:iam::aws:policy/AmazonAPIGatewayAdministrator
-      MaxSessionDuration: 3600
-      RoleName: !Join
-        - '-'
-        - - 'lambda-iam-role-apicognito'
-          - !Select
-            - 2
-            - !Split
-              - '/'
-              - !Ref 'AWS::StackId'
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Action: sts:AssumeRole
-            Effect: Allow
-            Principal:
-              Service: lambda.amazonaws.com
-
-  IAMRolePrimitives:
-    Type: AWS::IAM::Role
-    Properties:
-      Path: /service-role/
-      ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/AWSLambda_FullAccess
-        - arn:aws:iam::aws:policy/AWSKeyManagementServicePowerUser
-      Policies:
-        - PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-              - Resource: '*'
-                Action:
-                  - bedrock-agentcore:*
-                  - agent-credential-provider:*
-                  - secretsmanager:GetSecretValue
-                  - iam:PassRole
-                Effect: Allow
-                Sid: VisualEditor0
-          PolicyName: PrimitivesInline
-      MaxSessionDuration: 3600
-      RoleName: !Join
-        - '-'
-        - - 'primitives-iam-role'
-          - !Select
-            - 2
-            - !Split
-              - '/'
-              - !Ref 'AWS::StackId'
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Action:
-              - sts:AssumeRole
-            Effect: Allow
-            Principal:
-              Service: bedrock-agentcore.amazonaws.com
+  # ---------------------------------------------------------------------------
+  # FHIR data store
+  # ---------------------------------------------------------------------------
   HealthLakeFHIRDatastore:
     Type: AWS::HealthLake::FHIRDatastore
     DeletionPolicy: Delete
-    UpdateReplacePolicy: Delete
+    UpdateReplacePolicy: Retain
     Properties:
       DatastoreTypeVersion: R4
-      DatastoreName: fhirStore
+      DatastoreName: healthcare-voice-fhir
       IdentityProviderConfiguration:
         FineGrainedAuthorizationEnabled: false
         AuthorizationStrategy: AWS_AUTH
-      PreloadDataConfig:
-        PreloadDataType: SYNTHEA
       SseConfiguration:
         KmsEncryptionConfig:
           CmkType: AWS_OWNED_KMS_KEY
-  FhirMCPLambda:
-    Type: AWS::Lambda::Function
+
+  # ---------------------------------------------------------------------------
+  # Doctor calendar (PK provider_id, SK start_time; GSI on patient_id)
+  # ---------------------------------------------------------------------------
+  CalendarTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
     Properties:
-      Description: 'Lambda function for MCP tools'
-      Handler: lambda_function.lambda_handler
-      Code:
-        S3Bucket: !Ref LambdaS3Bucket
-        S3Key: !Ref LambdaS3Key
-      Role: !GetAtt IAMRoleLambda.Arn
-      FunctionName: !Join
-        - '-'
-        - - 'fhir-mcp-lambda'
-          - !Select
-            - 2
-            - !Split
-              - '/'
-              - !Ref 'AWS::StackId'
-      Runtime: python3.11
-      PackageType: Zip
-      Environment:
-        Variables:
-          data_store_endpoint: !GetAtt HealthLakeFHIRDatastore.DatastoreEndpoint
-      Architectures:
-        - x86_64
+      TableName: healthcare-calendar
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: provider_id, AttributeType: S}
+        - {AttributeName: start_time, AttributeType: S}
+        - {AttributeName: patient_id, AttributeType: S}
+      KeySchema:
+        - {AttributeName: provider_id, KeyType: HASH}
+        - {AttributeName: start_time, KeyType: RANGE}
+      GlobalSecondaryIndexes:
+        - IndexName: patient_id-index
+          KeySchema:
+            - {AttributeName: patient_id, KeyType: HASH}
+            - {AttributeName: start_time, KeyType: RANGE}
+          Projection: {ProjectionType: ALL}
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
 
-  APIGWCognitoLambda:
-    Type: AWS::Lambda::Function
-    Properties:
-      Handler: index.handler
-      Runtime: python3.11
-      Timeout: 60
-      Role: !GetAtt IAMRoleLambdaAPIGWognito.Arn
-      Environment:
-        Variables:
-          RestAPIId: !Ref RestApi
-          CognitoAuthId: !Ref APIAuthorizer
-          oAuthScope: !Join
-            - ''
-            - - 'default-m2m-resource-server-'
-              - !Select [0, !Split ['-', !Select [2, !Split ['/', !Ref 'AWS::StackId']]]]
-              - '/read'
-      Code:
-        ZipFile:
-          !Sub |
-            import json
-            import boto3
-            import os
-
-            RestAPIId = os.environ.get('RestAPIId', 'None')
-            CognitoAuthId = os.environ.get('CognitoAuthId', 'None')
-            oAuthScope = os.environ.get('oAuthScope', 'None')
-
-            def handler(event, context):
-                print(f"Event recd: {event}")
-
-                if event["RequestType"] in ["Create", "Update", "Delete"]:
-                    apiClient = boto3.client('apigateway')
-
-                    response = apiClient.get_resources(restApiId = RestAPIId, limit=100)
-                    #print(response)
-
-                    for resource in response['items']:
-                        ResourceId = resource['id']
-                        ResourcePath = resource['path']
-
-                        print(f"Resource Id:{ResourceId}, path: {ResourcePath}")
-
-                        if 'resourceMethods' in resource:
-                            for method in resource['resourceMethods']:
-                                http_method = method
-
-                                if event["RequestType"] in ["Create", "Update"]:
-                                    print(f"Adding auth to Method: {http_method}")
-
-                                    response = apiClient.update_method(
-                                        restApiId=RestAPIId,
-                                        resourceId=ResourceId,
-                                        httpMethod=http_method,
-                                        patchOperations=[
-                                            {
-                                                'op': 'replace',
-                                                'path': '/authorizationType',
-                                                'value': 'COGNITO_USER_POOLS'
-                                            },
-                                            {
-                                                'op': 'replace',
-                                                'path': '/authorizerId',
-                                                'value': CognitoAuthId
-                                            },
-                                            {
-                                                'op': 'add',
-                                                'path': '/authorizationScopes',
-                                                'value': oAuthScope
-                                            }
-                                        ]
-                                    )
-                                else:
-                                    print(f"Removing auth from Method: {http_method}")
-
-                                    response = apiClient.update_method(
-                                        restApiId=RestAPIId,
-                                        resourceId=ResourceId,
-                                        httpMethod=http_method,
-                                        patchOperations=[
-                                            {
-                                                'op': 'replace',
-                                                'path': '/authorizationType',
-                                                'value': 'NONE'
-                                            },
-                                            {
-                                                'op': 'remove',
-                                                'path': '/authorizationScopes',
-                                                'value': oAuthScope
-                                            }
-                                        ]
-                                    )
-
-                    print("Deploying to Dev stage")
-
-                    response = apiClient.create_deployment(restApiId = RestAPIId, stageName = 'dev')
-
-                    print("Deployment to Dev stage complete")
-                                
-                return {
-                    'statusCode': 200,
-                    'body': json.dumps('Auth Updated')
-                }
-
-  # REST API
-  RestApi:
-    Type: 'AWS::ApiGateway::RestApi'
-    Properties:
-      Name: !Ref ApiName
-      Description: 'Healthcare FHIR API Gateway'
-      EndpointConfiguration:
-        Types:
-          - REGIONAL
-      Policy:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal: '*'
-            Action: 'execute-api:Invoke'
-            Resource: '*'
-      Body:
-        openapi: "3.0.1"
-        info:
-          title: "API-v1"
-        paths:
-          /get_patient_emr:
-            get:
-              responses:
-                "200":
-                  description: "200 response"
-                  content:
-                    application/json:
-                      schema:
-                        \$ref: "#/components/schemas/Empty"
-              x-amazon-apigateway-integration:
-                httpMethod: "POST"
-                uri: !Join 
-                  - ''
-                  - - !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/'
-                    - !GetAtt FhirMCPLambda.Arn
-                    - '/invocations'
-                responses:
-                  default:
-                    statusCode: "200"
-                passthroughBehavior: "when_no_match"
-                timeoutInMillis: 29000
-                contentHandling: "CONVERT_TO_TEXT"
-                type: "aws_proxy"
-          /get_available_slots:
-            get:
-              responses:
-                "200":
-                  description: "200 response"
-                  content:
-                    application/json:
-                      schema:
-                        \$ref: "#/components/schemas/Empty"
-              x-amazon-apigateway-integration:
-                httpMethod: "POST"
-                uri: !Join 
-                  - ''
-                  - - !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/'
-                    - !GetAtt FhirMCPLambda.Arn
-                    - '/invocations'
-                responses:
-                  default:
-                    statusCode: "200"
-                passthroughBehavior: "when_no_match"
-                timeoutInMillis: 29000
-                contentHandling: "CONVERT_TO_TEXT"
-                type: "aws_proxy"
-          /book_appointment:
-            post:
-              responses:
-                "200":
-                  description: "200 response"
-                  content:
-                    application/json:
-                      schema:
-                        \$ref: "#/components/schemas/Empty"
-              x-amazon-apigateway-integration:
-                httpMethod: "POST"
-                uri: !Join 
-                  - ''
-                  - - !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/'
-                    - !GetAtt FhirMCPLambda.Arn
-                    - '/invocations'
-                responses:
-                  default:
-                    statusCode: "200"
-                passthroughBehavior: "when_no_match"
-                timeoutInMillis: 29000
-                contentHandling: "CONVERT_TO_TEXT"
-                type: "aws_proxy"
-          /search_immunization_emr:
-            post:
-              responses:
-                "200":
-                  description: "200 response"
-                  content:
-                    application/json:
-                      schema:
-                        \$ref: "#/components/schemas/Empty"
-              x-amazon-apigateway-integration:
-                httpMethod: "POST"
-                uri: !Join 
-                  - ''
-                  - - !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/'
-                    - !GetAtt FhirMCPLambda.Arn
-                    - '/invocations'
-                responses:
-                  default:
-                    statusCode: "200"
-                passthroughBehavior: "when_no_match"
-                timeoutInMillis: 29000
-                contentHandling: "CONVERT_TO_TEXT"
-                type: "aws_proxy"
-        components:
-          schemas:
-            Empty:
-              title: "Empty Schema"
-              type: "object"
-
-  APIAuthorizer:
-    Type: AWS::ApiGateway::Authorizer
-    Properties:
-      Name: !Sub "${ApiName}-cognitoauth"
-      RestApiId: !Ref RestApi
-      Type: COGNITO_USER_POOLS
-      IdentitySource: method.request.header.Authorization
-      ProviderARNs:
-        - !GetAtt UserPool.Arn
-      AuthorizerResultTtlInSeconds: 300
-
-  # API Gateway Deployment
-  ApiDeployment:
-    Type: AWS::ApiGateway::Deployment
-    DependsOn:
-      - RestApi
-    Properties:
-      RestApiId: !Ref RestApi
-      Description: 'API Deployment'
-
-  # API Gateway Stage
-  ApiStage:
-    Type: AWS::ApiGateway::Stage
-    Properties:
-      RestApiId: !Ref RestApi
-      DeploymentId: !Ref ApiDeployment
-      StageName: !Ref StageName
-      Description: 'API Stage'
-      MethodSettings:
-        - ResourcePath: '/*'
-          HttpMethod: '*'
-          LoggingLevel: INFO
-          DataTraceEnabled: true
-          MetricsEnabled: true
-
-  # CloudWatch Log Group for API Gateway
-  ApiGatewayLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub '/aws/apigateway/${RestApi}'
-      RetentionInDays: 14
-
-  # IAM Role for API Gateway CloudWatch Logging
-  ApiGatewayCloudWatchRole:
+  # ---------------------------------------------------------------------------
+  # Lambda roles (least privilege)
+  # ---------------------------------------------------------------------------
+  FhirToolsRole:
     Type: AWS::IAM::Role
     Properties:
+      RoleName: healthcare-fhir-tools-role
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
-          - Effect: Allow
-            Principal:
-              Service: apigateway.amazonaws.com
-            Action: sts:AssumeRole
+          - {Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: sts:AssumeRole}
       ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AmazonAPIGatewayPushToCloudWatchLogs
-  # API Gateway Account (for CloudWatch logging)
-  ApiGatewayAccount:
-    Type: AWS::ApiGateway::Account
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: HealthLakeRead
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [healthlake:ReadResource, healthlake:SearchWithGet]
+                Resource: !GetAtt HealthLakeFHIRDatastore.DatastoreArn
+
+  CalendarToolsRole:
+    Type: AWS::IAM::Role
     Properties:
-      CloudWatchRoleArn: !GetAtt ApiGatewayCloudWatchRole.Arn
-  LambdaPermissionForGetMethod:
+      RoleName: healthcare-calendar-tools-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - {Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: sts:AssumeRole}
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: CalendarTable
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:Query]
+                Resource:
+                  - !GetAtt CalendarTable.Arn
+                  - !Sub '${CalendarTable.Arn}/index/patient_id-index'
+              # TransactWriteItems is authorized per item action (PutItem/DeleteItem) on the table.
+
+  PreTokenRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: healthcare-pre-token-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - {Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: sts:AssumeRole}
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: RelatedPersonSearch
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: healthlake:SearchWithGet
+                Resource: !GetAtt HealthLakeFHIRDatastore.DatastoreArn
+
+  # ---------------------------------------------------------------------------
+  # Lambdas
+  # ---------------------------------------------------------------------------
+  FhirToolsLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: healthcare-fhir-tools
+      Description: Gateway target FhirTools - getPatient, verifyPatientIdentity, searchImmunization
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: index.handler
+      Timeout: 20
+      MemorySize: 256
+      Role: !GetAtt FhirToolsRole.Arn
+      Code: {S3Bucket: !Ref ArtifactBucket, S3Key: !Ref FhirToolsKey}
+      Environment:
+        Variables:
+          HEALTHLAKE_ENDPOINT: !GetAtt HealthLakeFHIRDatastore.DatastoreEndpoint
+
+  CalendarToolsLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: healthcare-calendar-tools
+      Description: Gateway target CalendarTools - Dr. Patel's calendar with deterministic conflict detection
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: index.handler
+      Timeout: 20
+      MemorySize: 256
+      Role: !GetAtt CalendarToolsRole.Arn
+      Code: {S3Bucket: !Ref ArtifactBucket, S3Key: !Ref CalendarToolsKey}
+      Environment:
+        Variables:
+          CALENDAR_TABLE: !Ref CalendarTable
+
+  PreTokenLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: healthcare-pre-token
+      Description: Cognito V2_0 pre-token trigger - adds role, patient_id and dependent_1..4 claims
+      Runtime: python3.12
+      Architectures: [arm64]
+      Handler: index.handler
+      Timeout: 10
+      MemorySize: 256
+      Role: !GetAtt PreTokenRole.Arn
+      Code: {S3Bucket: !Ref ArtifactBucket, S3Key: !Ref PreTokenKey}
+      Environment:
+        Variables:
+          HEALTHLAKE_ENDPOINT: !GetAtt HealthLakeFHIRDatastore.DatastoreEndpoint
+
+  PreTokenPermission:
     Type: AWS::Lambda::Permission
     Properties:
+      FunctionName: !Ref PreTokenLambda
       Action: lambda:InvokeFunction
-      FunctionName: !GetAtt FhirMCPLambda.Arn
-      Principal: apigateway.amazonaws.com
-      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/*/*'
+      Principal: cognito-idp.amazonaws.com
+      SourceArn: !GetAtt UserPool.Arn
+
+  # ---------------------------------------------------------------------------
+  # Cognito (ESSENTIALS tier is required for V2_0 access-token customization)
+  # ---------------------------------------------------------------------------
   UserPool:
     Type: AWS::Cognito::UserPool
     Properties:
-      UserPoolName: !Ref UserPoolName
-      MfaConfiguration: 'OFF'
-      UsernameConfiguration:
-        CaseSensitive: false
-  UserPoolClient:
-    Type: AWS::Cognito::UserPoolClient
-    DependsOn: ResourceServer
-    Properties:
-      ClientName: !Ref AppClientName
-      UserPoolId: !Ref UserPool
-      GenerateSecret: true
-      ExplicitAuthFlows:
-        - ALLOW_REFRESH_TOKEN_AUTH
-      RefreshTokenValidity: 1
-      AccessTokenValidity: 60
-      IdTokenValidity: 60
-      TokenValidityUnits:
-        AccessToken: minutes
-        IdToken: minutes
-        RefreshToken: days
-      AllowedOAuthFlows:
-        - client_credentials
-      AllowedOAuthScopes:
-        - !Join
-          - ''
-          - - 'default-m2m-resource-server-'
-            - !Select [0, !Split ['-', !Select [2, !Split ['/', !Ref 'AWS::StackId']]]]
-            - '/read'
-      AllowedOAuthFlowsUserPoolClient: true
-      SupportedIdentityProviders:
-        - COGNITO
-      EnableTokenRevocation: true
-  ResourceServer:
-    Type: AWS::Cognito::UserPoolResourceServer
-    Properties:
-      UserPoolId: !Ref UserPool
-      Identifier: !Join
-        - '-'
-        - - 'default-m2m-resource-server'
-          - !Select [0, !Split ['-', !Select [2, !Split ['/', !Ref 'AWS::StackId']]]]
-      Name: !Join
-        - '-'
-        - - 'Default M2M Resource Server '
-          - !Select [0, !Split ['-', !Select [2, !Split ['/', !Ref 'AWS::StackId']]]]
-      Scopes:
-        - ScopeName: 'read'
-          ScopeDescription: 'An example scope created by Amazon Cognito quick start'
+      UserPoolName: healthcare-voice-users
+      UserPoolTier: ESSENTIALS
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+      Schema:
+        # Mutable so an admin can set them; the app client below cannot write them.
+        - {Name: patient_id, AttributeDataType: String, Mutable: true}
+        - {Name: role, AttributeDataType: String, Mutable: true}
+      LambdaConfig:
+        PreTokenGenerationConfig:
+          LambdaArn: !GetAtt PreTokenLambda.Arn
+          LambdaVersion: V2_0
+
   UserPoolDomain:
     Type: AWS::Cognito::UserPoolDomain
     Properties:
       UserPoolId: !Ref UserPool
-      Domain: !Join
-        - ''
-        - - !Ref 'AWS::Region'
-          - !Select [0, !Split ['-', !Select [2, !Split ['/', !Ref 'AWS::StackId']]]]
+      Domain: !Sub healthcare-voice-${AWS::AccountId}
+      ManagedLoginVersion: 1
+
+  WebClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: healthcare-voice-web
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, profile]
+      CallbackURLs: [!Ref CallbackUrl]
+      LogoutURLs: [!Ref CallbackUrl]
+      SupportedIdentityProviders: [COGNITO]
+      # USER_PASSWORD_AUTH is only used by the deterministic tests; browsers use the code + PKCE flow.
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 1
+      TokenValidityUnits: {AccessToken: minutes, IdToken: minutes, RefreshToken: days}
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      ReadAttributes: [name, custom:patient_id, custom:role]
+      WriteAttributes: [name]
+
+  # ---------------------------------------------------------------------------
+  # Roles for AgentCore Gateway and Runtime (created by setup_gateway.py / deploy_runtime.py)
+  # ---------------------------------------------------------------------------
+  GatewayRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: healthcare-voice-gateway-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: bedrock-agentcore.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}
+              ArnLike: {aws:SourceArn: !Sub 'arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/healthcare-*'}
+      Policies:
+        - PolicyName: InvokeToolLambdas
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: [!GetAtt FhirToolsLambda.Arn, !GetAtt CalendarToolsLambda.Arn]
+              - Sid: PolicyEngineAuthorization
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:GetPolicyEngine
+                  - bedrock-agentcore:CheckAuthorizePermissions
+                  - bedrock-agentcore:AuthorizeAction
+                  - bedrock-agentcore:PartiallyAuthorizeActions
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:policy-engine/healthcare_*'
+                  - !Sub 'arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:gateway/healthcare-*'
+              # The gateway obtains a workload access token for itself before invoking targets.
+              - Sid: GatewayWorkloadIdentity
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:GetWorkloadAccessToken
+                  - bedrock-agentcore:GetWorkloadAccessTokenForJWT
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default'
+                  - !Sub 'arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default/workload-identity/healthcare-voice-gateway-*'
+
+  RuntimeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: healthcare-voice-runtime-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: bedrock-agentcore.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}
+              ArnLike: {aws:SourceArn: !Sub 'arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:*'}
+      Policies:
+        - PolicyName: VoiceRuntime
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # The bidirectional stream is also authorized as bedrock:InvokeModel on the model.
+              - Sid: NovaSonic
+                Effect: Allow
+                Action: [bedrock:InvokeModelWithBidirectionalStream, bedrock:InvokeModel]
+                Resource: !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/amazon.nova-2-sonic-v1:0'
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/*'
+              - Sid: LogGroups
+                Effect: Allow
+                Action: logs:DescribeLogGroups
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:*'
+              - Sid: Traces
+                Effect: Allow
+                Action: [xray:PutTraceSegments, xray:PutTelemetryRecords, xray:GetSamplingRules, xray:GetSamplingTargets]
+                Resource: '*'
+              - Sid: Metrics
+                Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: '*'
+                Condition:
+                  StringEquals: {cloudwatch:namespace: bedrock-agentcore}
+              - Sid: WorkloadIdentity
+                Effect: Allow
+                Action:
+                  - bedrock-agentcore:GetWorkloadAccessToken
+                  - bedrock-agentcore:GetWorkloadAccessTokenForJWT
+                  - bedrock-agentcore:GetWorkloadAccessTokenForUserId
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default'
+                  - !Sub 'arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:workload-identity-directory/default/workload-identity/healthcare_*'
 
 Outputs:
   HealthLakeEndpoint:
-    Description: 'HealthLake Endpoint'
     Value: !GetAtt HealthLakeFHIRDatastore.DatastoreEndpoint
-    Export:
-      Name: !Sub '${AWS::StackName}-HealthLakeEndpoint'
-  RestApiId:
-    Description: 'REST API Id'
-    Value: !Ref RestApi
-    Export:
-      Name: !Sub '${AWS::StackName}-RestApiId'
-  IAMRolePrimitivesArn:
-    Description: 'ARN for Primitives IAM Role'
-    Value: !GetAtt IAMRolePrimitives.Arn
-    Export:
-      Name: !Sub '${AWS::StackName}-IAMRolePrimitivesArn'
-  ApiUrl:
-    Description: 'API Gateway URL'
-    Value: !Sub 'https://${RestApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}'
-    Export:
-      Name: !Sub '${AWS::StackName}-ApiUrl'
-  APIGWCognitoLambdaName:
-    Description: 'Lambda function to add authorisation to API Gateway'
-    Value: !Ref APIGWCognitoLambda
-    Export:
-      Name: !Sub '${AWS::StackName}-APIGWCognitoLambdaName'
+  HealthLakeDatastoreId:
+    Value: !GetAtt HealthLakeFHIRDatastore.DatastoreId
+  CalendarTableName:
+    Value: !Ref CalendarTable
   UserPoolId:
-    Description: 'Cognito User Pool Id'
     Value: !Ref UserPool
-    Export:
-      Name: !Sub '${AWS::StackName}-UserPoolId'
-  APIClientId:
-    Description: 'API Client Id'
-    Value: !Ref UserPoolClient
-    Export:
-      Name: !Sub '${AWS::StackName}-APIClientId'
-  oAuthDiscoveryURL:
-    Description: oAuth Discovery URL
-    Value: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}/.well-known/openid-configuration'
-    Export:
-      Name: !Sub '${AWS::StackName}-oAuthDiscoveryURL'
-  oAuthTokenURL:
-    Description: OAuth Token URL
-    Value: !Join
-      - ''
-      - - !Sub 'https://${AWS::Region}'
-        - !Select [0, !Split ['-', !Select [2, !Split ['/', !Ref 'AWS::StackId']]]]
-        - !Sub '.auth.${AWS::Region}.amazoncognito.com/oauth2/token'
-    Export:
-      Name: !Sub '${AWS::StackName}-oAuthTokenURL'
-  oAuthScope:
-    Description: 'oAuth Scope'
-    Value: !Join
-      - ''
-      - - 'default-m2m-resource-server-'
-        - !Select [0, !Split ['-', !Select [2, !Split ['/', !Ref 'AWS::StackId']]]]
-        - '/read'
-    Export:
-      Name: !Sub '${AWS::StackName}-oAuthScope'
-  
+  WebClientId:
+    Value: !Ref WebClient
+  CognitoDomain:
+    Value: !Sub https://healthcare-voice-${AWS::AccountId}.auth.${AWS::Region}.amazoncognito.com
+  DiscoveryUrl:
+    Value: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}/.well-known/openid-configuration
+  FhirToolsLambdaArn:
+    Value: !GetAtt FhirToolsLambda.Arn
+  CalendarToolsLambdaArn:
+    Value: !GetAtt CalendarToolsLambda.Arn
+  GatewayRoleArn:
+    Value: !GetAtt GatewayRole.Arn
+  RuntimeRoleArn:
+    Value: !GetAtt RuntimeRole.Arn

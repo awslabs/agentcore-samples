@@ -1,0 +1,7 @@
+// Rule 4: any authenticated patient or guardian may see the doctor's free slots.
+permit(
+  principal,
+  action == AgentCore::Action::"CalendarTools___getAvailableSlots",
+  resource == {{GATEWAY}}
+)
+when { principal.hasTag("patient_id") };

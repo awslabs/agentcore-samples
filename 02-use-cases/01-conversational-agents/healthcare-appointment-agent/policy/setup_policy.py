@@ -1,23 +1,18 @@
-"""
-Setup Cedar policies for the Healthcare Appointment Agent.
-
-Creates a policy engine and deploys four Cedar policies that demonstrate
-deterministic, tool-level access control:
-
-  1. Identity-Based   — patients can only read their own records
-  2. Scope-Based R/W  — OAuth scopes gate read vs write tools
-  3. Time-Based       — getSlots restricted to clinic hours (9 AM–9 PM UTC)
-  4. Forbid           — hard deny on patient booking (overrides all permits)
-
-How it works:
-  - The gateway extracts JWT claims (role, patient_id, scope) from the OAuth token
-  - Cedar evaluates each tool call against the policies
-  - Default-deny: if no permit matches, the request is denied
-  - Forbid-overrides-permit: a forbid rule always wins
+"""Create the Dogwood policy engine, load policy/dogwood/*.dw and attach the engine to the gateway.
 
 Usage:
-  python policy/setup_policy.py                # deploy policies
-  python policy/setup_policy.py --cleanup      # remove everything
+    uv run policy/setup_policy.py                 # ENFORCE (default)
+    uv run policy/setup_policy.py --mode LOG_ONLY # evaluate and log, but do not block
+
+Each .dw file is one policy. setup_policy.py expands three macros before upload:
+  {{GATEWAY}}   AgentCore::Gateway::"<gateway ARN>"
+  {{IDENTITY}}  the caller is a guardian/patient and context.input.patient_id is their own id
+                or one of their dependent_1..4 claims
+  {{VERIFIED}}  verifyPatientIdentity returned VERIFIED for this patient in this session (30m)
+Permits are created before forbids (a forbid with nothing to restrict is rejected as
+"Overly Restrictive"). Policies are reconciled by name: changed statements are updated and
+policies whose file was removed are deleted. Any change to a temporal policy invalidates the
+engine's open policy sessions (callers get HTTP 409 and must start a new session).
 """
 
 import argparse
@@ -25,357 +20,172 @@ import sys
 import time
 from pathlib import Path
 
-import boto3
-from botocore.exceptions import ClientError
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-ENGINE_NAME = "HealthcarePolicyEngine"
+from common import load_env, session, update_env  # noqa: E402
+from setup_gateway import gateway_params, wait_ready  # noqa: E402
 
+ENGINE_NAME = "healthcare_voice_policy_engine"
+POLICY_DIR = Path(__file__).resolve().parent / "dogwood"
+PREFIX = "hc_"
 
-def load_config():
-    """Load .env configuration from project root."""
-    config_file = Path(__file__).parent.parent / ".env"
-    if not config_file.exists():
-        print("❌ .env not found — run init_env.py first")
-        sys.exit(1)
-
-    config = {}
-    with open(config_file, "r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                key, value = line.split("=", 1)
-                config[key.strip()] = value.strip().strip('"')
-    return config
-
-
-def get_session(config):
-    """Create boto3 session with optional profile support."""
-    profile = config.get("awscred_profile_name")
-    region = config.get("region") or config.get("aws_default_region", "us-east-1")
-    if profile:
-        return boto3.Session(profile_name=profile, region_name=region)
-    return boto3.Session(region_name=region)
+IDENTITY = " || ".join(
+    [
+        '(principal.hasTag("patient_id") && context.input.patient_id == principal.getTag("patient_id"))',
+        *[
+            f'(principal.hasTag("dependent_{i}") && context.input.patient_id == principal.getTag("dependent_{i}"))'
+            for i in range(1, 5)
+        ],
+    ]
+)
+IDENTITY = (
+    'principal.hasTag("role") && (principal.getTag("role") == "guardian" || principal.getTag("role") == "patient")'
+    f" && context.input has patient_id && ({IDENTITY})"
+)
+VERIFIED = (
+    'formerly within 30m AgentCore::Action::"FhirTools___verifyPatientIdentity"::response{ '
+    'eventResource: resource, input.patient_id: context.input.patient_id, output.status: "VERIFIED" }'
+)
 
 
-# ── Policy Engine helpers ───────────────────────────────────────────────
+def actions_of(path: Path) -> list[str]:
+    """Tools listed in an `// @actions:` header (one policy each), or [] for a single policy."""
+    for line in path.read_text().splitlines():
+        if line.strip().startswith("// @actions:"):
+            return [a.strip() for a in line.split(":", 1)[1].split(",") if a.strip()]
+    return []
 
 
-def find_engine(client):
-    """Return (engine_id, engine_arn) if the engine already exists, else (None, None)."""
-    for eng in client.list_policy_engines().get("policyEngines", []):
-        if eng["name"] == ENGINE_NAME:
-            return eng["policyEngineId"], eng["policyEngineArn"]
-    return None, None
+def render(path: Path, gateway_arn: str, action: str = "") -> str:
+    text = "\n".join(line for line in path.read_text().splitlines() if not line.strip().startswith("//"))
+    text = text.replace("{{GATEWAY}}", f'AgentCore::Gateway::"{gateway_arn}"')
+    text = text.replace("{{ACTION}}", f'AgentCore::Action::"{action}"')
+    text = text.replace("{{IDENTITY}}", IDENTITY).replace("{{VERIFIED}}", VERIFIED)
+    return " ".join(text.split())
 
 
-def create_engine(client):
-    """Create the policy engine (or return existing)."""
-    eid, earn = find_engine(client)
-    if eid:
-        print(f"⚠️  Engine '{ENGINE_NAME}' already exists: {eid}")
-        return eid, earn
-
-    print(f"\n📝 Creating policy engine: {ENGINE_NAME} ...")
-    resp = client.create_policy_engine(
-        name=ENGINE_NAME,
-        description="Cedar policies for healthcare appointment agent — identity, scope, time, forbid",
-    )
-    eid, earn = resp["policyEngineId"], resp["policyEngineArn"]
-    print(f"✅ Engine created: {eid}")
-
-    # Wait for engine to become ACTIVE before creating policies
-    print("   ⏳ Waiting for engine to become ACTIVE ...")
-    for _ in range(30):
-        time.sleep(2)
-        eng = client.get_policy_engine(policyEngineId=eid)
-        status = eng.get("status", "UNKNOWN")
-        if status == "ACTIVE":
-            print("   ✅ Engine is ACTIVE")
-            break
-    else:
-        print(f"   ⚠️  Engine status: {status} — proceeding anyway")
-
-    return eid, earn
+def expand(gateway_arn: str) -> list[tuple[str, str]]:
+    """(policy name, statement) for every .dw file, permits first."""
+    policies = []
+    for path in sorted(POLICY_DIR.glob("*.dw")):
+        actions = actions_of(path)
+        if actions:
+            policies += [
+                (f"{PREFIX}{path.stem.split('_')[0]}_{a.split('___')[-1]}", render(path, gateway_arn, a))
+                for a in actions
+            ]
+        else:
+            policies.append((PREFIX + path.stem, render(path, gateway_arn)))
+    return sorted(policies, key=lambda p: (p[1].startswith("forbid"), p[0]))
 
 
-def attach_engine(client, gateway_id, engine_arn, mode="ENFORCE"):
-    """Attach the engine to the gateway.
-
-    Mode options:
-      - ENFORCE: Cedar policies actively block denied requests (production use)
-      - LOG_ONLY: Cedar policies evaluate but only log decisions without blocking
-    """
-    print(f"\n🔒 Attaching engine to gateway {gateway_id} (mode={mode}) ...")
-    gw = client.get_gateway(gatewayIdentifier=gateway_id)
-
-    pe = gw.get("policyEngineConfiguration", {})
-    if pe and pe.get("arn") == engine_arn:
-        print(f"   Already attached (mode: {pe.get('mode')})")
-        return
-
-    client.update_gateway(
-        gatewayIdentifier=gateway_id,
-        name=gw["name"],
-        roleArn=gw["roleArn"],
-        protocolType=gw["protocolType"],
-        authorizerType=gw["authorizerType"],
-        authorizerConfiguration=gw.get("authorizerConfiguration", {}),
-        policyEngineConfiguration={"arn": engine_arn, "mode": mode},
-    )
-    print("   ⏳ Waiting 10s for propagation ...")
-    time.sleep(10)
-    print("   ✅ Attached")
+def definition(statement: str) -> dict:
+    # Dogwood (temporal) statements must use the `policy` wrapper; plain Cedar uses `cedar`.
+    return {"policy" if "when temporal" in statement else "cedar": {"statement": statement}}
 
 
-# ── Individual policy creators ──────────────────────────────────────────
+def statement_of(policy: dict) -> str:
+    value = next(iter((policy.get("definition") or {}).values()), {})
+    return value.get("statement", "")
 
 
-def _create_policy(client, engine_id, name, description, statement):
-    """Helper: create a single policy, skip if it already exists."""
-    try:
-        resp = client.create_policy(
-            policyEngineId=engine_id,
-            name=name,
-            description=description,
-            definition={"cedar": {"statement": statement}},
-            validationMode="IGNORE_ALL_FINDINGS",
-        )
-        pid = resp["policyId"]
-        print(f"   ✅ {name}: {pid}")
-        return pid
-    except ClientError as e:
-        if e.response["Error"]["Code"] == "ConflictException":
-            print(f"   ⚠️  {name}: already exists")
-            return None
-        raise
+def ensure_engine(ctrl, env: dict) -> tuple[str, str]:
+    engine_id = env.get("policy_engine_id")
+    if not engine_id:
+        for page in ctrl.get_paginator("list_policy_engines").paginate():
+            for engine in page.get("policyEngines", []):
+                if engine["name"] == ENGINE_NAME:
+                    engine_id = engine["policyEngineId"]
+    if not engine_id:
+        engine_id = ctrl.create_policy_engine(name=ENGINE_NAME, description="Healthcare voice agent Dogwood policies")[
+            "policyEngineId"
+        ]
+        print(f"Created policy engine {engine_id}")
+    engine = wait_ready(lambda: ctrl.get_policy_engine(policyEngineId=engine_id), "Policy engine", "ACTIVE")
+    update_env(policy_engine_id=engine_id, policy_engine_arn=engine["policyEngineArn"])
+    return engine_id, engine["policyEngineArn"]
 
 
-def create_identity_policies(client, engine_id, gateway_arn):
-    """Policy 1 — Identity-Based Access (patient-scoped)."""
-    print("\n📋 Policy 1: Identity-Based Access")
-
-    _create_policy(
-        client,
-        engine_id,
-        "IdentityGetPatient",
-        "Patient can read their own patient record (patient_id matches claim)",
-        f"""permit(
-  principal,
-  action == AgentCore::Action::"Target1___getPatient",
-  resource == AgentCore::Gateway::"{gateway_arn}"
-) when {{
-  principal.hasTag("role") &&
-  principal.getTag("role") == "patient" &&
-  context.input has patient_id &&
-  principal.hasTag("patient_id") &&
-  context.input.patient_id == principal.getTag("patient_id")
-}};""",
-    )
-
-    _create_policy(
-        client,
-        engine_id,
-        "IdentitySearchImmunization",
-        "Patient can search their own immunization records (search_value matches claim)",
-        f"""permit(
-  principal,
-  action == AgentCore::Action::"Target1___searchImmunization",
-  resource == AgentCore::Gateway::"{gateway_arn}"
-) when {{
-  principal.hasTag("role") &&
-  principal.getTag("role") == "patient" &&
-  context.input has search_value &&
-  principal.hasTag("patient_id") &&
-  context.input.search_value == principal.getTag("patient_id")
-}};""",
-    )
+def list_policies(ctrl, engine_id: str) -> dict:
+    found = {}
+    for page in ctrl.get_paginator("list_policies").paginate(policyEngineId=engine_id):
+        found.update({p["name"]: p for p in page.get("policies", [])})
+    return found
 
 
-def create_scope_policies(client, engine_id, gateway_arn):
-    """Policy 2 — Scope-Based Read/Write Separation (OAuth scopes)."""
-    print("\n📋 Policy 2: Scope-Based Read/Write Separation")
-
-    _create_policy(
-        client,
-        engine_id,
-        "ScopeReadTools",
-        "Tokens with healthcare.read scope can use read tools (getPatient, searchImmunization, getSlots)",
-        f"""permit(
-  principal,
-  action in [
-    AgentCore::Action::"Target1___getPatient",
-    AgentCore::Action::"Target1___searchImmunization",
-    AgentCore::Action::"Target1___getSlots"
-  ],
-  resource == AgentCore::Gateway::"{gateway_arn}"
-) when {{
-  principal.hasTag("scope") &&
-  principal.getTag("scope") like "*healthcare.read*"
-}};""",
-    )
-
-    _create_policy(
-        client,
-        engine_id,
-        "ScopeWriteTools",
-        "Tokens with healthcare.write scope can book appointments",
-        f"""permit(
-  principal,
-  action == AgentCore::Action::"Target1___bookAppointment",
-  resource == AgentCore::Gateway::"{gateway_arn}"
-) when {{
-  principal.hasTag("scope") &&
-  principal.getTag("scope") like "*healthcare.write*"
-}};""",
-    )
+def reconcile_policies(ctrl, engine_id: str, gateway_arn: str) -> None:
+    existing = list_policies(ctrl, engine_id)
+    wanted = set()
+    for name, statement in expand(gateway_arn):
+        wanted.add(name)
+        common = {"definition": definition(statement), "validationMode": "IGNORE_ALL_FINDINGS"}
+        current = existing.get(name)
+        if current is not None:
+            full = ctrl.get_policy(policyEngineId=engine_id, policyId=current["policyId"])
+            if statement_of(full) == statement and full["status"] == "ACTIVE":
+                print(f"  unchanged {name}")
+                continue
+            if "FAILED" in full["status"]:
+                ctrl.delete_policy(policyEngineId=engine_id, policyId=current["policyId"])
+                wait_deleted(ctrl, engine_id, current["policyId"])
+                current = None
+        if current is None:
+            policy_id = ctrl.create_policy(
+                policyEngineId=engine_id, name=name, enforcementMode="ACTIVE", description=name, **common
+            )["policyId"]
+            action = "created"
+        else:
+            policy_id = current["policyId"]
+            ctrl.update_policy(policyEngineId=engine_id, policyId=policy_id, enforcementMode="ACTIVE", **common)
+            action = "updated"
+        wait_policy(ctrl, engine_id, policy_id, name)
+        print(f"  {action} {name}")
+    for name, policy in existing.items():
+        if name.startswith(PREFIX) and name not in wanted:
+            ctrl.delete_policy(policyEngineId=engine_id, policyId=policy["policyId"])
+            print(f"  deleted {name}")
 
 
-def create_time_policies(client, engine_id, gateway_arn):
-    """Use Case 3 — Time-Based Access (Clinic Hours).
-
-    Uses context.system.now — a system-provided timestamp injected by the
-    gateway. The agent cannot manipulate this value. Cedar's toTime() and
-    duration() extension functions compare the current time-of-day against
-    the allowed window (9 AM – 9 PM UTC).
-
-    This matches the blog's natural language prompt:
-      "Allow users to get slots only between 9am and 9pm UTC"
-    """
-    print("\n📋 Use Case 3: Time-Based Access — Clinic Hours")
-
-    _create_policy(
-        client,
-        engine_id,
-        "ClinicHoursGetSlots",
-        "Allow getSlots only between 9 AM and 9 PM UTC (uses gateway system clock)",
-        f"""permit(
-  principal,
-  action == AgentCore::Action::"Target1___getSlots",
-  resource == AgentCore::Gateway::"{gateway_arn}"
-) when {{
-  (!(((context.system.now).toTime()) < (duration("9h")))) &&
-  ((((context.system.now).toTime()) <= (duration("21h"))))
-}};""",
-    )
+def wait_policy(ctrl, engine_id: str, policy_id: str, name: str) -> None:
+    for _ in range(60):
+        policy = ctrl.get_policy(policyEngineId=engine_id, policyId=policy_id)
+        if policy["status"] == "ACTIVE":
+            return
+        if "FAILED" in policy["status"]:
+            reasons = " | ".join(r.split(" at line ")[0][:400] for r in policy.get("statusReasons", []))
+            raise SystemExit(f"{name}: {policy['status']}: {reasons}")
+        time.sleep(3)
+    raise SystemExit(f"{name} did not become ACTIVE")
 
 
-def create_forbid_policies(client, engine_id, gateway_arn):
-    """Policy 4 — Forbid Rules (Hard Boundaries)."""
-    print("\n📋 Policy 4: Forbid Rules — Hard Boundaries")
-
-    _create_policy(
-        client,
-        engine_id,
-        "ForbidPatientBooking",
-        "Hard deny: patients cannot book appointments (forbid overrides permit)",
-        f"""forbid(
-  principal,
-  action == AgentCore::Action::"Target1___bookAppointment",
-  resource == AgentCore::Gateway::"{gateway_arn}"
-) when {{
-  principal.hasTag("role") &&
-  principal.getTag("role") == "patient"
-}};""",
-    )
+def wait_deleted(ctrl, engine_id: str, policy_id: str) -> None:
+    for _ in range(60):
+        try:
+            ctrl.get_policy(policyEngineId=engine_id, policyId=policy_id)
+        except ctrl.exceptions.ResourceNotFoundException:
+            return
+        time.sleep(3)
 
 
-# ── Cleanup ─────────────────────────────────────────────────────────────
-
-
-def cleanup(client, gateway_id):
-    """Detach engine from gateway, delete all policies, delete engine."""
-    print("\n🧹 Cleaning up policy engine ...")
-
-    gw = client.get_gateway(gatewayIdentifier=gateway_id)
-    pe = gw.get("policyEngineConfiguration", {})
-    eid, _ = find_engine(client)
-
-    if pe and pe.get("arn") and eid:
-        print("   Detaching engine from gateway ...")
-        client.update_gateway(
-            gatewayIdentifier=gateway_id,
-            name=gw["name"],
-            roleArn=gw["roleArn"],
-            protocolType=gw["protocolType"],
-            authorizerType=gw["authorizerType"],
-            authorizerConfiguration=gw.get("authorizerConfiguration", {}),
-        )
-        time.sleep(5)
-
-    if not eid:
-        print("   Engine not found — nothing to delete")
-        return
-
-    policies = client.list_policies(policyEngineId=eid).get("policies", [])
-    for p in policies:
-        print(f"   Deleting policy: {p['name']} ({p['policyId']})")
-        client.delete_policy(policyEngineId=eid, policyId=p["policyId"])
-
-    if policies:
-        print("   ⏳ Waiting 10s for policy deletion to propagate ...")
-        time.sleep(10)
-
-    print(f"   Deleting engine: {eid}")
-    client.delete_policy_engine(policyEngineId=eid)
-    print("   ✅ Cleanup complete")
-
-
-# ── Main ────────────────────────────────────────────────────────────────
-
-
-def main():
-    parser = argparse.ArgumentParser(
-        description="Setup Cedar policies for Healthcare Appointment Agent",
-    )
-    parser.add_argument("--cleanup", action="store_true", help="Remove engine and all policies")
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--mode", choices=["ENFORCE", "LOG_ONLY"], default="ENFORCE")
+    parser.add_argument("--print", action="store_true", help="print the rendered statements and exit")
     args = parser.parse_args()
-
-    print("=" * 70)
-    print("🚀 Healthcare Policy Engine — Setup")
-    print("=" * 70)
-
-    config = load_config()
-    session = get_session(config)
-    client = session.client("bedrock-agentcore-control")
-
-    gateway_id = config.get("gateway_id")
-    gateway_arn = config.get("gateway_arn")
-    if not gateway_id or not gateway_arn:
-        print("❌ gateway_id / gateway_arn not found in .env")
-        sys.exit(1)
-
-    print(f"   Gateway ID:  {gateway_id}")
-    print(f"   Gateway ARN: {gateway_arn}")
-
-    if args.cleanup:
-        cleanup(client, gateway_id)
+    env = load_env()
+    if args.print:
+        for name, statement in expand(env["gateway_arn"]):
+            print(f"-- {name}\n{statement}\n")
         return
-
-    engine_id, engine_arn = create_engine(client)
-
-    create_identity_policies(client, engine_id, gateway_arn)
-    create_scope_policies(client, engine_id, gateway_arn)
-    create_time_policies(client, engine_id, gateway_arn)
-    create_forbid_policies(client, engine_id, gateway_arn)
-
-    attach_engine(client, gateway_id, engine_arn)
-
-    policies = client.list_policies(policyEngineId=engine_id).get("policies", [])
-    print("\n" + "=" * 70)
-    print("✅ POLICY SETUP COMPLETE")
-    print("=" * 70)
-    print(f"   Engine: {ENGINE_NAME} ({engine_id})")
-    print(f"   Policies: {len(policies)}")
-    for p in policies:
-        print(f"     • {p['name']}")
-    print("\n   Mode: ENFORCE")
-    print("\n📋 Policies deployed:")
-    print("   1. Identity-based — patients read only own data")
-    print("   2. Scope-based R/W — OAuth scopes gate read vs write tools")
-    print("   3. Time-based — getSlots restricted to clinic hours (9 AM–9 PM UTC)")
-    print("   4. Forbid — hard deny patient booking")
-    print("\n▶️  Next: python policy/test_policy.py")
-    print("=" * 70)
+    ctrl = session().client("bedrock-agentcore-control")
+    engine_id, engine_arn = ensure_engine(ctrl, env)
+    print("Policies")
+    reconcile_policies(ctrl, engine_id, env["gateway_arn"])
+    ctrl.update_gateway(gatewayIdentifier=env["gateway_id"], **gateway_params(env, engine_arn, args.mode))
+    wait_ready(lambda: ctrl.get_gateway(gatewayIdentifier=env["gateway_id"]), "Gateway")
+    # Give the gateway a moment to pick up the engine before callers rely on it.
+    time.sleep(10)
+    print(f"Policy engine {engine_id} attached to {env['gateway_id']} in {args.mode} mode")
 
 
 if __name__ == "__main__":

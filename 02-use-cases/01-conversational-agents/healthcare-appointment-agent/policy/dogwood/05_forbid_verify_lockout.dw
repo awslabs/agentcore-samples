@@ -1,0 +1,16 @@
+// Rule 5: after 3 failed date-of-birth checks in 15 minutes, stop further verification attempts
+// in this session (no brute-forcing the birth date).
+forbid(
+  principal,
+  action == AgentCore::Action::"FhirTools___verifyPatientIdentity",
+  resource == {{GATEWAY}}
+)
+when temporal {
+  count for (t: Timepoint).
+    where (formerly within 15m (
+      AgentCore::Action::"FhirTools___verifyPatientIdentity"::response{
+        eventResource: resource,
+        output.status: "MISMATCH"
+      } && tp(t)
+    )) >= 3
+};
