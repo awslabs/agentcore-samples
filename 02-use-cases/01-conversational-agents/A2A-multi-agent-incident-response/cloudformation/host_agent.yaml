@@ -23,7 +23,7 @@ Parameters:
   GoogleModelId:
     Type: String
     Description: Google model id
-    Default: 'gemini-2.5-flash'
+    Default: 'gemini-3.5-flash'
 
 Resources:
   AgentCoreRuntimeExecutionRole:
