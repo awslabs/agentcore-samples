@@ -25,16 +25,7 @@ def get_namespaces(mem_client: MemoryClient, memory_id: str) -> Dict:
 
 
 def clean_aws_error_message(error_message: str) -> str:
-    """Clean up AWS error messages by removing ARNs and sensitive information."""
-    import re
-
-    # Remove ARN patterns (arn:aws:...)
-    error_message = re.sub(r"arn:aws:[^:\s]+:[^:\s]*:[^:\s]*:[^\s]+", "[AWS Resource]", error_message)
-
-    # Remove account IDs (12-digit numbers)
-    error_message = re.sub(r"\b\d{12}\b", "[Account]", error_message)
-
-    # Clean up common AWS error patterns
+    """Map an AWS error to a fixed, user-safe message. Raw error text is never returned."""
     if "AccessDeniedException" in error_message:
         if "bedrock-agentcore:GetMemory" in error_message:
             return "Access denied: Missing required permission 'bedrock-agentcore:GetMemory'. Please check your IAM permissions."
@@ -46,11 +37,19 @@ def clean_aws_error_message(error_message: str) -> str:
     if "ResourceNotFoundException" in error_message or "not found" in error_message.lower():
         return "Resource not found. Please verify the Memory ID exists and is accessible."
 
+    if (
+        "ExpiredToken" in error_message
+        or "Unable to locate credentials" in error_message
+        or "UnrecognizedClientException" in error_message
+        or "InvalidClientTokenId" in error_message
+    ):
+        return "AWS credentials are missing, invalid or expired. Refresh your AWS credentials and restart the backend."
+
     if "ValidationException" in error_message:
         return "Invalid request parameters. Please check your Memory ID format."
 
-    # Return cleaned message
-    return error_message
+    # Anything else may carry internal details; the full error is in the server log
+    return "AWS request failed. Check the backend logs for details."
 
 
 # Configure logging
@@ -145,9 +144,9 @@ except Exception as e:
 
 
 class MemoryQuery(BaseModel):
-    namespace: Optional[str] = None
-    max_results: Optional[int] = 50
-    memory_id: Optional[str] = None
+    namespace: str | None = None
+    max_results: int | None = 50
+    memory_id: str | None = None
 
 
 @app.get("/health")
@@ -167,24 +166,24 @@ async def health_check():
 class ShortTermMemoryQuery(BaseModel):
     actor_id: str
     session_id: str
-    max_results: Optional[int] = 20
-    memory_id: Optional[str] = None
+    max_results: int | None = 20
+    memory_id: str | None = None
     # Existing filters
-    event_type: Optional[str] = "all"
-    role_filter: Optional[str] = "all"
-    sort_by: Optional[str] = "timestamp"
-    sort_order: Optional[str] = "desc"
+    event_type: str | None = "all"
+    role_filter: str | None = "all"
+    sort_by: str | None = "timestamp"
+    sort_order: str | None = "desc"
     # Essential filters only
-    content_search: Optional[str] = None
+    content_search: str | None = None
 
 
 class LongTermMemoryQuery(BaseModel):
     namespace: str  # Required field
-    max_results: Optional[int] = 20
-    memory_id: Optional[str] = None
-    content_type: Optional[str] = "all"
-    sort_by: Optional[str] = "timestamp"
-    sort_order: Optional[str] = "desc"
+    max_results: int | None = 20
+    memory_id: str | None = None
+    content_type: str | None = "all"
+    sort_by: str | None = "timestamp"
+    sort_order: str | None = "desc"
 
     @field_validator("namespace")
     @classmethod
@@ -446,6 +445,8 @@ async def get_short_term_memory(query: ShortTermMemoryQuery):
             },
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error getting short-term memory: {e}")
         clean_error = clean_aws_error_message(str(e))
@@ -454,18 +455,18 @@ async def get_short_term_memory(query: ShortTermMemoryQuery):
 
 class EventQuery(BaseModel):
     event_id: str
-    memory_id: Optional[str] = None
+    memory_id: str | None = None
     # Optional: if you have these, retrieval is more efficient
-    actor_id: Optional[str] = None
-    session_id: Optional[str] = None
+    actor_id: str | None = None
+    session_id: str | None = None
 
 
 class EventSearchQuery(BaseModel):
     event_id: str
-    memory_id: Optional[str] = None
+    memory_id: str | None = None
     # Search parameters to find the event
     search_all_sessions: bool = False
-    known_actor_ids: Optional[List[str]] = None
+    known_actor_ids: List[str] | None = None
 
 
 @app.post("/api/agentcore/searchEventById")
@@ -546,6 +547,8 @@ async def search_event_by_id(query: EventSearchQuery):
             "searched_combinations": len(actor_ids_to_try) * len(session_ids_to_try),
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error searching for event: {e}")
         clean_error = clean_aws_error_message(str(e))
@@ -659,6 +662,8 @@ async def get_event_by_id(query: EventQuery):
                 clean_error = clean_aws_error_message(str(e))
                 raise HTTPException(status_code=500, detail=f"Failed to retrieve event: {clean_error}")
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error getting event by ID: {e}")
         clean_error = clean_aws_error_message(str(e))
@@ -751,6 +756,8 @@ async def list_namespaces_old(query: MemoryQuery):
                     detail=f"Failed to get memory strategies: {clean_error}",
                 )
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error listing namespaces: {e}")
         clean_error = clean_aws_error_message(str(e))
@@ -815,17 +822,17 @@ async def get_long_term_memory(query: LongTermMemoryQuery):
                     memory_namespaces = memory.get("namespaces", [])
                     namespace_str = memory_namespaces[0] if memory_namespaces else query.namespace
 
-                    if query.content_type != "all":
-                        if query.content_type == "facts" and "facts" not in namespace_str:
-                            continue
-                        elif query.content_type == "preferences" and "preferences" not in namespace_str:
-                            continue
-                        elif query.content_type == "summaries" and not any(
-                            word in content_text.lower() for word in ["summary", "topic", "conversation"]
-                        ):
-                            continue
-                        elif query.content_type == "context" and "context" not in namespace_str:
-                            continue
+                    # "all" matches none of these, so it keeps every record
+                    if (
+                        (query.content_type == "facts" and "facts" not in namespace_str)
+                        or (query.content_type == "preferences" and "preferences" not in namespace_str)
+                        or (
+                            query.content_type == "summaries"
+                            and not any(word in content_text.lower() for word in ["summary", "topic", "conversation"])
+                        )
+                        or (query.content_type == "context" and "context" not in namespace_str)
+                    ):
+                        continue
 
                     memory_entry = {
                         "id": memory.get("memoryRecordId", f"memory-{memory_idx}"),
@@ -906,6 +913,8 @@ async def get_long_term_memory(query: LongTermMemoryQuery):
             "memory_id": memory_id,
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error getting long-term memory: {e}")
         clean_error = clean_aws_error_message(str(e))
@@ -1003,7 +1012,7 @@ async def get_memory_entries(query: MemoryQuery):
             logger.warning(f"Could not list memory records from namespace '{query.namespace}': {e}")
             # Clean error message to avoid exposing internal details
             clean_error = clean_aws_error_message(str(e))
-            return {  # codeql[py/stack-trace-exposure]
+            return {
                 "memories": [],
                 "total_count": 0,
                 "source": "list_memory_records",
@@ -1019,6 +1028,8 @@ async def get_memory_entries(query: MemoryQuery):
             "memory_id": memory_id,
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error listing memory records: {e}")
         clean_error = clean_aws_error_message(str(e))
@@ -1031,7 +1042,7 @@ class MemoryIdValidationQuery(BaseModel):
 
 class ListNamespacesQuery(BaseModel):
     memory_id: str
-    max_results: Optional[int] = 100
+    max_results: int | None = 100
 
 
 @app.post("/api/agentcore/listNamespacesV2")
@@ -1181,7 +1192,7 @@ async def list_namespaces_v2(query: ListNamespacesQuery):
                         logger.debug(f"❌ Namespace {pattern} not accessible: {e2}")
                         continue
 
-                return {  # codeql[py/stack-trace-exposure]
+                return {
                     "memory_id": memory_id,
                     "namespaces": found_namespaces,
                     "total_found": len(found_namespaces),
@@ -1191,12 +1202,14 @@ async def list_namespaces_v2(query: ListNamespacesQuery):
 
             except Exception as e2:
                 logger.warning(f"Fallback method also failed: {e2}")
-                return {  # codeql[py/stack-trace-exposure]
+                return {
                     "namespaces": [],
                     "total_found": 0,
                     "error": f"Both get_memory_strategies and fallback failed: {clean_aws_error_message(str(e))} / {clean_aws_error_message(str(e2))}",
                 }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error listing namespaces: {e}")
         clean_error = clean_aws_error_message(str(e))
@@ -1228,13 +1241,15 @@ async def validate_memory_id(query: MemoryIdValidationQuery):
 
         except Exception as e:
             logger.warning(f"Memory ID validation failed: {e}")
-            return {  # codeql[py/stack-trace-exposure]
+            return {
                 "valid": False,
                 "memory_id": query.memory_id,
                 "accessible": False,
                 "message": f"Memory ID validation failed: {clean_aws_error_message(str(e))}",
             }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error validating memory ID: {e}")
         clean_error = clean_aws_error_message(str(e))
@@ -1249,14 +1264,14 @@ class AddMemoryEntryQuery(BaseModel):
 
 class DeleteMemoryEntriesQuery(BaseModel):
     session_id: str
-    memory_type: Optional[str] = None
+    memory_type: str | None = None
 
 
 class SearchMemoryEntriesQuery(BaseModel):
     query: str
-    session_id: Optional[str] = None
-    memory_type: Optional[str] = None
-    max_results: Optional[int] = 50
+    session_id: str | None = None
+    memory_type: str | None = None
+    max_results: int | None = 50
 
 
 @app.post("/api/agentcore/addMemoryEntry")
@@ -1288,6 +1303,8 @@ async def search_memory_entries(query: SearchMemoryEntriesQuery):
             "total_count": 0,
             "message": "Search functionality not fully implemented. Use the Long-Term Memory tab with specific namespaces for better results.",
         }
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error searching memory entries: {e}")
         clean_error = clean_aws_error_message(str(e))
@@ -1372,6 +1389,8 @@ async def list_namespaces(request: dict):
             clean_error = clean_aws_error_message(str(e))
             raise HTTPException(status_code=500, detail=f"Failed to get namespaces: {clean_error}")
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error listing namespaces: {e}")
         clean_error = clean_aws_error_message(str(e))

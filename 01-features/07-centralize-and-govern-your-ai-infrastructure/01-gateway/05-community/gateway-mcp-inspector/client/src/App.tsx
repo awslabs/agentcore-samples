@@ -25,6 +25,7 @@ import type {
 	SchemaOutput,
 } from "@modelcontextprotocol/sdk/server/zod-compat.js";
 import { SESSION_KEYS, getServerSpecificKey } from "./lib/constants";
+import { getPreregisteredClientSecretFromSessionStorage } from "./lib/auth";
 import {
 	hasValidMetaName,
 	hasValidMetaPrefix,
@@ -216,13 +217,18 @@ const App = () => {
 		return localStorage.getItem("lastOauthClientId") || "";
 	});
 
-	const [oauthScope, setOauthScope] = useState<string>(() => {
-		return localStorage.getItem("lastOauthScope") || "";
-	});
+	// OAuth scope and client secret are kept in sessionStorage only (this tab,
+	// cleared when it closes), never in localStorage. They are restored here so
+	// the values survive the OAuth redirect back to /oauth/callback.
+	// The scope uses its own key so only the user's input is restored, not the
+	// scope auto-discovered by useConnection.
+	const [oauthScope, setOauthScope] = useState<string>(
+		() => sessionStorage.getItem("lastOauthScope") || "",
+	);
 
-	const [oauthClientSecret, setOauthClientSecret] = useState<string>(() => {
-		return localStorage.getItem("lastOauthClientSecret") || "";
-	});
+	const [oauthClientSecret, setOauthClientSecret] = useState<string>(
+		() => getPreregisteredClientSecretFromSessionStorage(sseUrl) || "",
+	);
 
 	// Custom headers state with migration from legacy auth
 	const [customHeaders, setCustomHeaders] = useState<CustomHeaders>(() => {
@@ -643,20 +649,19 @@ const App = () => {
 		}
 	}, [bearerToken, headerName, customHeaders, setCustomHeaders]);
 
-	// lgtm[js/clear-text-storage-of-sensitive-data] — dev tool persists OAuth config for convenience
 	useEffect(() => {
 		localStorage.setItem("lastOauthClientId", oauthClientId);
 	}, [oauthClientId]);
 
-	// lgtm[js/clear-text-storage-of-sensitive-data]
 	useEffect(() => {
-		localStorage.setItem("lastOauthScope", oauthScope);
+		sessionStorage.setItem("lastOauthScope", oauthScope);
 	}, [oauthScope]);
 
-	// lgtm[js/clear-text-storage-of-sensitive-data]
+	// Remove values persisted by earlier versions
 	useEffect(() => {
-		localStorage.setItem("lastOauthClientSecret", oauthClientSecret);
-	}, [oauthClientSecret]);
+		localStorage.removeItem("lastOauthScope");
+		localStorage.removeItem("lastOauthClientSecret");
+	}, []);
 
 	useEffect(() => {
 		saveInspectorConfig(CONFIG_LOCAL_STORAGE_KEY, config);

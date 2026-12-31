@@ -39,7 +39,7 @@ from rich.panel import Panel
 console = Console()
 
 # Direct import from session_replay_viewer in the same folder
-from session_replay_viewer import SessionReplayHandler, SessionReplayViewer
+from session_replay_viewer import SessionReplayHandler, SessionReplayViewer, safe_path
 
 
 # Define CustomS3DataSource directly in this script to avoid import issues
@@ -131,7 +131,7 @@ class CustomS3DataSource:
         """Download recording from S3"""
         print(f"Downloading recording: {recording_id}")
 
-        recording_dir = self.temp_dir / recording_id
+        recording_dir = safe_path(self.temp_dir, recording_id)
         recording_dir.mkdir(exist_ok=True)
 
         try:
@@ -287,7 +287,7 @@ class CustomSessionReplayHandler(SessionReplayHandler):
             traceback.print_exc()
 
             # Return a proper error response as JSON with empty recordings array
-            error_response = json.dumps({"error": str(e), "recordings": []})
+            error_response = json.dumps({"error": "Failed to list recordings", "recordings": []})
             self.send_response(200)  # Use 200 so client can process the error
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(error_response)))
@@ -324,7 +324,7 @@ class CustomSessionReplayHandler(SessionReplayHandler):
 
             traceback.print_exc()
 
-            error_response = json.dumps({"success": False, "error": str(e)})
+            error_response = json.dumps({"success": False, "error": "Failed to load recording"})
             self.send_response(500)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(error_response)))

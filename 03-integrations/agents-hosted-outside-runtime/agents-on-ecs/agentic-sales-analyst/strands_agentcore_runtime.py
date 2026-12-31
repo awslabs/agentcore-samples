@@ -8,8 +8,13 @@ import sys
 import traceback
 
 import psycopg2
-from psycopg2 import sql
 import requests
+from bedrock_agentcore.memory import MemoryClient
+from flask import Flask, jsonify, request
+from flask_cors import CORS
+from opentelemetry import baggage
+from opentelemetry.context import attach
+from psycopg2 import sql
 from strands import Agent, tool
 from strands.hooks import (
     AgentInitializedEvent,
@@ -17,11 +22,6 @@ from strands.hooks import (
     HookRegistry,
     MessageAddedEvent,
 )
-from bedrock_agentcore.memory import MemoryClient
-from flask import Flask, request, jsonify
-from flask_cors import CORS
-from opentelemetry import baggage
-from opentelemetry.context import attach
 
 # Detect deployment mode
 DEPLOYMENT_MODE = os.getenv("DEPLOYMENT_MODE", "ecs")  # 'ecs', 'eks'
@@ -125,7 +125,7 @@ def get_database_connection():
     else:
         return psycopg2.connect(
             host=os.getenv("DB_HOST", "postgres"),
-            port=os.getenv("DB_PORT", 5432),
+            port=os.getenv("DB_PORT", "5432"),
             database=os.getenv("DB_NAME", "sales_db"),
             user=os.getenv("DB_USER", "postgres"),
             password=os.getenv("DB_PASSWORD", "postgres"),
@@ -295,7 +295,7 @@ def execute_sql_query(sql_query: str) -> str:
         return json.dumps(response, default=str)
 
     except Exception as e:
-        error_msg = f"Database query failed: {str(e)}"
+        error_msg = f"Database query failed: {e!s}"
         print(f"[DB Debug] {error_msg}")
         return json.dumps({"error": error_msg})
 
@@ -402,8 +402,8 @@ def chat_message():
         # Call the main invoke function
         return invoke_agent(user_message, session_id, user_id)
     except Exception as e:
-        print(f"[{DEPLOYMENT_MODE.upper()} Runtime] Chat API ERROR: {str(e)}")
-        return jsonify({"error": str(e)}), 500
+        print(f"[{DEPLOYMENT_MODE.upper()} Runtime] Chat API ERROR: {e!s}")
+        return jsonify({"error": "Internal server error"}), 500
 
 
 @app.route("/invoke", methods=["POST"])
@@ -417,8 +417,8 @@ def invoke():
 
         return invoke_agent(user_message, session_id, user_id)
     except Exception as e:
-        print(f"[{DEPLOYMENT_MODE.upper()} Runtime] Invoke ERROR: {str(e)}")
-        return jsonify({"error": str(e)}), 500
+        print(f"[{DEPLOYMENT_MODE.upper()} Runtime] Invoke ERROR: {e!s}")
+        return jsonify({"error": "Internal server error"}), 500
 
 
 # amazonq-ignore-next-line
@@ -534,13 +534,13 @@ def invoke_agent(user_message, session_id, user_id):
             # If not valid JSON, return error format
             error_response = {
                 "type": "error",
-                "error": f"Failed to parse agent response: {str(e)}",
+                "error": "Failed to parse agent response",
             }
             return jsonify(error_response)
 
     except Exception as e:
-        print(f"[{DEPLOYMENT_MODE.upper()} Runtime] Agent ERROR: {str(e)}")
-        return jsonify({"error": str(e)}), 500
+        print(f"[{DEPLOYMENT_MODE.upper()} Runtime] Agent ERROR: {e!s}")
+        return jsonify({"error": "Internal server error"}), 500
 
 
 # Agent will be created per request to ensure fresh schema discovery
@@ -785,7 +785,7 @@ def agentcore_invoke(payload):
         if json_match:
             json_str = json_match.group(0)
             print(f"[AgentCore Runtime] Original JSON length: {len(json_str)}")
-            print(f"[AgentCore Runtime] First 200 chars: {repr(json_str[:200])}")
+            print(f"[AgentCore Runtime] First 200 chars: {json_str[:200]!r}")
 
             # Clean control characters and normalize whitespace
             cleaned_json = re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", json_str)
@@ -800,7 +800,7 @@ def agentcore_invoke(payload):
                 # Manual quote escaping as fallback
                 cleaned_json = re.sub(r'"([^"]*?)"([^"]*?)"([^"]*?)"', r'"\1\\"\2\\"\3"', cleaned_json)
             print(f"[AgentCore Runtime] Cleaned JSON length: {len(cleaned_json)}")
-            print(f"[AgentCore Runtime] Cleaned first 200 chars: {repr(cleaned_json[:200])}")
+            print(f"[AgentCore Runtime] Cleaned first 200 chars: {cleaned_json[:200]!r}")
 
             try:
                 json.loads(cleaned_json)
@@ -809,7 +809,7 @@ def agentcore_invoke(payload):
             except json.JSONDecodeError as e:
                 print(f"[AgentCore Runtime] JSON validation failed: {e}")
                 print(
-                    f"[AgentCore Runtime] Error at position {e.pos}: {repr(cleaned_json[max(0, e.pos - 50) : e.pos + 50])}"
+                    f"[AgentCore Runtime] Error at position {e.pos}: {cleaned_json[max(0, e.pos - 50) : e.pos + 50]!r}"
                 )
                 print("[AgentCore Runtime] Keeping original response")
         else:
@@ -824,9 +824,9 @@ def agentcore_invoke(payload):
         return result
 
     except Exception as e:
-        print(f"[AgentCore Runtime] ERROR: {str(e)}")
+        print(f"[AgentCore Runtime] ERROR: {e!s}")
         print(f"[AgentCore Runtime] Traceback: {traceback.format_exc()}")
-        return f"Error processing request: {str(e)}"
+        return "Error processing request. Check the server logs for details."
 
 
 if __name__ == "__main__":

@@ -20,22 +20,22 @@ This server is used in conjunction with agents running on AgentCore Runtime that
 4. Server completes the authentication flow with AgentCore Identity
 """
 
-import time
-import uvicorn
-import logging
 import argparse
-import requests
 import json
-
+import logging
+import time
 from datetime import timedelta
+
+import requests
+import uvicorn
+from bedrock_agentcore.services.identity import IdentityClient, UserTokenIdentifier
 from fastapi import FastAPI, HTTPException, status
 from fastapi.responses import HTMLResponse
-from bedrock_agentcore.services.identity import IdentityClient, UserTokenIdentifier
 
 # Configuration constants for the OAuth2 callback server
-OAUTH2_CALLBACK_SERVER_PORT = 9090  # Port where the callback server listens
+CALLBACK_SERVER_PORT = 9090  # Port where the callback server listens
 PING_ENDPOINT = "/ping"  # Health check endpoint
-OAUTH2_CALLBACK_ENDPOINT = "/oauth2/callback"  # OAuth2 callback endpoint for provider redirects
+CALLBACK_ENDPOINT = "/oauth2/callback"  # OAuth2 callback endpoint for provider redirects
 USER_IDENTIFIER_ENDPOINT = "/userIdentifier/token"  # Endpoint to store user token identifiers
 
 logger = logging.getLogger(__name__)
@@ -56,7 +56,7 @@ def _is_workshop_studio() -> bool:
         return False
 
 
-def get_oauth2_callback_base_url() -> str:
+def get_callback_base_url() -> str:
     """
     Get the base URL for EXTERNAL OAuth provider redirects (browser-accessible).
 
@@ -77,10 +77,8 @@ def get_oauth2_callback_base_url() -> str:
         3. Any scenario where the user's browser needs to reach the callback server
     """
     if not _is_workshop_studio():
-        base_url = f"http://localhost:{OAUTH2_CALLBACK_SERVER_PORT}"
-        logger.info(
-            f"External OAuth callback base URL (local): {base_url}"
-        )  # codeql[py/clear-text-logging-sensitive-data]
+        base_url = f"http://localhost:{CALLBACK_SERVER_PORT}"
+        logger.info(f"External OAuth callback base URL (local): {base_url}")
         return base_url
 
     try:
@@ -93,14 +91,12 @@ def get_oauth2_callback_base_url() -> str:
 
         sagemaker_client = boto3.client("sagemaker")
         response = sagemaker_client.describe_space(DomainId=domain_id, SpaceName=space_name)
-        base_url = response["Url"] + f"/proxy/{OAUTH2_CALLBACK_SERVER_PORT}"
-        logger.info(
-            f"External OAuth callback base URL (SageMaker): {base_url}"
-        )  # codeql[py/clear-text-logging-sensitive-data]
+        base_url = response["Url"] + f"/proxy/{CALLBACK_SERVER_PORT}"
+        logger.info(f"External OAuth callback base URL (SageMaker): {base_url}")
         return base_url
     except Exception as e:
         logger.warning(f"Error getting SageMaker proxy URL: {e}. Falling back to localhost")
-        return f"http://localhost:{OAUTH2_CALLBACK_SERVER_PORT}"
+        return f"http://localhost:{CALLBACK_SERVER_PORT}"
 
 
 def _get_internal_base_url() -> str:
@@ -119,7 +115,7 @@ def _get_internal_base_url() -> str:
         2. Health checks (GET /ping)
         3. Any internal communication within the same execution environment
     """
-    return f"http://localhost:{OAUTH2_CALLBACK_SERVER_PORT}"
+    return f"http://localhost:{CALLBACK_SERVER_PORT}"
 
 
 class OAuth2CallbackServer:
@@ -191,7 +187,7 @@ class OAuth2CallbackServer:
             """
             return {"status": "success"}
 
-        @self.app.get(OAUTH2_CALLBACK_ENDPOINT)
+        @self.app.get(CALLBACK_ENDPOINT)
         async def _handle_oauth2_callback(session_id: str):
             """
             Handle OAuth2 callback from external providers.
@@ -305,8 +301,8 @@ def get_oauth2_callback_url() -> str:
         2. Passing callback_url to @requires_access_token decorator
         3. Any scenario where AgentCore needs to redirect the browser to the callback
     """
-    base_url = get_oauth2_callback_base_url()
-    return f"{base_url}{OAUTH2_CALLBACK_ENDPOINT}"
+    base_url = get_callback_base_url()
+    return f"{base_url}{CALLBACK_ENDPOINT}"
 
 
 def store_token_in_oauth2_callback_server(user_token_value: str):
@@ -439,20 +435,16 @@ def main():
     # In SageMaker, bind to 0.0.0.0 so the proxy can reach the server
     # In local development, bind to 127.0.0.1 for security
     host = "0.0.0.0" if _is_workshop_studio() else "127.0.0.1"  # nosec B104
-    base_url = get_oauth2_callback_base_url()
+    base_url = get_callback_base_url()
 
-    logger.info(
-        f"Starting OAuth2 callback server on {host}:{OAUTH2_CALLBACK_SERVER_PORT}"  # codeql[py/clear-text-logging-sensitive-data]
-    )
-    logger.info(
-        f"External callback URL: {base_url}{OAUTH2_CALLBACK_ENDPOINT}"
-    )  # codeql[py/clear-text-logging-sensitive-data]
+    logger.info(f"Starting OAuth2 callback server on {host}:{CALLBACK_SERVER_PORT}")
+    logger.info(f"External callback URL: {base_url}{CALLBACK_ENDPOINT}")
 
     # Start the FastAPI server using uvicorn
     uvicorn.run(
         oauth2_callback_server.get_app(),
         host=host,
-        port=OAUTH2_CALLBACK_SERVER_PORT,
+        port=CALLBACK_SERVER_PORT,
         log_level="warning",
     )
 
