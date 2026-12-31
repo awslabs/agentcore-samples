@@ -192,9 +192,13 @@ def invoke_endpoint(
                                     flush=True,
                                 )
 
+                        # Model and tool errors arrive as events with no content
+                        if isinstance(parsed, dict) and parsed.get("error_message"):
+                            print(f"\n[Error: {parsed['error_message']}]\n", flush=True)
+
                         # Check for the response format with content.parts[].text
                         if isinstance(parsed, dict) and "content" in parsed:
-                            content = parsed.get("content", {})
+                            content = parsed.get("content") or {}
                             parts = content.get("parts", [])
                             for part in parts:
                                 if isinstance(part, dict) and "text" in part and part["text"] is not None:
