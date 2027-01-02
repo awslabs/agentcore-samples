@@ -1,0 +1,19 @@
+# strands-box-sample: tools (added by scripts/06_add_tools.sh; `06_add_tools.sh remove` takes it out)
+# The project folder and the outbox MCP server leave /app, so the agent's own process can't read,
+# write or run them: it reaches the project only through Box's Shell, and the server only through
+# Box's MCP broker (the `outbox` alias that [mcp.outbox] adds to its PATH). root owns the server's
+# program; only the container user, which Box runs the server as, writes its data folder. The .env
+# file holds a synthetic value for the probes that show Box refusing it: the CDK library drops every
+# .env from the build context, so the image writes it. install -m 0755 restores the exec bit that
+# the build context's copy loses.
+RUN set -eu; \
+    install -d -o root -g root -m 0755 /opt/outbox /opt/outbox/bin; \
+    install -o root -g root -m 0755 /app/outbox/outbox_server.py /opt/outbox/bin/outbox; \
+    install -d -o bedrock_agentcore -g bedrock_agentcore -m 0700 /opt/outbox/data; \
+    rm -rf /app/outbox; \
+    home=/home/bedrock_agentcore; \
+    mv /app/project "$home/project"; \
+    printf '%s\n' SAMPLE_SETTING=synthetic-value-not-a-secret > "$home/project/.env"; \
+    chown -R bedrock_agentcore:bedrock_agentcore "$home/project"; \
+    chmod 0600 "$home/project/.env"
+# strands-box-sample: end

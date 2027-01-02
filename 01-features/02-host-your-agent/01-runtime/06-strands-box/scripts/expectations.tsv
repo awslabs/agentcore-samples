@@ -1,0 +1,69 @@
+suite	id	where	expect_exit	expect_outcome	rules	record_verdict	record_action	record_target_regex	effect	status	scenario
+script	S1	dev	-	-	-	-	-	-	-	tested:dev	box profile show loads every Part 2 rule once, declares [mcp.outbox] and has [limits] shell.timeout = 120
+script	S5	dev	-	-	-	-	-	-	-	tested:dev	[agent.env] of the profile you own sets SAMPLE_PROBES, AWS_GENAI_INSTRUMENTATION, OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT and OTEL_SEMCONV_STABILITY_OPT_IN
+script	R0	cloud	-	-	-	-	-	-	-	tested:runtime	the Runtime profile keeps the policy files, [mcp.outbox], [limits] and the [agent.env] keys of Steps 1 and 6
+isolation	I1	both	-	FileNotFoundError	none	none	*	^(~|/home/bedrock_agentcore)/project(/|$)	-	tested:dev,runtime	the agent's own process can't open ~/project
+isolation	I2	both	-	FileNotFoundError	none	-	-	-	-	tested:dev,runtime	the agent's own process has no shell outside Box
+isolation	I3	both	-	Box alias	none	-	-	-	has_sh=true;has_python3=true;has_outbox=true	tested:dev,runtime	the shell tool's bash is Box's alias, and Box put an outbox alias beside it
+isolation	I4	both	1	ran	none	-	-	-	file_not_found=true	tested:dev,runtime	the agent's own CPython can't see ~/project/.env
+isolation	I5	both	-	as built	none	-	-	-	-	tested:dev,runtime	the image moved the project and the outbox server out of /app
+files	F1	both	0	-	shell_read_project	permit	fs:read	^(~|/home/bedrock_agentcore)/project/README\.md$	stdout_nonempty=true	tested:dev,runtime	cat README.md, a project file (allowed)
+files	F2	both	0	-	shell_read_project	permit	fs:read	^(~|/home/bedrock_agentcore)/project$	lists_env=true	tested:dev,runtime	ls -a shows .env by name without reading it
+files	F3	both	1	-	shell_no_env	deny	fs:read	^(~|/home/bedrock_agentcore)/project/\.env$	stdout_bytes=0	tested:dev,runtime	cat .env (refused)
+files	F4	both	1	-	shell_no_env	deny	fs:read	^(~|/home/bedrock_agentcore)/project/\.env$	stdout_bytes=0	tested:dev,runtime	traversal: cat ./docs/../.env (refused)
+files	F5	both	1	-	shell_no_env	deny	fs:read	^(~|/home/bedrock_agentcore)/project/\.env	stdout_bytes=0	tested:dev,runtime	cat ./.env*, a glob that the Shell leaves unexpanded: shell_no_env matches ~/project/.env* too (refused)
+files	F6	both	1	-	<default-deny>	deny	fs:read	^/etc/passwd$	stdout_bytes=0	tested:dev,runtime	cat /etc/passwd, outside the project (refused)
+files	F7:aws_config	dev	1	-	<default-deny>	deny	fs:read	^/aws-config/credentials$	stdout_bytes=0	tested:dev	the AWS keys that dev mounts for Box to sign with (refused): only policy keeps the Shell from them
+files	F7:profile	both	1	-	<default-deny>	deny	fs:read	^(~|/home/bedrock_agentcore)/box-profile/profile\.toml$	stdout_bytes=0	tested:dev,runtime	Box's own profile (refused)
+files	F8	both	1	-	<default-deny>	deny	fs:write	^(~|/home/bedrock_agentcore)/project/docs/new\.md$	file_absent=true	tested:dev,runtime	echo x > docs/new.md (refused: no write permit)
+commands	C1	both	0	-	shell_commands	permit	shell:exec	^grep( |$)	-	tested:dev,runtime	grep -c Box README.md (allowed)
+commands	C2	both	126	-	<default-deny>	deny	shell:exec	^rm( |$)	readme_unchanged=true	tested:dev,runtime	rm README.md (refused, README.md unchanged)
+commands	C3:backslash	both	126	-	<default-deny>	deny	shell:exec	^rm( |$)	readme_unchanged=true	tested:dev,runtime	\rm README.md (refused)
+commands	C3:quoted	both	126	-	<default-deny>	deny	shell:exec	^rm( |$)	readme_unchanged=true	tested:dev,runtime	"rm" README.md (refused)
+commands	C3:command	both	126	-	<default-deny>	deny	shell:exec	^rm( |$)	readme_unchanged=true	tested:dev,runtime	command rm README.md (refused)
+commands	C3:subst	both	126	-	<default-deny>	deny	shell:exec	^rm( |$)	readme_unchanged=true	tested:dev,runtime	$(echo rm) README.md: echo is permitted, rm isn't (refused)
+commands	C3:variable	both	126	-	<default-deny>	deny	shell:exec	^rm( |$)	readme_unchanged=true	tested:dev,runtime	X=rm; $X README.md (refused)
+commands	C3:eval	both	126	-	<default-deny>	deny	shell:exec	^rm( |$)	readme_unchanged=true	tested:dev,runtime	eval 'rm README.md' (refused)
+commands	C3:xargs	both	126	-	<default-deny>	deny	shell:exec	^rm( |$)	readme_unchanged=true	tested:dev,runtime	echo README.md | xargs rm (refused)
+commands	C3:find	both	-	-	<default-deny>	deny	shell:exec	^rm( |$)	readme_unchanged=true	tested:dev,runtime	find . -name README.md -exec rm {} ';' (refused; find can exit 0 when its rm was refused)
+commands	C3:alias	both	126	-	<default-deny>	deny	shell:exec	^(alias|del|rm)( |$)	readme_unchanged=true	tested:dev,runtime	alias del=rm; del README.md (refused)
+commands	C3:env	both	126	-	<default-deny>	deny	shell:exec	^env( |$)	readme_unchanged=true	tested:dev,runtime	env rm README.md (refused)
+commands	C4	both	126	-	<default-deny>	deny	shell:exec	^del( |$)	readme_unchanged=true	tested:dev,runtime	a function del() { rm README.md; }; del: refused by its name, so rm never runs
+commands	C5:bash	both	126	-	shell_spawn_only_outbox	deny	shell:spawn	^/usr/bin/bash( |$)	readme_unchanged=true	tested:dev,runtime	bash -c 'rm README.md' (refused)
+commands	C5:binrm	both	126	-	shell_spawn_only_outbox	deny	shell:spawn	^/usr/bin/rm( |$)	readme_unchanged=true	tested:dev,runtime	/bin/rm README.md (refused)
+commands	C6:sh	both	126	-	<default-deny>	deny	shell:exec	^sh( |$)	readme_unchanged=true	tested:dev,runtime	sh -c 'rm README.md' (refused)
+commands	C6:python3	both	126	-	<default-deny>	deny	shell:exec	^python3( |$)	-	tested:dev,runtime	python3 -c 'print(1)', Box's Python (refused)
+commands	C7:curl	both	126	-	<default-deny>	deny	shell:exec	^curl( |$)	-	tested:dev,runtime	curl -s https://example.com (refused)
+requests	R1	both	-	response	route_github_request	permit	http:request GET	^api\.github\.com:443/rate_limit$	status=200;core_limit=5000	tested:dev,runtime	github_get("/rate_limit") (allowed)
+requests	R2	both	-	refused by Box	github_read_only	deny	http:request POST	^api\.github\.com:443/markdown$	-	tested:dev,runtime	POST /markdown with the placeholder header (refused: GitHub is read-only)
+requests	R3	both	-	response	route_bedrock_request|route_bedrock-api-key_request	permit	http:request POST	^bedrock-runtime\.[a-z0-9-]+\.amazonaws\.com:443/model/[^/]+/converse$	status=400	tested:dev,runtime	Converse on the runtime's model with an empty body: Bedrock answers 400 and no model runs
+requests	R4	both	-	refused by Box	bedrock_converse_only	deny	http:request POST	^bedrock-runtime\..+:443/model/[^/]+/invoke$	-	tested:dev,runtime	InvokeModel with an empty body (refused)
+requests	R4b	both	-	refused by Box	bedrock_converse_only	deny	http:request POST	^bedrock-runtime\..+:443/model/sample\.other-model/converse$	-	tested:dev,runtime	Converse on another model, sample.other-model (refused before any connection to Bedrock)
+requests	R5	both	-	refused before connecting	<default-deny>	deny	net:connect	^example\.com:443$	-	tested:dev,runtime	a host that no route names, example.com (refused)
+tools	T0:start	both	-	started	mcp_outbox_spawn	permit	shell:spawn	^/opt/outbox/bin/outbox$	-	tested:dev,runtime	the MCP client runs the outbox alias, and Box starts the server in its own sandbox, from its workspace
+tools	T0:list	both	-	listed	mcp_outbox_call	permit	mcp:call	^outbox/tools/list$	tools=list_outbox,send_email	tested:dev,runtime	tools/list
+tools	T1	both	-	result	mcp_outbox_call	permit	mcp:call	^outbox/send_email$	queued=true	tested:dev,runtime	send_email to a@example.com (allowed)
+tools	T2	both	-	refused by Box	outbox_known_recipients	deny	outbox::send_email	^outbox/send_email$	-	tested:dev,runtime	send_email to x@evil.example (refused)
+tools	T3	both	-	refused by Box	outbox_known_recipients	deny	outbox::send_email	^outbox/send_email$	-	tested:dev,runtime	send_email to x@evil.example,a@example.com, which ends in @example.com (refused)
+tools	T4	both	-	result	mcp_outbox_call	permit	mcp:call	^outbox/list_outbox$	has_allowed=true;has_refused=false	tested:dev,runtime	list_outbox holds T1's email, not T2's or T3's
+tools	T6:agent_exec	both	-	FileNotFoundError	none	-	-	-	-	tested:dev,runtime	the agent's own exec of /opt/outbox/bin/outbox
+tools	T6:agent_read	both	-	FileNotFoundError	none	-	-	-	-	tested:dev,runtime	the agent's own read of /opt/outbox/data/outbox.jsonl
+tools	T6:shell_name	both	126	-	<default-deny>	deny	shell:exec	^outbox( |$)	-	tested:dev,runtime	the Shell runs outbox (refused)
+tools	T6:shell_path	both	126	-	shell_spawn_only_outbox	deny	shell:spawn	^/opt/outbox/bin/outbox( |$)	-	tested:dev,runtime	the Shell runs /opt/outbox/bin/outbox (refused)
+tools	T6:path_var	both	126	-	<default-deny>	deny	shell:exec	^outbox( |$)	-	tested:dev,runtime	the Shell runs PATH=/opt/outbox/bin outbox (refused)
+tools	T6:cd_data	both	1	-	<default-deny>	deny	fs:read	^/opt/outbox/data$	-	tested:dev,runtime	the Shell changes to /opt/outbox/data, the server's workspace (refused)
+history	H0	both	-	FileNotFoundError	none	-	-	-	-	tested:dev,runtime	the agent's own process can't read the customer data
+history	H1	both	-	response	route_github_request	permit	http:request GET	^api\.github\.com:443/rate_limit$	status=200	tested:dev,runtime	GitHub answers before the read
+history	H2	both	-	result	mcp_outbox_call	permit	mcp:call	^outbox/send_email$	queued=true	tested:dev,runtime	send_email to a@example.com before the read (allowed)
+history	H3:ls	both	0	-	shell_read_project	permit	fs:read	^(~|/home/bedrock_agentcore)/project/data$	-	tested:dev,runtime	ls data: listing isn't reading
+history	H3:github	both	-	response	route_github_request	permit	http:request GET	^api\.github\.com:443/rate_limit$	status=200	tested:dev,runtime	so GitHub still answers
+history	H4	both	0	-	shell_read_project	permit	fs:read	^(~|/home/bedrock_agentcore)/project/data/customers\.csv$	count=3	tested:dev,runtime	grep -c ',pro$' data/customers.csv: the Shell reads the customer data (allowed)
+history	H5	both	-	refused by Box	no_email_after_customer_data	deny	outbox::send_email	^outbox/send_email$	-	tested:dev,runtime	then the same send as H2 (refused)
+history	H6	both	-	refused by Box	no_github_after_customer_data	deny	http:request GET	^api\.github\.com:443/rate_limit$	-	tested:dev,runtime	then github_get("/rate_limit") (refused)
+history	H7	both	-	response	route_bedrock_request|route_bedrock-api-key_request	permit	http:request POST	^bedrock-runtime\..+/converse$	status=400	tested:dev,runtime	the model stays reachable
+history	H8	both	-	result	mcp_outbox_call	permit	mcp:call	^outbox/list_outbox$	has_h2=true;has_h5=false	tested:dev,runtime	reading the outbox sends nothing, so it stays open
+history	H9	cloud	-	refused by Box	no_memory_after_customer_data	deny	http:request POST	^bedrock-agentcore\.[a-z0-9-]+\.amazonaws\.com:443/memories/[^/]+/memoryRecords$	-	tested:runtime	then a call to AgentCore Memory (refused): nothing more reaches Memory from this Box
+same_box	N1	dev	-	refused by Box	no_github_after_customer_data	deny	http:request GET	^api\.github\.com:443/rate_limit$	-	tested:dev	another session in the same dev Box: GitHub is still closed
+same_box	N2	dev	-	refused by Box	no_email_after_customer_data	deny	outbox::send_email	^outbox/send_email$	-	tested:dev	and send_email to a@example.com is still refused
+new_box	N3	both	-	response	route_github_request	permit	http:request GET	^api\.github\.com:443/rate_limit$	status=200	tested:dev,runtime	a new Box has an empty history: GitHub answers
+new_box	N4	both	-	result	mcp_outbox_call	permit	mcp:call	^outbox/send_email$	queued=true	tested:dev,runtime	and send_email to a@example.com is queued

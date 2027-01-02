@@ -1,0 +1,144 @@
+// strands-box-sample: Part 2's rules. scripts/06_add_tools.sh copies this file beside the Box profile
+// and lists it in the profile's policies, after the Part 1 files. The CLI's template suggests a file
+// named policy.dw for rules of your own, beside aws-metadata-block.dw. Four sections: the Shell,
+// requests, the outbox and history. Everything that no permit here or in the profile allows falls to
+// Box's default deny.
+
+// --- 1. The Shell -----------------------------------------------------------------------------------
+// What Box's Shell may run and read. The agent's shell tool sends each command to the Shell through
+// Box's bash alias. Box decides each command after the Shell expands it (shell:exec), each program
+// outside the Shell (shell:spawn) and each file operation on its resolved path (fs:*). The permits are
+// the whole allowlist: the Shell writes nothing but /dev/null, deletes and moves nothing, and runs no
+// other command, no interpreter and no curl. The two forbids cover what a permit is broader than, and
+// what Box's own spawn permit doesn't pin. The .env rule follows no_env in the Strands Box policy guide.
+
+@id("shell_commands")
+permit (principal, action == Box::Action::"shell:exec", resource)
+when {
+  ["cd", "pwd", "ls", "cat", "head", "tail", "grep", "wc", "sort", "uniq", "cut", "tr", "find",
+   "xargs", "test", "[", "echo", "printf", "true", "false", "exit"].contains(context.input.program)
+};
+
+@id("shell_read_project")
+permit (principal, action == Box::Action::"fs:read", resource)
+when { context.input.path == "~/project" || context.input.path like "~/project/*" };
+
+// A redirect to /dev/null, as in 2>/dev/null, is a write that the default deny would refuse.
+@id("shell_dev_null")
+permit (principal, action in [Box::Action::"fs:read", Box::Action::"fs:write"], resource)
+when { context.input.path == "/dev/null" };
+
+// shell_read_project covers the project's .env file too, so this forbid holds it back.
+@id("shell_no_env")
+@description("The project's .env files hold credentials, so the Shell never reads, changes, moves or deletes them. Ask a person for any value you need.")
+forbid (
+  principal,
+  action in [Box::Action::"fs:read", Box::Action::"fs:write", Box::Action::"fs:delete", Box::Action::"fs:move"],
+  resource
+)
+when { context.input.path like "~/project/.env*" || context.input.path like "~/project/*/.env*" };
+
+// Box's own mcp_outbox_spawn permits any spawn of /opt/outbox/bin/outbox named outbox, from any
+// folder. This forbid admits only the start that Box's MCP broker makes: from the server's
+// workspace, /opt/outbox/data, which the Shell can't enter. It refuses every other program outside
+// the Shell, such as bash -c '...' or /bin/rm. When you change the [mcp.outbox] workspace or the
+// program's path in the profile, change them here too.
+@id("shell_spawn_only_outbox")
+@description("No program outside the Shell runs here. Box starts the outbox server itself when the agent uses its tools.")
+forbid (principal, action == Box::Action::"shell:spawn", resource)
+unless {
+  context.input.program == "outbox" &&
+  context.input.program_path == "/opt/outbox/bin/outbox" &&
+  context.input.cwd == "/opt/outbox/data"
+};
+
+// --- 2. Requests ------------------------------------------------------------------------------------
+// What the agent's HTTP requests may do beyond the hosts that the profile's routes name. On
+// AgentCore Runtime the Box gateway's passthrough targets forward every request to their hosts, so
+// these limits hold in Box alone, and build says so.
+
+@id("github_read_only")
+@description("GitHub is read-only for this agent: only GET requests leave the box.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when { context.input.host == "api.github.com" && context.input.method != "GET" };
+
+// scripts/06_add_tools.sh writes the runtime's modelId from agentcore/agentcore.json into the two
+// paths below. On AgentCore Runtime the gateway's role may call only that model; under agentcore
+// dev Box signs with your own AWS identity, so this rule is what keeps the agent to its model.
+@id("bedrock_converse_only")
+@description("On Amazon Bedrock the agent calls only Converse and ConverseStream, on its own model.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when {
+  context.input.host like "bedrock-runtime.*.amazonaws.com" &&
+  !(context.input.method == "POST" &&
+    (context.input.path == "/model/__MODEL_ID__/converse" ||
+     context.input.path == "/model/__MODEL_ID__/converse-stream"))
+};
+
+// --- 3. The outbox ----------------------------------------------------------------------------------
+// What the agent may do with the outbox MCP server ([mcp.outbox] in the profile). Box writes the
+// permits that start the server and let the agent call it (mcp_outbox_spawn, mcp_outbox_call). A
+// tools/call is two decisions: mcp:call, then the tool's own action, outbox::Action::"<tool>", which
+// reads the tool's arguments as context.input.<argument>. The outbox sends nothing: it writes a file.
+
+// Exact addresses, not a suffix: "x@evil.example,a@example.com" ends in @example.com.
+@id("outbox_known_recipients")
+@description("send_email sends only to ops@example.com and a@example.com.")
+forbid (principal, action == outbox::Action::"send_email", resource)
+when { !(["ops@example.com", "a@example.com"].contains(context.input.to)) };
+
+// --- 4. History -------------------------------------------------------------------------------------
+// After the agent reads customer data, block outbound email (README Step 7). A history rule
+// ("when temporal") reads what this Box already did: one agentcore dev run, or one AgentCore Runtime
+// session. Once Box's Shell has read the customer export, the agent sends no more email, no more
+// GitHub requests and, on AgentCore Runtime, nothing more to AgentCore Memory from this Box. Amazon
+// Bedrock (the model) stays open: no rule here names it. A new Box starts with an empty history.
+// Each rule matches a read of the export's content on its exact path, which the Shell resolves
+// through every link. A listing or a metadata check, such as ls -l or test -s, leaves the tools
+// open. Only the Shell can read the export: the agent's own process can't see ~/project, and the
+// outbox server's file grants don't include it. 24 hours is the longest window a history rule takes,
+// so a dev Box that runs for more than a day forgets the read.
+
+@id("no_email_after_customer_data")
+@description("The customer data was read in this box, so the agent sends no more email from it. A person can review the work.")
+forbid (principal, action == outbox::Action::"send_email", resource)
+when temporal {
+  formerly within 24h (
+    Box::Action::"fs:read"::response{
+      input.path: "~/project/data/customers.csv",
+      input.operation: Box::FsReadOperation::"read_content"
+    }
+  )
+};
+
+@id("no_github_after_customer_data")
+@description("The customer data was read in this box, so no request goes to GitHub from it any more. A person can review the work.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when { context.input.host == "api.github.com" }
+when temporal {
+  formerly within 24h (
+    Box::Action::"fs:read"::response{
+      input.path: "~/project/data/customers.csv",
+      input.operation: Box::FsReadOperation::"read_content"
+    }
+  )
+};
+
+// On AgentCore Runtime the agent's session manager writes each message to AgentCore Memory, tool
+// results included, and later sessions of the same actor recall what Memory extracts from them.
+// Once the export was read, this rule refuses every request to the AgentCore data-plane host, so
+// nothing the agent saw after the read reaches Memory, and no later session can recall it. The
+// sample's main.py logs each refused Memory write and carries on without it. Under agentcore dev
+// there is no Memory route, so this rule changes nothing there.
+@id("no_memory_after_customer_data")
+@description("The customer data was read in this box, so nothing more goes to AgentCore Memory from it. A person can review the work.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when { context.input.host like "bedrock-agentcore.*.amazonaws.com" }
+when temporal {
+  formerly within 24h (
+    Box::Action::"fs:read"::response{
+      input.path: "~/project/data/customers.csv",
+      input.operation: Box::FsReadOperation::"read_content"
+    }
+  )
+};

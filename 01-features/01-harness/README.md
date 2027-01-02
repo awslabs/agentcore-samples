@@ -11,8 +11,8 @@ The new managed agent harness feature in AgentCore replaces all that upfront bui
 | Folder | What's inside |
 |:-------|:--------------|
 | `00-getting-started/` | Core workflow: create harness, invoke, ExecuteCommand |
-| `01-advanced-examples/` | Custom containers, gateway, execution limits, MCP, skills, VPC, OAuth, AWS Skills, S3 filesystem |
-| `02-use-cases/` | End-to-end applications (travel agent, webapp visual testing, AWS builder agent) |
+| `01-advanced-examples/` | Custom containers, gateway, execution limits, MCP, skills, async Step Functions, OAuth, Gemini and OpenAI model providers, Agent Inspector, Mantle, LiteLLM, AWS Skills, S3 filesystem (VPC mode) |
+| `02-use-cases/` | End-to-end applications (travel agent, webapp visual testing, AWS builder agent, weather agent, refund desk hooks, agent orchestration and context management) |
 | `utils/` | Shared IAM and boto3 client helpers used by all scripts |
 
 ## How this tree is organized
@@ -83,7 +83,7 @@ The tutorials in this folder use **boto3 directly** for full visibility into eve
 - Python 3.10+
 - AWS CLI v2 configured with credentials
 - `AWS_DEFAULT_REGION` environment variable set (or boto3 default region configured)
-- Model access enabled for Claude Haiku 4.5 and Claude Sonnet 4.6 in Amazon Bedrock
+- Model access enabled for Claude Haiku 4.5 and Claude Sonnet 4.6 in Amazon Bedrock (`02-use-cases/06-agent-orchestration-context-management/` also uses Claude Sonnet 5). The first call to each model in an account needs the `aws-marketplace:Subscribe`, `aws-marketplace:Unsubscribe` and `aws-marketplace:ViewSubscriptions` permissions, a valid payment method on the account, and, for Anthropic models earlier than Claude Opus 4.7, the first-time use form. Without them, each sample creates its harness and then fails on its first invoke with `AccessDeniedException ... AWS Marketplace`. See [Request access to models](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html).
 
 ## Running the Python Scripts
 
@@ -146,10 +146,4 @@ python 02-use-cases/04-weather-agent/weather_agent.py
 
 # Refund desk (lifecycle hooks web app)
 ./02-use-cases/05-refund-desk-hooks/start.sh
-```
-
-Run all tests:
-
-```bash
-python run_tests.py
 ```
